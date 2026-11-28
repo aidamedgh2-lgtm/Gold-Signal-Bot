@@ -81,10 +81,12 @@ def simulate_pending_order(
     for bar in candles:
         # If price invalidates the distal edge before the limit is touched,
         # do not count a fill.
-        invalidated = bar["low"] <= stop if is_buy else bar["high"] >= stop
-        touched = bar["low"] <= entry if is_buy else bar["high"] >= entry
-        if invalidated and not touched:
+        # A candle opening beyond the distal stop means the zone was already
+        # invalid before the pending limit could execute.
+        gap_invalidated = bar["open"] <= stop if is_buy else bar["open"] >= stop
+        if gap_invalidated:
             return {"status": "CANCELLED_ZONE_INVALIDATED", "score": score, "time": bar["time"]}
+        touched = bar["low"] <= entry if is_buy else bar["high"] >= entry
         if touched:
             filled, entry_time, raw_entry = True, bar["time"], entry
             break

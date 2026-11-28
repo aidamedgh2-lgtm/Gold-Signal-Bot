@@ -53,7 +53,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
             ],
         }
         self.m15 = [
-            {"time": "2026-01-02 01:00:00", "open": 107, "high": 108.5, "low": 107.5, "close": 108},
+            {"time": "2026-01-02 01:00:00", "open": 108, "high": 109, "low": 107.5, "close": 108},
             {"time": "2026-01-03 12:00:00", "open": 102, "high": 103, "low": 100.5, "close": 102},
             {"time": "2026-01-03 12:15:00", "open": 102, "high": 109, "low": 100.5, "close": 108},
         ]

@@ -1,25 +1,81 @@
-"""Provider routing for chart vision: Gemini primary, OpenAI automatic fallback."""
+"""Free-tier vision routing: Gemini primary, Groq Qwen vision fallback.
+
+No paid-provider fallback is configured. Every uncached request is bounded by
+both a shared replay budget and provider-specific request caps.
+"""
+import hashlib
 import json
 import os
 import urllib.error
 import urllib.request
+from pathlib import Path
 
-from services.gemini_http import generate_json as generate_gemini_json
+from services.gemini_http import generate_json as generate_gemini_json, request_usage
 
-_OPENAI_REQUESTS = 0
-_GEMINI_REQUESTS = 0
+_TOTAL_REQUESTS = 0
+_TOTAL_BUDGET = max(1, int(os.environ.get("VISION_MAX_TOTAL_REQUESTS", "350")))
+_GROQ_REQUESTS = 0
+_GROQ_BUDGET = max(1, int(os.environ.get("GROQ_MAX_REQUESTS", "100")))
+_GROQ_MODEL_DEFAULT = "qwen/qwen3.8-27b"
 
 
 def provider_usage():
     return {
-        "gemini_requests": _GEMINI_REQUESTS,
-        "openai_requests": _OPENAI_REQUESTS,
+        "total_uncached_requests": _TOTAL_REQUESTS,
+        "total_request_budget": _TOTAL_BUDGET,
+        "gemini_attempts": request_usage()["requests"],
+        "groq_attempts": _GROQ_REQUESTS,
+        "groq_request_budget": _GROQ_BUDGET,
     }
 
 
-def _generate_openai_json(prompt, image_bytes, schema, api_key, model, timeout=60):
+def _cache_path():
+    return Path(os.environ.get("GEMINI_CACHE_DIR", ".cache/gemini-vision")) / "provider-responses.json"
+
+
+def _cache_key(provider, model, prompt, image_bytes, schema):
+    digest = hashlib.sha256()
+    for part in (
+        provider.encode("utf-8"),
+        model.encode("utf-8"),
+        prompt.encode("utf-8"),
+        image_bytes,
+        json.dumps(schema, sort_keys=True, separators=(",", ":")).encode("utf-8"),
+    ):
+        digest.update(len(part).to_bytes(8, "big"))
+        digest.update(part)
+    return digest.hexdigest()
+
+
+def _cache_get(key):
+    try:
+        data = json.loads(_cache_path().read_text(encoding="utf-8"))
+        value = data.get(key) if isinstance(data, dict) else None
+        return json.loads(json.dumps(value)) if isinstance(value, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _cache_put(key, value):
+    path = _cache_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            data = {}
+    except (OSError, ValueError):
+        data = {}
+    data[key] = value
+    if len(data) > 1000:
+        data = dict(list(data.items())[-1000:])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    temporary.replace(path)
+
+
+def _generate_groq_json(prompt, image_bytes, schema, api_key, model, timeout=60):
     if not api_key:
-        raise RuntimeError("OPENAI_API_KEY is missing")
+        raise RuntimeError("GROQ_API_KEY is missing")
     import base64
 
     body = {
@@ -29,22 +85,16 @@ def _generate_openai_json(prompt, image_bytes, schema, api_key, model, timeout=6
             "content": [
                 {"type": "text", "text": prompt},
                 {"type": "image_url", "image_url": {
-                    "url": "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii"),
-                    "detail": "high",
+                    "url": "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii")
                 }},
             ],
         }],
-        "response_format": {
-            "type": "json_schema",
-            "json_schema": {
-                "name": "chart_vision_assessment",
-                "strict": True,
-                "schema": schema,
-            },
-        },
+        "response_format": {"type": "json_object"},
+        "temperature": 0.2,
+        "max_tokens": 1800,
     }
     request = urllib.request.Request(
-        "https://api.openai.com/v1/chat/completions",
+        "https://api.groq.com/openai/v1/chat/completions",
         data=json.dumps(body).encode("utf-8"),
         headers={
             "Authorization": "Bearer " + api_key,
@@ -64,69 +114,86 @@ def _generate_openai_json(prompt, image_bytes, schema, api_key, model, timeout=6
         except (ValueError, AttributeError):
             message, code = detail[:400] or str(exc), ""
         raise RuntimeError(
-            f"OpenAI API request failed (HTTP {exc.code}, {code}): {message}"
+            f"Groq API request failed (HTTP {exc.code}, {code}): {message}"
         ) from exc
     except urllib.error.URLError as exc:
-        raise RuntimeError(f"OpenAI API network error: {exc.reason}") from exc
+        raise RuntimeError(f"Groq API network error: {exc.reason}") from exc
 
     choices = payload.get("choices") or []
     if not choices:
-        raise RuntimeError("OpenAI returned no response choices")
-    message = choices[0].get("message") or {}
-    if message.get("refusal"):
-        raise RuntimeError("OpenAI refused chart assessment: " + str(message["refusal"])[:300])
-    raw = message.get("content")
+        raise RuntimeError("Groq returned no response choices")
+    raw = (choices[0].get("message") or {}).get("content")
     if not isinstance(raw, str) or not raw.strip():
-        raise RuntimeError("OpenAI returned no JSON content")
+        raise RuntimeError("Groq returned no JSON content")
     try:
         result = json.loads(raw)
     except ValueError as exc:
-        raise RuntimeError("OpenAI returned invalid JSON") from exc
+        raise RuntimeError("Groq returned invalid JSON") from exc
     if not isinstance(result, dict):
-        raise RuntimeError("OpenAI JSON response must be an object")
+        raise RuntimeError("Groq JSON response must be an object")
     return result
 
 
 def generate_json_with_fallback(
     prompt, image_bytes, schema, gemini_api_key=None,
-    gemini_model="gemini-3.5-flash-lite", openai_api_key=None,
-    openai_model=None, timeout=60,
+    gemini_model="gemini-3.5-flash-lite", groq_api_key=None,
+    groq_model=None, timeout=60,
 ):
-    """Use Gemini first; on provider failure, retry the same task with OpenAI."""
-    global _GEMINI_REQUESTS, _OPENAI_REQUESTS
-    openai_model = openai_model or os.environ.get(
-        "OPENAI_VISION_MODEL", "gpt-4.1-mini"
-    )
-    errors = []
-
+    """Use Gemini first; fall back to Groq only if Gemini fails."""
+    global _TOTAL_REQUESTS, _GROQ_REQUESTS
+    groq_model = groq_model or os.environ.get("GROQ_VISION_MODEL", _GROQ_MODEL_DEFAULT)
+    providers = []
     if gemini_api_key:
-        try:
-            result = generate_gemini_json(
-                prompt, image_bytes, schema, gemini_api_key,
-                gemini_model, timeout=timeout,
-            )
-            _GEMINI_REQUESTS += 1
-            result["_vision_provider"] = "gemini"
-            return result
-        except Exception as exc:
-            errors.append("Gemini: " + str(exc)[:500])
+        providers.append(("gemini", gemini_model))
+    if groq_api_key:
+        providers.append(("groq", groq_model))
+    if not providers:
+        raise RuntimeError("No free vision credentials configured: add GEMINI_API_KEY and/or GROQ_API_KEY")
 
-    if openai_api_key:
-        try:
-            result = _generate_openai_json(
-                prompt, image_bytes, schema, openai_api_key,
-                openai_model, timeout=timeout,
-            )
-            _OPENAI_REQUESTS += 1
-            result["_vision_provider"] = "openai"
-            if errors:
-                result["_fallback_reason"] = errors[-1]
-            return result
-        except Exception as exc:
-            errors.append("OpenAI: " + str(exc)[:500])
+    errors = []
+    for provider, model in providers:
+        key = _cache_key(provider, model, prompt, image_bytes, schema)
+        cached = _cache_get(key)
+        if cached is not None:
+            return cached
 
-    if not errors:
-        raise RuntimeError(
-            "No vision provider configured: set GEMINI_API_KEY and/or OPENAI_API_KEY"
-        )
-    raise RuntimeError("All configured vision providers failed. " + " | ".join(errors))
+        if _TOTAL_REQUESTS >= _TOTAL_BUDGET:
+            errors.append(f"{provider}: VISION_TOTAL_BUDGET_EXHAUSTED ({_TOTAL_REQUESTS}/{_TOTAL_BUDGET})")
+            break
+        if provider == "groq" and _GROQ_REQUESTS >= _GROQ_BUDGET:
+            errors.append(f"Groq: GROQ_BUDGET_EXHAUSTED ({_GROQ_REQUESTS}/{_GROQ_BUDGET})")
+            continue
+
+        if provider == "gemini":
+            before = request_usage()["requests"]
+            try:
+                result = generate_gemini_json(
+                    prompt, image_bytes, schema, gemini_api_key, model,
+                    timeout=timeout,
+                )
+                used = request_usage()["requests"] - before
+                _TOTAL_REQUESTS += max(0, used)
+                result["_vision_provider"] = "gemini"
+                _cache_put(key, result)
+                return result
+            except Exception as exc:
+                used = request_usage()["requests"] - before
+                _TOTAL_REQUESTS += max(0, used)
+                errors.append("Gemini: " + str(exc)[:500])
+        else:
+            _TOTAL_REQUESTS += 1
+            _GROQ_REQUESTS += 1
+            try:
+                result = _generate_groq_json(
+                    prompt, image_bytes, schema, groq_api_key,
+                    model, timeout=timeout,
+                )
+                result["_vision_provider"] = "groq"
+                if errors:
+                    result["_fallback_reason"] = errors[-1]
+                _cache_put(key, result)
+                return result
+            except Exception as exc:
+                errors.append("Groq: " + str(exc)[:500])
+
+    raise RuntimeError("All configured free vision providers failed. " + " | ".join(errors))

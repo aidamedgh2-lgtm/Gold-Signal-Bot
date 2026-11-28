@@ -15,6 +15,7 @@ from pathlib import Path
 
 from services.chart_detector import detect_visual_zones
 from services.vision_review import assess_candidate
+from services.gemini_http import request_usage
 from backtest.pdf_replay_execution import (
     evaluate_replay_checkpoint, summarize_replay_execution,
 )
@@ -207,7 +208,7 @@ def main():
     if not KEY or not AI:
         raise SystemExit("Missing TWELVEDATA_API_KEY or GEMINI_API_KEY")
     days = int(os.getenv("REPLAY_DAYS") or "90")
-    count = int(os.getenv("REPLAY_SNAPSHOTS") or "12")
+    count = int(os.getenv("REPLAY_SNAPSHOTS") or "2")
     if not 7 <= days <= 90 or not 2 <= count <= 12:
         raise SystemExit("Invalid replay window/snapshot count")
 
@@ -344,7 +345,8 @@ def main():
                 print(f"{label}: {exc}")
                 message = str(exc).upper()
                 if ("429" in message or "RESOURCE_EXHAUSTED" in message
-                        or "QUOTA EXCEEDED" in message or "RATE LIMIT" in message):
+                        or "QUOTA EXCEEDED" in message or "RATE LIMIT" in message
+                        or "GEMINI_BUDGET_EXHAUSTED" in message):
                     ai_quota_blocked = True
                     print("AI quota circuit breaker activated; remaining checkpoints will be recorded as blocked.")
 
@@ -457,6 +459,7 @@ def main():
              if execution_summary["simulated_setups"] == 0 else [])
         ),
         "ai_quota_blocked": ai_quota_blocked,
+        "gemini_request_usage": request_usage(),
         "warning": execution_summary["warning"],
     }
     (OUT / "summary.json").write_text(
@@ -466,6 +469,10 @@ def main():
     if error_count:
         raise SystemExit(
             f"Replay contains {error_count} API/processing error(s); refusing a green workflow."
+        )
+    if ai_quota_blocked:
+        raise SystemExit(
+            "Replay incomplete: Gemini request budget/quota exhausted; evidence was saved."
         )
 
 

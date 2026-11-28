@@ -1,11 +1,13 @@
 name: PDF strategy visual historical replay
 
 on:
-  # Explicit push trigger used for a one-off replay on this repair branch.
-  # Ordinary code pushes do not launch the quota-consuming vision replay.
+  # Run a controlled pilot when replay logic changes on this repair branch.
   push:
     branches: [repair/pdf-visual-replay-v2]
-    paths: [.github/workflows/pdf-visual-replay.yml]
+    paths:
+      - backtest/visual_replay.py
+      - services/gemini_http.py
+      - .github/workflows/pdf-visual-replay.yml
   workflow_dispatch:
     inputs:
       replay_days:
@@ -17,7 +19,7 @@ on:
       replay_snapshots:
         description: "Chronological checkpoints (4 is the quota-conscious default; use 12 only when quota is available)"
         required: true
-        default: "4"
+        default: "2"
         type: choice
         options: ["2", "4", "6", "8", "10", "12"]
       target_policy:
@@ -74,6 +76,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
           GEMINI_CACHE_DIR: .cache/gemini-vision
+          GEMINI_MAX_REQUESTS: "350"
           REPLAY_DAYS: ${{ inputs.replay_days || '90' }}
           REPLAY_SNAPSHOTS: ${{ inputs.replay_snapshots || '4' }}
           PDF_TARGET_POLICY: ${{ inputs.target_policy || 'first_reached_opposing_zone' }}

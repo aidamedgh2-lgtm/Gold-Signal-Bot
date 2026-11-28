@@ -201,6 +201,9 @@ def fetch(interval, delta, days, now, context_days=0, outputsize=PAGE_SIZE):
 
 
 def main():
+    # Create the output directory before any network/AI work so partial evidence
+    # is always uploadable, even when a provider quota is exhausted.
+    OUT.mkdir(parents=True, exist_ok=True)
     if not KEY or not AI:
         raise SystemExit("Missing TWELVEDATA_API_KEY or GEMINI_API_KEY")
     days = int(os.getenv("REPLAY_DAYS") or "90")
@@ -220,9 +223,17 @@ def main():
 
     checkpoints = build_checkpoints(histories, count, replay_start=replay_start, replay_end=now)
     records = []
+    ai_quota_blocked = False
     for checkpoint_index, point in enumerate(checkpoints, 1):
         print(f"Checkpoint {checkpoint_index}/{count}: {point.isoformat()}")
         for interval, label, _delta in TFS:
+            if ai_quota_blocked:
+                records.append({
+                    "checkpoint": checkpoint_index, "time_utc": point.isoformat(),
+                    "tf": label, "status": "AI_QUOTA_BLOCKED",
+                    "error": "Skipped after provider returned a quota/rate-limit response",
+                })
+                continue
             available = [
                 bar for bar in histories[label]
                 if candle_close_time(bar, interval) <= point
@@ -321,6 +332,11 @@ def main():
                     "tf": label, "status": "ERROR", "error": str(exc)[:500],
                 })
                 print(f"{label}: {exc}")
+                message = str(exc).upper()
+                if ("429" in message or "RESOURCE_EXHAUSTED" in message
+                        or "QUOTA EXCEEDED" in message or "RATE LIMIT" in message):
+                    ai_quota_blocked = True
+                    print("AI quota circuit breaker activated; remaining checkpoints will be recorded as blocked.")
 
     by_checkpoint = {}
     for record in records:
@@ -392,7 +408,6 @@ def main():
                    ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
-    OUT.mkdir(exist_ok=True)
     (OUT / "replay.json").write_text(
         json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -424,12 +439,14 @@ def main():
         "tick_size": tick_size,
         "cost_per_side": cost_per_side,
         "scope": "Visual detection, AI review, complete PDF scoring where all inputs are known, and M15 forward simulation where explicitly configured.",
-        "not_computed": [
-            "Final six-criterion /10 score",
-            "Source-defined opposing target and reward/risk",
-            "Trade entry/stop levels",
-            "Profit/loss, win rate or profitability",
-        ],
+        "not_computed": (
+            ["Final six-criterion /10 score", "Source-defined opposing target and reward/risk",
+             "Trade entry/stop levels", "Profit/loss, win rate or profitability"]
+            if execution_summary["complete_scores"] == 0 else
+            (["Profit/loss, win rate or profitability"]
+             if execution_summary["simulated_setups"] == 0 else [])
+        ),
+        "ai_quota_blocked": ai_quota_blocked,
         "warning": execution_summary["warning"],
     }
     (OUT / "summary.json").write_text(

@@ -1,18 +1,8 @@
 name: PDF strategy current-market dry run
 
 on:
-  push:
-    branches: [repair/pdf-visual-replay-v2]
-    paths:
-      - "pdf_live_dry_run.py"
-      - "services/pdf_strategy_engine.py"
-      - "services/pdf_trade_planner.py"
-      - "services/chart_detector.py"
-      - "services/vision_review.py"
-      - "strategy_fidelity.py"
-      - "STRATEGY_REFERENCE.md"
-      - "tests/**"
-      - ".github/workflows/pdf-live-dry-run.yml"
+  # Manual only: automatic runs consumed Gemini/Twelve Data quota on every
+  # code push and competed with the historical replay.
   workflow_dispatch:
 
 permissions:

@@ -37,17 +37,19 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
                 continue
         # The opposing zone must have been reached by price before this
         # checkpoint; otherwise it is not a previously reached destination.
-        reached = any(
-            str(bar["time"]) > created and str(bar["time"]) <= checkpoint_time
+        reached_times = [
+            str(bar["time"]) for bar in execution_bars
+            if str(bar["time"]) > created
+            and str(bar["time"]) <= checkpoint_time
             and _touches(bar, candidate)
-            for bar in execution_bars
-        )
-        if reached:
-            possible.append(candidate)
+        ]
+        if reached_times:
+            possible.append((min(reached_times), candidate))
     if not possible:
         return None
-    possible.sort(key=lambda item: (str(item["origin_start"]), float(item["low"])))
-    return possible[0]
+    # "First reached" means earliest actual price touch, not earliest zone creation.
+    possible.sort(key=lambda item: (item[0], str(item[1]["origin_start"]), float(item[1]["low"])))
+    return possible[0][1]
 
 
 def evaluate_replay_checkpoint(*, records: Sequence[Mapping],

@@ -5,7 +5,6 @@ on:
   push:
     branches: [repair/pdf-visual-replay-v2]
     paths:
-      - backtest/visual_replay.py
       - services/gemini_http.py
       - services/vision_provider.py
       - services/vision_review.py

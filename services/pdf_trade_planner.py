@@ -21,7 +21,7 @@ def score_pdf_zone(zone: dict[str, Any], opposing_zone: dict[str, Any]) -> dict[
     """Score the six PDF criteria; unknown criteria prevent a final score."""
     required = ("direction", "low", "high", "departure_points",
                 "mtf_points", "visit_points", "approach_points",
-                "visits", "duration_d1", "duration_h4")
+                "visits", "duration_d1", "duration_h4", "tick_size")
     missing = [key for key in required if key not in zone or zone[key] is None]
     if missing:
         return {"status": "incomplete", "unknown": missing, "score": None}
@@ -72,7 +72,7 @@ def score_pdf_zone(zone: dict[str, Any], opposing_zone: dict[str, Any]) -> dict[
 
     # User-confirmed proximal-edge pending entry; stop is one quote tick
     # beyond the distal edge. No ATR padding or fixed-R target is introduced.
-    tick = _finite_price(zone.get("tick_size", 0.01), "tick_size")
+    tick = _finite_price(zone["tick_size"], "tick_size")
     if tick <= 0:
         raise ValueError("tick_size must be positive")
     entry = high if direction == "DEMAND" else low

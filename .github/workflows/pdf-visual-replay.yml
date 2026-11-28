@@ -1,17 +1,6 @@
 name: PDF strategy visual historical replay
 
 on:
-  # Run a controlled pilot when replay logic changes on this repair branch.
-  push:
-    branches: [repair/pdf-visual-replay-v2]
-    paths:
-      - services/gemini_http.py
-      - services/vision_provider.py
-      - services/vision_review.py
-      - services/chart_detector.py
-      - backtest/visual_replay.py
-      - tests/test_vision_provider.py
-      - .github/workflows/pdf-visual-replay.yml
   workflow_dispatch:
     inputs:
       replay_days:
@@ -65,36 +54,38 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
-      - name: Restore persistent Gemini vision cache
+      - name: Restore persistent vision cache
         uses: actions/cache@v4
         with:
           path: .cache/gemini-vision
-          key: gemini-vision-v1-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: vision-cache-v2-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            gemini-vision-v1-${{ github.ref_name }}-
+            vision-cache-v2-${{ github.ref_name }}-
       - name: Run unit and regression tests
         run: python -m unittest discover -s tests -v
       - name: Run chronological visual replay
         env:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
-          OPENAI_VISION_MODEL: gpt-4.1-mini
+          GROQ_VISION_MODEL: qwen/qwen3.8-27b
           GEMINI_CACHE_DIR: .cache/gemini-vision
-          GEMINI_MAX_REQUESTS: "350"
+          GEMINI_MAX_REQUESTS: "250"
+          GROQ_MAX_REQUESTS: "100"
+          VISION_MAX_TOTAL_REQUESTS: "350"
           REPLAY_DAYS: ${{ inputs.replay_days || '90' }}
           REPLAY_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.replay_snapshots || '2' }}
           PDF_TARGET_POLICY: ${{ inputs.target_policy || 'first_reached_opposing_zone' }}
           GOLD_TICK_SIZE: ${{ inputs.gold_tick_size || '' }}
           PDF_COST_PER_SIDE: ${{ inputs.cost_per_side || '' }}
         run: python -m backtest.visual_replay
-      - name: Save Gemini vision cache even after replay failure
+      - name: Save vision cache even after replay failure
         if: always()
         uses: actions/cache/save@v4
         with:
           path: .cache/gemini-vision
-          key: gemini-vision-v1-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: vision-cache-v2-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload replay evidence
         if: always()
         uses: actions/upload-artifact@v4

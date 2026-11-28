@@ -16,6 +16,7 @@ from pathlib import Path
 from services.chart_detector import detect_visual_zones
 from services.vision_review import assess_candidate
 from services.gemini_http import request_usage
+from services.vision_provider import provider_usage
 from backtest.pdf_replay_execution import (
     evaluate_replay_checkpoint, summarize_replay_execution,
 )
@@ -27,7 +28,9 @@ from strategy_fidelity import (
 API = "https://api.twelvedata.com/time_series"
 KEY = os.environ.get("TWELVEDATA_API_KEY", "").strip()
 AI = os.environ.get("GEMINI_API_KEY", "").strip()
+OPENAI_AI = os.environ.get("OPENAI_API_KEY", "").strip()
 MODEL = os.environ.get("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
+OPENAI_MODEL = os.environ.get("OPENAI_VISION_MODEL", "gpt-4.1-mini")
 SYMBOL = "XAU/USD"
 # PDF hierarchy: largest to smallest. These are all required for the MTF audit.
 TFS = [
@@ -205,8 +208,10 @@ def main():
     # Create the output directory before any network/AI work so partial evidence
     # is always uploadable, even when a provider quota is exhausted.
     OUT.mkdir(parents=True, exist_ok=True)
-    if not KEY or not AI:
-        raise SystemExit("Missing TWELVEDATA_API_KEY or GEMINI_API_KEY")
+    if not KEY:
+        raise SystemExit("Missing TWELVEDATA_API_KEY")
+    if not AI and not OPENAI_AI:
+        raise SystemExit("Missing both vision credentials: GEMINI_API_KEY and OPENAI_API_KEY")
     days = int(os.getenv("REPLAY_DAYS") or "90")
     count = int(os.getenv("REPLAY_SNAPSHOTS") or "2")
     if not 7 <= days <= 90 or not 2 <= count <= 12:
@@ -257,7 +262,10 @@ def main():
                 continue
             window = available[-180:]
             try:
-                zones = detect_visual_zones(window, label, AI, MODEL)
+                zones = detect_visual_zones(
+                    window, label, AI, MODEL,
+                    openai_api_key=OPENAI_AI, openai_model=OPENAI_MODEL,
+                )
                 time.sleep(4.5)
                 if not zones:
                     records.append({
@@ -266,7 +274,10 @@ def main():
                     })
                 for zone in zones:
                     candidate = {**zone, "tf": label, "created": zone["origin_start"]}
-                    review = assess_candidate(window, candidate, AI, MODEL)
+                    review = assess_candidate(
+                        window, candidate, AI, MODEL,
+                        openai_api_key=OPENAI_AI, openai_model=OPENAI_MODEL,
+                    )
                     agreed = (
                         review["departure"] == zone["departure"]
                         and review["zone_readability"] == "clear"
@@ -322,6 +333,10 @@ def main():
                         "approach": review["approach"],
                         "readability": review["zone_readability"],
                         "detector_confidence": zone["confidence"],
+                        "detector_provider": zone.get("vision_provider", "unknown"),
+                        "review_provider": review.get("vision_provider", "unknown"),
+                        "detector_fallback_reason": zone.get("fallback_reason", ""),
+                        "review_fallback_reason": review.get("fallback_reason", ""),
                         "review_confidence": review["confidence"],
                         "evidence": zone["evidence"],
                         "review_evidence": review["evidence"],
@@ -435,7 +450,13 @@ def main():
     error_count = counts.get("ERROR", 0)
     summary = {
         "provider": "Twelve Data",
-        "vision_provider": "Google Gemini API",
+        "vision_provider": "Gemini primary with automatic OpenAI fallback",
+        "vision_provider_usage": provider_usage(),
+        "gemini_request_usage": request_usage(),
+        "configured_vision_providers": [
+            name for name, configured in (("gemini", bool(AI)), ("openai", bool(OPENAI_AI)))
+            if configured
+        ],
         "symbol": SYMBOL,
         "requested_replay_days": days,
         "checkpoints": count,
@@ -459,7 +480,6 @@ def main():
              if execution_summary["simulated_setups"] == 0 else [])
         ),
         "ai_quota_blocked": ai_quota_blocked,
-        "gemini_request_usage": request_usage(),
         "warning": execution_summary["warning"],
     }
     (OUT / "summary.json").write_text(

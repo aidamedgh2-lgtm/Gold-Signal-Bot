@@ -7,6 +7,11 @@ on:
     paths:
       - backtest/visual_replay.py
       - services/gemini_http.py
+      - services/vision_provider.py
+      - services/vision_review.py
+      - services/chart_detector.py
+      - backtest/visual_replay.py
+      - tests/test_vision_provider.py
       - .github/workflows/pdf-visual-replay.yml
   workflow_dispatch:
     inputs:
@@ -74,7 +79,9 @@ jobs:
         env:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
+          OPENAI_VISION_MODEL: gpt-4.1-mini
           GEMINI_CACHE_DIR: .cache/gemini-vision
           GEMINI_MAX_REQUESTS: "350"
           REPLAY_DAYS: ${{ inputs.replay_days || '90' }}

@@ -18,6 +18,13 @@ API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models/"
 _RESPONSE_CACHE = OrderedDict()
 _RESPONSE_CACHE_MAX = 128
 _DISK_CACHE_MAX = 1000
+_REQUEST_COUNT = 0
+_REQUEST_BUDGET = max(1, int(os.environ.get("GEMINI_MAX_REQUESTS", "350")))
+
+
+def request_usage():
+    return {"requests": _REQUEST_COUNT, "budget": _REQUEST_BUDGET,
+            "remaining": max(0, _REQUEST_BUDGET - _REQUEST_COUNT)}
 
 
 def _disk_cache_file():
@@ -83,6 +90,14 @@ def generate_json(prompt, image_bytes, schema, api_key, model, timeout=60, max_o
         return json.loads(json.dumps(result))
 
     import base64
+    global _REQUEST_COUNT
+    if _REQUEST_COUNT >= _REQUEST_BUDGET:
+        raise RuntimeError(
+            f"GEMINI_BUDGET_EXHAUSTED: used {_REQUEST_COUNT} of "
+            f"{_REQUEST_BUDGET} uncached requests"
+        )
+    _REQUEST_COUNT += 1
+
     body = {
         "contents": [{
             "role": "user",

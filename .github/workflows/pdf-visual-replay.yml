@@ -17,7 +17,7 @@ on:
         type: choice
         options: ["7", "14", "30", "60", "90"]
       replay_snapshots:
-        description: "Chronological checkpoints (4 is the quota-conscious default; use 12 only when quota is available)"
+        description: "Chronological checkpoints (2 is the controlled default; increase only after quota and cache are verified)"
         required: true
         default: "2"
         type: choice
@@ -78,7 +78,7 @@ jobs:
           GEMINI_CACHE_DIR: .cache/gemini-vision
           GEMINI_MAX_REQUESTS: "350"
           REPLAY_DAYS: ${{ inputs.replay_days || '90' }}
-          REPLAY_SNAPSHOTS: ${{ inputs.replay_snapshots || '4' }}
+          REPLAY_SNAPSHOTS: ${{ inputs.replay_snapshots || '2' }}
           PDF_TARGET_POLICY: ${{ inputs.target_policy || 'first_reached_opposing_zone' }}
           GOLD_TICK_SIZE: ${{ inputs.gold_tick_size || '' }}
           PDF_COST_PER_SIDE: ${{ inputs.cost_per_side || '' }}

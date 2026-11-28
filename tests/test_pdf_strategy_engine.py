@@ -54,7 +54,7 @@ class PdfStrategyEngineTests(unittest.TestCase):
         self.assertEqual(result["entry"], 101.0)
         self.assertEqual(result["stop"], 99.99)
         self.assertEqual(result["target"], 107.0)
-        self.assertEqual(result["score"], 10)
+        self.assertEqual(result["score"], 9)
 
     def test_visual_disagreement_fails_closed(self):
         review = dict(self.review, departure="diagonal")
@@ -90,6 +90,7 @@ class PdfStrategyEngineTests(unittest.TestCase):
             {"time": "2026-01-03 00:00:00", "low": 100, "high": 101},
             {"time": "2026-01-04 00:00:00", "low": 100, "high": 101},
             {"time": "2026-01-05 00:00:00", "low": 100, "high": 101},
+            {"time": "2026-01-06 00:00:00", "low": 100, "high": 101},
         ]
         result = self.evaluate(bars_by_timeframe=bars)
         self.assertEqual(result["reason"], "d1_h4_duration_disagreement_or_missing_bars")

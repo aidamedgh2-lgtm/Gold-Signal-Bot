@@ -1,0 +1,58 @@
+name: PDF strategy current-market dry run
+
+on:
+  push:
+    branches: [repair/pdf-visual-replay-v2]
+    paths:
+      - "pdf_live_dry_run.py"
+      - "services/pdf_strategy_engine.py"
+      - "services/pdf_trade_planner.py"
+      - "services/chart_detector.py"
+      - "services/vision_review.py"
+      - "strategy_fidelity.py"
+      - "STRATEGY_REFERENCE.md"
+      - ".github/workflows/pdf-live-dry-run.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pdf-live-dry-run
+  cancel-in-progress: true
+
+jobs:
+  dry-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Run full regression suite
+        run: |
+          python -m compileall -q pdf_live_dry_run.py services strategy_fidelity.py
+          python -m unittest discover -s tests -v
+      - name: Run current-market PDF strategy dry-run
+        env:
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_VISION_MODEL: gemini-3.5-flash-lite
+          GOLD_TICK_SIZE: ${{ vars.GOLD_TICK_SIZE }}
+          GOLD_SYMBOL: XAU/USD
+        run: python pdf_live_dry_run.py
+      - name: Upload dry-run evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdf-live-dry-run
+          path: pdf_live_dry_run/
+          if-no-files-found: warn
+          retention-days: 30

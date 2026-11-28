@@ -5,7 +5,7 @@ Vision selects the candle index; exact zone prices come from that candle OHLC.
 import io
 import math
 from PIL import Image
-from services.gemini_http import generate_json
+from services.vision_provider import generate_json_with_fallback
 
 import matplotlib
 matplotlib.use("Agg")
@@ -163,12 +163,13 @@ def validate_zone_result(payload, bars, calibration=None):
             "confidence": float(confidence), "evidence": evidence[:500],
             "boundary_status": "clear",
             "boundary_method": "origin_candle_full_wick_low_high",
+            "vision_provider": payload.get("_vision_provider", "unknown"),
+            "fallback_reason": payload.get("_fallback_reason", ""),
         })
     return accepted
 
-def detect_visual_zones(bars, timeframe, api_key, model="gemini-3.5-flash-lite"):
-    if not api_key:
-        raise RuntimeError("GEMINI_API_KEY is missing")
+def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-lite",
+                        openai_api_key=None, openai_model=None):
     png, calibration = render_market_chart(bars, timeframe)
     prompt = (
         "Act only as a visual annotator for the user's original Supply & Demand "
@@ -202,8 +203,11 @@ def detect_visual_zones(bars, timeframe, api_key, model="gemini-3.5-flash-lite")
                             "confidence", "evidence"], "additionalProperties": False
         }}}, "required": ["zones"], "additionalProperties": False
     }
-    payload = generate_json(
-        prompt, png, schema, api_key, model, timeout=60
+    payload = generate_json_with_fallback(
+        prompt, png, schema,
+        gemini_api_key=api_key, gemini_model=model,
+        openai_api_key=openai_api_key, openai_model=openai_model,
+        timeout=60,
     )
     return validate_zone_result(payload, bars, calibration)
 

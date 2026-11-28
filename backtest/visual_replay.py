@@ -15,7 +15,7 @@ from pathlib import Path
 
 from services.chart_detector import detect_visual_zones
 from services.vision_review import assess_candidate
-from strategy_fidelity import (
+from backtest.pdf_replay_execution import (\n    evaluate_replay_checkpoint, summarize_replay_execution,\n)\nfrom strategy_fidelity import (
     matching_lower_timeframes, count_zone_visits,
     duration_points_by_timeframe, score_six_criteria,
 )
@@ -343,6 +343,51 @@ def main():
             "" if record["mtf_eligible"]
             else (aligned["rejection_reason"] or "visual_review_not_agreed")
         )
+
+    # Full scoring and forward simulation are wired here. Unknown inputs remain blocked.
+    tick_raw = os.getenv("GOLD_TICK_SIZE", "").strip()
+    cost_raw = os.getenv("PDF_COST_PER_SIDE", "").strip()
+    tick_size = float(tick_raw) if tick_raw else None
+    cost_per_side = float(cost_raw) if cost_raw else None
+    if tick_size is not None and tick_size <= 0:
+        raise SystemExit("GOLD_TICK_SIZE must be positive")
+    if cost_per_side is not None and cost_per_side < 0:
+        raise SystemExit("PDF_COST_PER_SIDE cannot be negative")
+    target_policy = os.getenv("PDF_TARGET_POLICY", "unresolved").strip()
+    if target_policy not in ("unresolved", "first_reached_opposing_zone"):
+        raise SystemExit("Unsupported PDF_TARGET_POLICY")
+
+    execution_outcomes = []
+    for checkpoint_index, point in enumerate(checkpoints, 1):
+        checkpoint_records = [row for row in records if row.get("checkpoint") == checkpoint_index]
+        closed_by_tf = {}
+        for interval, label, _delta in TFS:
+            closed_by_tf[label] = [
+                bar for bar in histories[label]
+                if candle_close_time(bar, interval) <= point
+            ]
+        checkpoint_text = point.strftime("%Y-%m-%d %H:%M:%S")
+        evaluated = evaluate_replay_checkpoint(
+            records=checkpoint_records, closed_bars_by_tf=closed_by_tf,
+            future_m15_bars=histories["M15"], checkpoint_time=checkpoint_text,
+            tick_size=tick_size, cost_per_side=cost_per_side,
+            target_policy=target_policy,
+        )
+        for outcome in evaluated:
+            outcome["checkpoint"] = checkpoint_index
+            outcome["checkpoint_time_utc"] = point.isoformat()
+        execution_outcomes.extend(evaluated)
+
+    execution_summary = summarize_replay_execution(execution_outcomes)
+    execution_summary.update({
+        "target_policy": target_policy, "tick_size": tick_size,
+        "cost_per_side": cost_per_side, "execution_timeframe": "M15",
+        "price_data": "Twelve Data XAU/USD reference feed, not HFM XAUUSDc quotes",
+    })
+    (OUT / "execution.json").write_text(
+        json.dumps({"summary": execution_summary, "setups": execution_outcomes},
+                   ensure_ascii=False, indent=2), encoding="utf-8"
+    )
 
     OUT.mkdir(exist_ok=True)
     (OUT / "replay.json").write_text(

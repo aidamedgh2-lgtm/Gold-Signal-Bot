@@ -28,7 +28,7 @@ on:
         options: ["2", "4", "6", "8", "10", "12"]
 
 concurrency:
-  group: pdf-visual-replay-\${{ github.ref }}
+  group: pdf-visual-replay-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -42,7 +42,7 @@ jobs:
       - name: Check out exact workflow commit
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -55,11 +55,11 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Run chronological visual replay
         env:
-          TWELVEDATA_API_KEY: \${{ secrets.TWELVEDATA_API_KEY }}
-          GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
-          REPLAY_DAYS: \${{ inputs.replay_days || '90' }}
-          REPLAY_SNAPSHOTS: \${{ inputs.replay_snapshots || '6' }}
+          REPLAY_DAYS: ${{ inputs.replay_days || '90' }}
+          REPLAY_SNAPSHOTS: ${{ inputs.replay_snapshots || '6' }}
         run: python -m backtest.visual_replay
       - name: Upload replay evidence
         if: always()

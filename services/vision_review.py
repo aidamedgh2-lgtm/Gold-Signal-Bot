@@ -107,7 +107,7 @@ def validate_visual_result(result):
 
 
 def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
-                             openai_api_key=None, openai_model=None):
+                             groq_api_key=None, groq_model=None):
     if not isinstance(zone, dict) or zone.get("departure") not in DEPARTURE_LABELS:
         raise ValueError("A validated candidate zone is required for visual review")
     reference = load_strategy_reference()
@@ -158,7 +158,7 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
     payload = generate_json_with_fallback(
         instructions, image_bytes, schema,
         gemini_api_key=api_key, gemini_model=model,
-        openai_api_key=openai_api_key, openai_model=openai_model,
+        groq_api_key=groq_api_key, groq_model=groq_model,
         timeout=45,
     )
     result = validate_visual_result(payload)
@@ -169,8 +169,8 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
 
 
 def assess_candidate(bars, zone, api_key=None, model=MODEL,
-                     openai_api_key=None, openai_model=None):
+                     groq_api_key=None, groq_model=None):
     return review_chart_with_vision(
         render_candidate_chart(bars, zone), api_key, model, zone=zone,
-        openai_api_key=openai_api_key, openai_model=openai_model,
+        groq_api_key=groq_api_key, groq_model=groq_model,
     )

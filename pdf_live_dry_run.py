@@ -1,0 +1,161 @@
+"""Current-market dry-run of the original PDF strategy.
+
+Fetches closed candles, obtains visual zone observations and an independent AI
+review, then delegates all scoring to pdf_strategy_engine. It never sends orders
+or Telegram trade alerts.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from services.chart_detector import detect_visual_zones
+from services.vision_review import assess_candidate
+from services.pdf_strategy_engine import evaluate_pdf_candidate
+
+API = "https://api.twelvedata.com/time_series"
+SYMBOL = os.getenv("GOLD_SYMBOL", "XAU/USD")
+MODEL = os.getenv("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
+TIMEFRAMES = [
+    ("1month", "MN1"), ("1week", "W1"), ("1day", "D1"),
+    ("4h", "H4"), ("1h", "H1"), ("15min", "M15"),
+]
+OUTPUTSIZE = 260
+OUT = Path("pdf_live_dry_run")
+API_KEY = os.getenv("TWELVEDATA_API_KEY", "").strip()
+AI_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+
+
+def fetch_closed(interval: str) -> list[dict]:
+    if not API_KEY:
+        raise RuntimeError("TWELVEDATA_API_KEY is missing")
+    params = urllib.parse.urlencode({
+        "symbol": SYMBOL, "interval": interval, "outputsize": OUTPUTSIZE,
+        "timezone": "UTC", "apikey": API_KEY, "format": "JSON",
+    })
+    req = urllib.request.Request(API + "?" + params, headers={"User-Agent": "Gold-SD-PDF/1.0"})
+    with urllib.request.urlopen(req, timeout=30) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    if "values" not in payload:
+        raise RuntimeError(f"Twelve Data error for {interval}: {payload.get('message', payload)}")
+    bars = []
+    for row in payload["values"]:
+        bar = {"time": row["datetime"]}
+        for key in ("open", "high", "low", "close"):
+            bar[key] = float(row[key])
+        if not (bar["low"] <= min(bar["open"], bar["close"]) <=
+                max(bar["open"], bar["close"]) <= bar["high"]):
+            raise ValueError(f"Invalid OHLC in {interval} at {bar['time']}")
+        bars.append(bar)
+    bars.sort(key=lambda item: item["time"])
+    # The newest API candle may still be forming; always discard it.
+    if len(bars) > 1:
+        bars.pop()
+    if len(bars) < 30:
+        raise RuntimeError(f"Insufficient closed bars for {interval}: {len(bars)}")
+    return bars
+
+
+def choose_prior_opposing_destination(zone: dict, candidates: list[dict]) -> dict | None:
+    """Select the first opposing zone formed after the origin in the move direction."""
+    origin = zone["origin_start"]
+    if zone["direction"] == "DEMAND":
+        possible = [
+            item for item in candidates
+            if item["direction"] == "SUPPLY"
+            and item["origin_start"] > origin
+            and item["low"] > zone["high"]
+        ]
+        possible.sort(key=lambda item: (item["origin_start"], item["low"]))
+    else:
+        possible = [
+            item for item in candidates
+            if item["direction"] == "DEMAND"
+            and item["origin_start"] > origin
+            and item["high"] < zone["low"]
+        ]
+        possible.sort(key=lambda item: (item["origin_start"], -item["high"]))
+    return possible[0] if possible else None
+
+
+def main() -> None:
+    if not AI_KEY:
+        raise SystemExit("GEMINI_API_KEY is missing")
+    bars_by_tf = {}
+    for interval, tf in TIMEFRAMES:
+        bars_by_tf[tf] = fetch_closed(interval)
+        time.sleep(8.5)
+
+    raw = []
+    for _interval, tf in TIMEFRAMES:
+        zones = detect_visual_zones(bars_by_tf[tf][-180:], tf, AI_KEY, MODEL)
+        for zone in zones:
+            raw.append({**zone, "tf": tf, "status": "DETECTED"})
+        time.sleep(3)
+
+    reviewed = []
+    for item in raw:
+        tf = item["tf"]
+        # Review the same closed-candle window used for detection.
+        review = assess_candidate(bars_by_tf[tf][-180:], item, AI_KEY, MODEL)
+        agrees = review["departure"] == item["departure"] and review["zone_readability"] == "clear"
+        reviewed.append({
+            **item, "status": "TWO_AI_AGREE" if agrees else "REVIEW_DISAGREES",
+            "review": review,
+        })
+        time.sleep(3)
+
+    candidates_by_tf = {}
+    for item in reviewed:
+        if item["status"] == "TWO_AI_AGREE":
+            candidates_by_tf.setdefault(item["tf"], []).append(item)
+
+    tick_raw = os.getenv("GOLD_TICK_SIZE", "").strip()
+    tick_size = float(tick_raw) if tick_raw else None
+    results = []
+    for item in reviewed:
+        if item["status"] != "TWO_AI_AGREE":
+            results.append({
+                "status": "incomplete", "reason": "independent_visual_review_not_agreed",
+                "timeframe": item["tf"], "zone": item,
+            })
+            continue
+        opposing = choose_prior_opposing_destination(item, reviewed)
+        result = evaluate_pdf_candidate(
+            zone=item, visual_review=item["review"], timeframe=item["tf"],
+            bars_by_timeframe=bars_by_tf,
+            candidates_by_timeframe=candidates_by_tf,
+            opposing_zone=opposing, tick_size=tick_size,
+        )
+        results.append(result)
+
+    OUT.mkdir(exist_ok=True)
+    summary = {
+        "symbol": SYMBOL,
+        "provider": "Twelve Data closed candles",
+        "vision_model": MODEL,
+        "timeframes": [tf for _, tf in TIMEFRAMES],
+        "closed_bars_per_timeframe": {tf: len(bars) for tf, bars in bars_by_tf.items()},
+        "tick_size_configured": tick_size is not None,
+        "visual_candidates": len(raw),
+        "independently_agreed_candidates": len(candidates_by_tf.get("MN1", [])) +
+            len(candidates_by_tf.get("W1", [])) + len(candidates_by_tf.get("D1", [])) +
+            len(candidates_by_tf.get("H4", [])) + len(candidates_by_tf.get("H1", [])) +
+            len(candidates_by_tf.get("M15", [])),
+        "pending_order_candidates": sum(1 for result in results if result.get("status") == "eligible"),
+        "results": results,
+        "mode": "DRY_RUN_NO_TELEGRAM_NO_BROKER_EXECUTION",
+        "warning": "Current-market dry-run only; not a historical profitability backtest.",
+    }
+    (OUT / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps({k: v for k, v in summary.items() if k != "results"}, ensure_ascii=False, indent=2))
+    print("Detailed candidate decisions saved to pdf_live_dry_run/summary.json")
+
+
+if __name__ == "__main__":
+    main()

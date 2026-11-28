@@ -15,7 +15,10 @@ from pathlib import Path
 
 from services.chart_detector import detect_visual_zones
 from services.vision_review import assess_candidate
-from backtest.pdf_replay_execution import (\n    evaluate_replay_checkpoint, summarize_replay_execution,\n)\nfrom strategy_fidelity import (
+from backtest.pdf_replay_execution import (
+    evaluate_replay_checkpoint, summarize_replay_execution,
+)
+from strategy_fidelity import (
     matching_lower_timeframes, count_zone_visits,
     duration_points_by_timeframe, score_six_criteria,
 )
@@ -201,7 +204,7 @@ def main():
     if not KEY or not AI:
         raise SystemExit("Missing TWELVEDATA_API_KEY or GEMINI_API_KEY")
     days = int(os.getenv("REPLAY_DAYS") or "90")
-    count = int(os.getenv("REPLAY_SNAPSHOTS") or "6")
+    count = int(os.getenv("REPLAY_SNAPSHOTS") or "12")
     if not 7 <= days <= 90 or not 2 <= count <= 12:
         raise SystemExit("Invalid replay window/snapshot count")
 
@@ -416,17 +419,18 @@ def main():
         "records": len(records),
         "status_counts": counts,
         "errors": error_count,
-        "scope": "Visual zone detection, independent visual review and hierarchical MTF matching only.",
+        "execution_summary": execution_summary,
+        "target_policy": target_policy,
+        "tick_size": tick_size,
+        "cost_per_side": cost_per_side,
+        "scope": "Visual detection, AI review, complete PDF scoring where all inputs are known, and M15 forward simulation where explicitly configured.",
         "not_computed": [
             "Final six-criterion /10 score",
             "Source-defined opposing target and reward/risk",
             "Trade entry/stop levels",
             "Profit/loss, win rate or profitability",
         ],
-        "warning": (
-            "This is a visual detector/reviewer replay, NOT a complete six-criterion "
-            "strategy backtest and NOT a P/L backtest. No profitability is inferred."
-        ),
+        "warning": execution_summary["warning"],
     }
     (OUT / "summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"

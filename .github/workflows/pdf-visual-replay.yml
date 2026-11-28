@@ -68,6 +68,7 @@ jobs:
           key: gemini-vision-v1-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             gemini-vision-v1-${{ github.ref_name }}-
+          save-always: true
       - name: Run unit and regression tests
         run: python -m unittest discover -s tests -v
       - name: Run chronological visual replay
@@ -78,7 +79,7 @@ jobs:
           GEMINI_CACHE_DIR: .cache/gemini-vision
           GEMINI_MAX_REQUESTS: "350"
           REPLAY_DAYS: ${{ inputs.replay_days || '90' }}
-          REPLAY_SNAPSHOTS: ${{ inputs.replay_snapshots || '2' }}
+          REPLAY_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.replay_snapshots || '2' }}
           PDF_TARGET_POLICY: ${{ inputs.target_policy || 'first_reached_opposing_zone' }}
           GOLD_TICK_SIZE: ${{ inputs.gold_tick_size || '' }}
           PDF_COST_PER_SIDE: ${{ inputs.cost_per_side || '' }}

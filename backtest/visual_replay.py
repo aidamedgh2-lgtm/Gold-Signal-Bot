@@ -212,7 +212,6 @@ def main():
         raise SystemExit("Invalid replay window/snapshot count")
 
     now = dt.datetime.now(dt.timezone.utc)
-    replay_start = now - dt.timedelta(days=days)
     histories = {}
     for interval, label, delta in TFS:
         histories[label] = fetch(
@@ -221,7 +220,18 @@ def main():
         )
         time.sleep(8.5)
 
-    checkpoints = build_checkpoints(histories, count, replay_start=replay_start, replay_end=now)
+    # Anchor replay windows to the last common fully closed candle boundary,
+    # not wall-clock "now". Re-running on the same market-data close therefore
+    # produces identical checkpoints and can reuse the persistent vision cache.
+    end_labels = {"D1", "H4", "H1", "M15"}
+    replay_end = min(
+        max(candle_close_time(bar, interval) for bar in histories[label])
+        for interval, label, _delta in TFS if label in end_labels
+    )
+    replay_start = replay_end - dt.timedelta(days=days)
+    checkpoints = build_checkpoints(
+        histories, count, replay_start=replay_start, replay_end=replay_end
+    )
     records = []
     ai_quota_blocked = False
     for checkpoint_index, point in enumerate(checkpoints, 1):

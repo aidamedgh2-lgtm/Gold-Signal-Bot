@@ -39,7 +39,7 @@ on:
 
 concurrency:
   group: pdf-visual-replay-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -68,7 +68,6 @@ jobs:
           key: gemini-vision-v1-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             gemini-vision-v1-${{ github.ref_name }}-
-          save-always: true
       - name: Run unit and regression tests
         run: python -m unittest discover -s tests -v
       - name: Run chronological visual replay
@@ -84,6 +83,12 @@ jobs:
           GOLD_TICK_SIZE: ${{ inputs.gold_tick_size || '' }}
           PDF_COST_PER_SIDE: ${{ inputs.cost_per_side || '' }}
         run: python -m backtest.visual_replay
+      - name: Save Gemini vision cache even after replay failure
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/gemini-vision
+          key: gemini-vision-v1-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload replay evidence
         if: always()
         uses: actions/upload-artifact@v4

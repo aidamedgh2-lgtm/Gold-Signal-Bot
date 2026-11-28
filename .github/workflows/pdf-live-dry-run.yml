@@ -11,6 +11,7 @@ on:
       - "services/vision_review.py"
       - "strategy_fidelity.py"
       - "STRATEGY_REFERENCE.md"
+      - "tests/**"
       - ".github/workflows/pdf-live-dry-run.yml"
   workflow_dispatch:
 

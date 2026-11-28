@@ -4,11 +4,35 @@ Uses the free-tier compatible generateContent REST endpoint. API keys are sent
 in the x-goog-api-key header and are never placed in URLs or log messages.
 """
 import json
+import hashlib
+from collections import OrderedDict
 import urllib.error
 import urllib.request
 import time
 
 API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models/"
+
+# Exact-request cache for duplicate charts within one replay process.
+_RESPONSE_CACHE = OrderedDict()
+_RESPONSE_CACHE_MAX = 128
+
+
+def clear_response_cache():
+    _RESPONSE_CACHE.clear()
+
+
+def _cache_key(prompt, image_bytes, schema, api_key, model, max_output_tokens):
+    digest = hashlib.sha256()
+    parts = (
+        prompt.encode("utf-8"), image_bytes,
+        json.dumps(schema, sort_keys=True, separators=(",", ":")).encode("utf-8"),
+        api_key.encode("utf-8"), model.encode("utf-8"),
+        str(max_output_tokens).encode("ascii"),
+    )
+    for part in parts:
+        digest.update(len(part).to_bytes(8, "big"))
+        digest.update(part)
+    return digest.hexdigest()
 
 
 def generate_json(prompt, image_bytes, schema, api_key, model, timeout=60, max_output_tokens=1800):
@@ -18,6 +42,11 @@ def generate_json(prompt, image_bytes, schema, api_key, model, timeout=60, max_o
         raise ValueError("A non-empty image is required")
     if not isinstance(schema, dict):
         raise ValueError("A JSON schema is required")
+
+    cache_key = _cache_key(prompt, image_bytes, schema, api_key, model, max_output_tokens)
+    if cache_key in _RESPONSE_CACHE:
+        _RESPONSE_CACHE.move_to_end(cache_key)
+        return json.loads(json.dumps(_RESPONSE_CACHE[cache_key]))
 
     import base64
     body = {
@@ -93,4 +122,8 @@ def generate_json(prompt, image_bytes, schema, api_key, model, timeout=60, max_o
         raise RuntimeError("Gemini returned invalid JSON") from exc
     if not isinstance(result, dict):
         raise RuntimeError("Gemini JSON response must be an object")
+    _RESPONSE_CACHE[cache_key] = json.loads(json.dumps(result))
+    _RESPONSE_CACHE.move_to_end(cache_key)
+    while len(_RESPONSE_CACHE) > _RESPONSE_CACHE_MAX:
+        _RESPONSE_CACHE.popitem(last=False)
     return result

@@ -461,6 +461,7 @@ def main():
         "requested_replay_days": days,
         "checkpoints": count,
         "model": MODEL,
+        "openai_model": OPENAI_MODEL,
         "timeframes": [label for _interval, label, _delta in TFS],
         "replay_start_utc": replay_start.isoformat(),
         "last_common_closed_checkpoint_utc": checkpoints[-1].isoformat(),
@@ -492,7 +493,7 @@ def main():
         )
     if ai_quota_blocked:
         raise SystemExit(
-            "Replay incomplete: Gemini request budget/quota exhausted; evidence was saved."
+            "Replay incomplete: all configured vision providers were unavailable; evidence was saved."
         )
 
 

@@ -9,12 +9,38 @@ from collections import OrderedDict
 import urllib.error
 import urllib.request
 import time
+import os
+from pathlib import Path
 
 API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models/"
 
 # Exact-request cache for duplicate charts within one replay process.
 _RESPONSE_CACHE = OrderedDict()
 _RESPONSE_CACHE_MAX = 128
+_DISK_CACHE_MAX = 1000
+
+
+def _disk_cache_file():
+    return Path(os.environ.get("GEMINI_CACHE_DIR", ".cache/gemini-vision")) / "responses.json"
+
+
+def _read_disk_cache(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_disk_cache(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Bound cache growth and write atomically so an interrupted runner cannot
+    # leave a partially written JSON cache.
+    if len(data) > _DISK_CACHE_MAX:
+        data = dict(list(data.items())[-_DISK_CACHE_MAX:])
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    temporary.replace(path)
 
 
 def clear_response_cache():
@@ -47,6 +73,14 @@ def generate_json(prompt, image_bytes, schema, api_key, model, timeout=60, max_o
     if cache_key in _RESPONSE_CACHE:
         _RESPONSE_CACHE.move_to_end(cache_key)
         return json.loads(json.dumps(_RESPONSE_CACHE[cache_key]))
+
+    disk_path = _disk_cache_file()
+    disk_cache = _read_disk_cache(disk_path)
+    if cache_key in disk_cache:
+        result = disk_cache[cache_key]
+        _RESPONSE_CACHE[cache_key] = result
+        _RESPONSE_CACHE.move_to_end(cache_key)
+        return json.loads(json.dumps(result))
 
     import base64
     body = {
@@ -126,4 +160,6 @@ def generate_json(prompt, image_bytes, schema, api_key, model, timeout=60, max_o
     _RESPONSE_CACHE.move_to_end(cache_key)
     while len(_RESPONSE_CACHE) > _RESPONSE_CACHE_MAX:
         _RESPONSE_CACHE.popitem(last=False)
+    disk_cache[cache_key] = result
+    _write_disk_cache(disk_path, disk_cache)
     return result

@@ -1,7 +1,7 @@
 import unittest
 
 from backtest.pdf_replay_execution import (
-    evaluate_replay_checkpoint, summarize_replay_execution,
+    evaluate_replay_checkpoint, summarize_replay_execution, _target_for,
 )
 
 
@@ -90,6 +90,29 @@ class PdfReplayExecutionTests(unittest.TestCase):
         h4 = next(row for row in outcomes if row["timeframe"] == "H4")
         self.assertEqual(h4["evaluation"]["status"], "eligible")
         self.assertEqual(h4["simulation"]["status"], "BLOCKED_COST_MODEL_MISSING")
+
+    def test_target_is_selected_by_first_price_touch_not_creation_time(self):
+        demand = {
+            "direction": "DEMAND", "low": 100.0, "high": 101.0,
+            "origin_start": "2026-01-01 00:00:00",
+        }
+        earlier_created_but_later_reached = {
+            "direction": "SUPPLY", "low": 105.0, "high": 106.0,
+            "origin_start": "2026-01-02 00:00:00", "status": "TWO_AI_AGREE",
+        }
+        later_created_but_first_reached = {
+            "direction": "SUPPLY", "low": 103.0, "high": 104.0,
+            "origin_start": "2026-01-02 12:00:00", "status": "TWO_AI_AGREE",
+        }
+        bars = [
+            {"time": "2026-01-03 09:00:00", "low": 103.2, "high": 103.8},
+            {"time": "2026-01-03 10:00:00", "low": 105.2, "high": 105.8},
+        ]
+        selected = _target_for(
+            demand, [earlier_created_but_later_reached, later_created_but_first_reached],
+            bars, "2026-01-03 23:00:00", "first_reached_opposing_zone",
+        )
+        self.assertEqual(selected["origin_start"], "2026-01-02 12:00:00")
 
     def test_summary_keeps_empty_performance_metrics_undefined(self):
         summary = summarize_replay_execution([])

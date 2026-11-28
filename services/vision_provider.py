@@ -19,6 +19,7 @@ _GROQ_REQUESTS = 0
 _GROQ_BUDGET = max(1, int(os.environ.get("GROQ_MAX_REQUESTS", "30")))
 _GROQ_MIN_INTERVAL_SECONDS = 60.0
 _LAST_GROQ_REQUEST = None
+_DISABLED_PROVIDERS = set()
 _GROQ_MODEL_DEFAULT = "qwen/qwen3.8-27b"
 
 
@@ -29,6 +30,7 @@ def provider_usage():
         "gemini_attempts": request_usage()["requests"],
         "groq_attempts": _GROQ_REQUESTS,
         "groq_request_budget": _GROQ_BUDGET,
+        "disabled_providers": sorted(_DISABLED_PROVIDERS),
     }
 
 
@@ -105,7 +107,7 @@ def _generate_groq_json(prompt, image_bytes, schema, api_key, model, timeout=60)
         }],
         "response_format": {"type": "json_object"},
         "temperature": 0.2,
-        "max_tokens": 1200,
+        "max_completion_tokens": 1200,
     }
     request = urllib.request.Request(
         "https://api.groq.com/openai/v1/chat/completions",
@@ -166,6 +168,9 @@ def generate_json_with_fallback(
 
     errors = []
     for provider, model in providers:
+        if provider in _DISABLED_PROVIDERS:
+            errors.append(f"{provider}: disabled after quota/rate-limit response")
+            continue
         key = _cache_key(provider, model, prompt, image_bytes, schema)
         cached = _cache_get(key)
         if cached is not None:
@@ -194,6 +199,9 @@ def generate_json_with_fallback(
                 used = request_usage()["requests"] - before
                 _TOTAL_REQUESTS += max(0, used)
                 errors.append("Gemini: " + str(exc)[:500])
+                message = str(exc).upper()
+                if any(token in message for token in ("429", "RESOURCE_EXHAUSTED", "QUOTA", "RATE LIMIT", "GEMINI_BUDGET_EXHAUSTED")):
+                    _DISABLED_PROVIDERS.add("gemini")
         else:
             _wait_for_groq_slot()
             _TOTAL_REQUESTS += 1
@@ -210,5 +218,8 @@ def generate_json_with_fallback(
                 return result
             except Exception as exc:
                 errors.append("Groq: " + str(exc)[:500])
+                message = str(exc).upper()
+                if any(token in message for token in ("429", "RESOURCE_EXHAUSTED", "QUOTA", "RATE LIMIT", "GROQ_BUDGET_EXHAUSTED")):
+                    _DISABLED_PROVIDERS.add("groq")
 
     raise RuntimeError("All configured free vision providers failed. " + " | ".join(errors))

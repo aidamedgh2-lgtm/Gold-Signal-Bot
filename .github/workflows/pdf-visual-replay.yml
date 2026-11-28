@@ -1,17 +1,7 @@
 name: PDF strategy visual historical replay
 
 on:
-  push:
-    branches: [main, repair/pdf-visual-replay-v2]
-    paths:
-      - ".github/workflows/pdf-visual-replay.yml"
-      - "backtest/**"
-      - "services/**"
-      - "strategy_fidelity.py"
-      - "STRATEGY_REFERENCE.md"
-      - "requirements.txt"
-      - "tests/**"
-      - "golden_cases/**"
+  # Vision replay consumes external Gemini quota; never launch it on every code push.
   workflow_dispatch:
     inputs:
       replay_days:
@@ -21,9 +11,9 @@ on:
         type: choice
         options: ["7", "14", "30", "60", "90"]
       replay_snapshots:
-        description: "Chronological checkpoints"
+        description: "Chronological checkpoints (4 is the quota-conscious default; use 12 only when quota is available)"
         required: true
-        default: "12"
+        default: "4"
         type: choice
         options: ["2", "4", "6", "8", "10", "12"]
       target_policy:

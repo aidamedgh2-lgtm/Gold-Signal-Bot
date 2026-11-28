@@ -8,6 +8,7 @@ import json
 import os
 import urllib.error
 import urllib.request
+import time
 from pathlib import Path
 
 from services.gemini_http import generate_json as generate_gemini_json, request_usage
@@ -15,7 +16,9 @@ from services.gemini_http import generate_json as generate_gemini_json, request_
 _TOTAL_REQUESTS = 0
 _TOTAL_BUDGET = max(1, int(os.environ.get("VISION_MAX_TOTAL_REQUESTS", "350")))
 _GROQ_REQUESTS = 0
-_GROQ_BUDGET = max(1, int(os.environ.get("GROQ_MAX_REQUESTS", "100")))
+_GROQ_BUDGET = max(1, int(os.environ.get("GROQ_MAX_REQUESTS", "30")))
+_GROQ_MIN_INTERVAL_SECONDS = 60.0
+_LAST_GROQ_REQUEST = None
 _GROQ_MODEL_DEFAULT = "qwen/qwen3.8-27b"
 
 
@@ -73,6 +76,17 @@ def _cache_put(key, value):
     temporary.replace(path)
 
 
+def _wait_for_groq_slot():
+    """Stay well below the free plan's image-token throughput limit."""
+    global _LAST_GROQ_REQUEST
+    now = time.monotonic()
+    if _LAST_GROQ_REQUEST is not None:
+        delay = _GROQ_MIN_INTERVAL_SECONDS - (now - _LAST_GROQ_REQUEST)
+        if delay > 0:
+            time.sleep(delay)
+    _LAST_GROQ_REQUEST = time.monotonic()
+
+
 def _generate_groq_json(prompt, image_bytes, schema, api_key, model, timeout=60):
     if not api_key:
         raise RuntimeError("GROQ_API_KEY is missing")
@@ -91,7 +105,7 @@ def _generate_groq_json(prompt, image_bytes, schema, api_key, model, timeout=60)
         }],
         "response_format": {"type": "json_object"},
         "temperature": 0.2,
-        "max_tokens": 1800,
+        "max_tokens": 1200,
     }
     request = urllib.request.Request(
         "https://api.groq.com/openai/v1/chat/completions",
@@ -181,6 +195,7 @@ def generate_json_with_fallback(
                 _TOTAL_REQUESTS += max(0, used)
                 errors.append("Gemini: " + str(exc)[:500])
         else:
+            _wait_for_groq_slot()
             _TOTAL_REQUESTS += 1
             _GROQ_REQUESTS += 1
             try:

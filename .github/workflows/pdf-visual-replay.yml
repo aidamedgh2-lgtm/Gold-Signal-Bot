@@ -23,9 +23,23 @@ on:
       replay_snapshots:
         description: "Chronological checkpoints"
         required: true
-        default: "6"
+        default: "12"
         type: choice
         options: ["2", "4", "6", "8", "10", "12"]
+      target_policy:
+        description: "Target rule; unresolved blocks scoring until PDF target interpretation is confirmed"
+        required: true
+        default: "unresolved"
+        type: choice
+        options: ["unresolved", "first_reached_opposing_zone"]
+      gold_tick_size:
+        description: "Verified XAU/USD quote tick size; leave blank to block trade planning"
+        required: false
+        type: string
+      cost_per_side:
+        description: "Verified adverse transaction cost per side in XAU/USD price units; leave blank to block simulation"
+        required: false
+        type: string
 
 concurrency:
   group: pdf-visual-replay-${{ github.ref }}
@@ -59,7 +73,10 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
           REPLAY_DAYS: ${{ inputs.replay_days || '90' }}
-          REPLAY_SNAPSHOTS: ${{ inputs.replay_snapshots || '6' }}
+          REPLAY_SNAPSHOTS: ${{ inputs.replay_snapshots || '12' }}
+          PDF_TARGET_POLICY: ${{ inputs.target_policy || 'unresolved' }}
+          GOLD_TICK_SIZE: ${{ inputs.gold_tick_size || '' }}
+          PDF_COST_PER_SIDE: ${{ inputs.cost_per_side || '' }}
         run: python -m backtest.visual_replay
       - name: Upload replay evidence
         if: always()

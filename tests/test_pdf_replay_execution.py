@@ -7,7 +7,7 @@ from backtest.pdf_replay_execution import (
 
 class PdfReplayExecutionTests(unittest.TestCase):
     def setUp(self):
-        self.checkpoint = "2026-01-04 00:00:00"
+        self.checkpoint = "2026-01-03 00:00:00"
         self.records = [
             {
                 "tf": "H4", "status": "TWO_AI_AGREE", "direction": "DEMAND",

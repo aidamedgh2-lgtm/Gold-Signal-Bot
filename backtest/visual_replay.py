@@ -59,7 +59,7 @@ def candle_close_time(bar, interval):
         return dt.datetime(year, month + 1, 1, tzinfo=dt.timezone.utc)
     if interval == "1week":
         return stamp + dt.timedelta(days=7)
-    delta = dict(TFS)[interval]
+    delta = {name: duration for name, _label, duration in TFS}[interval]
     return stamp + delta
 
 

@@ -3,11 +3,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import services.vision_provider as vision_provider
 from services.vision_provider import generate_json_with_fallback
 
 
 class VisionProviderFallbackTests(unittest.TestCase):
     def setUp(self):
+        vision_provider._TOTAL_REQUESTS = 0
+        vision_provider._GROQ_REQUESTS = 0
+        vision_provider._LAST_GROQ_REQUEST = None
+        vision_provider._DISABLED_PROVIDERS.clear()
         self.schema = {
             "type": "object",
             "properties": {"zones": {"type": "array"}},

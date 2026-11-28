@@ -1,0 +1,146 @@
+"""Connect PDF-qualified visual replay candidates to conservative trade simulation.
+
+Target selection is deliberately opt-in: the replay must be configured to use
+the first subsequently formed, price-reached opposing zone. Missing target,
+tick size, or transaction-cost data blocks execution/performance claims.
+"""
+from __future__ import annotations
+
+from typing import Mapping, Sequence
+
+from services.pdf_strategy_engine import evaluate_pdf_candidate
+from backtest.pdf_trade_simulator import simulate_pending_order, summarize_results
+
+
+def _touches(bar: Mapping, zone: Mapping) -> bool:
+    return float(bar["low"]) <= float(zone["high"]) and float(bar["high"]) >= float(zone["low"])
+
+
+def _target_for(zone: Mapping, candidates: Sequence[Mapping],
+                execution_bars: Sequence[Mapping], checkpoint_time: str,
+                policy: str) -> Mapping | None:
+    if policy != "first_reached_opposing_zone":
+        return None
+    opposite = "SUPPLY" if zone["direction"] == "DEMAND" else "DEMAND"
+    possible = []
+    for candidate in candidates:
+        if candidate.get("status") != "TWO_AI_AGREE" or candidate.get("direction") != opposite:
+            continue
+        created = str(candidate.get("origin_start", ""))
+        if not created or created <= str(zone["origin_start"]) or created >= checkpoint_time:
+            continue
+        if zone["direction"] == "DEMAND":
+            if float(candidate["low"]) <= float(zone["high"]):
+                continue
+        else:
+            if float(candidate["high"]) >= float(zone["low"]):
+                continue
+        # The opposing zone must have been reached by price before this
+        # checkpoint; otherwise it is not a previously reached destination.
+        reached = any(
+            str(bar["time"]) > created and str(bar["time"]) <= checkpoint_time
+            and _touches(bar, candidate)
+            for bar in execution_bars
+        )
+        if reached:
+            possible.append(candidate)
+    if not possible:
+        return None
+    possible.sort(key=lambda item: (str(item["origin_start"]), float(item["low"])))
+    return possible[0]
+
+
+def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
+                               closed_bars_by_tf: Mapping[str, Sequence[Mapping]],
+                               future_m15_bars: Sequence[Mapping],
+                               checkpoint_time: str,
+                               tick_size: float | None,
+                               cost_per_side: float | None,
+                               target_policy: str = "unresolved") -> list[dict]:
+    """Score each agreed candidate and simulate only fully qualified score 9/10.
+
+    closed_bars_by_tf must contain only candles closed by checkpoint_time.
+    future_m15_bars is execution data; the simulator filters to bars strictly
+    after checkpoint_time, preventing look-ahead.
+    """
+    candidates_by_tf: dict[str, list[Mapping]] = {}
+    for row in records:
+        if row.get("status") == "TWO_AI_AGREE" and row.get("direction") in ("DEMAND", "SUPPLY"):
+            candidates_by_tf.setdefault(str(row["tf"]), []).append(row)
+
+    all_candidates = [row for rows in candidates_by_tf.values() for row in rows]
+    outcomes = []
+    for row in all_candidates:
+        zone = {
+            "direction": row["direction"], "low": row["low"], "high": row["high"],
+            "departure": row["detector_departure"],
+            "origin_start": row["origin_start"],
+        }
+        review = {
+            "departure": row["review_departure"],
+            "approach": row["approach"],
+            "zone_readability": row["readability"],
+            "confidence": row.get("review_confidence"),
+            "evidence": row.get("review_evidence", ""),
+            "unknown_reason": row.get("unknown_reason", ""),
+        }
+        target = _target_for(
+            zone, all_candidates, future_m15_bars, checkpoint_time, target_policy
+        )
+        evaluation = evaluate_pdf_candidate(
+            zone=zone, visual_review=review, timeframe=str(row["tf"]),
+            bars_by_timeframe=closed_bars_by_tf,
+            candidates_by_timeframe=candidates_by_tf,
+            opposing_zone=target, tick_size=tick_size,
+        )
+        simulation = None
+        if evaluation.get("status") == "eligible":
+            if cost_per_side is None:
+                simulation = {"status": "BLOCKED_COST_MODEL_MISSING"}
+            else:
+                setup = {
+                    "order_type": evaluation["order_type"],
+                    "entry": evaluation["entry"],
+                    "stop": evaluation["stop"],
+                    "target": evaluation["target"],
+                    "score": evaluation["score"],
+                    "checkpoint_time": checkpoint_time,
+                }
+                simulation = simulate_pending_order(
+                    setup=setup, bars=future_m15_bars, cost_per_side=cost_per_side
+                )
+        outcomes.append({
+            "timeframe": row["tf"],
+            "origin_start": row["origin_start"],
+            "direction": row["direction"],
+            "zone_low": row["low"],
+            "zone_high": row["high"],
+            "target_policy": target_policy,
+            "target_origin": target.get("origin_start") if target else None,
+            "evaluation": evaluation,
+            "simulation": simulation,
+        })
+    return outcomes
+
+
+def summarize_replay_execution(outcomes: Sequence[Mapping]) -> dict:
+    evaluations = [row["evaluation"] for row in outcomes]
+    eligible = [row for row in outcomes if row["evaluation"].get("status") == "eligible"]
+    simulations = [row["simulation"] for row in eligible if row.get("simulation") is not None]
+    metrics = summarize_results(simulations) if simulations else summarize_results([])
+    return {
+        "visual_candidates_agreed": len(outcomes),
+        "complete_scores": sum(e.get("score") is not None for e in evaluations),
+        "score_9_or_10": len(eligible),
+        "simulated_setups": len(simulations),
+        "simulation_status_counts": {
+            status: sum(1 for item in simulations if item.get("status") == status)
+            for status in sorted({item.get("status", "UNKNOWN") for item in simulations})
+        },
+        "performance": metrics,
+        "warning": (
+            "Reference-feed OHLC simulation only. Not HFM execution results; "
+            "no profitability claim is valid unless target policy, tick size, "
+            "and transaction costs are verified for the intended instrument."
+        ),
+    }

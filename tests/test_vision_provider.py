@@ -39,6 +39,7 @@ class VisionProviderFallbackTests(unittest.TestCase):
 
     @patch("services.vision_provider.generate_gemini_json")
     @patch("services.vision_provider._generate_groq_json")
+    @patch("services.vision_provider._wait_for_groq_slot")
     def test_gemini_quota_failure_falls_back_to_groq(self, wait_slot, groq, gemini):
         gemini.side_effect = RuntimeError("Gemini HTTP 429 RESOURCE_EXHAUSTED")
         groq.return_value = {"zones": []}
@@ -52,6 +53,7 @@ class VisionProviderFallbackTests(unittest.TestCase):
 
     @patch("services.vision_provider.generate_gemini_json")
     @patch("services.vision_provider._generate_groq_json")
+    @patch("services.vision_provider._wait_for_groq_slot")
     def test_groq_only_configuration_works(self, wait_slot, groq, gemini):
         groq.return_value = {"zones": []}
         result = generate_json_with_fallback(
@@ -62,6 +64,7 @@ class VisionProviderFallbackTests(unittest.TestCase):
 
     @patch("services.vision_provider.generate_gemini_json")
     @patch("services.vision_provider._generate_groq_json")
+    @patch("services.vision_provider._wait_for_groq_slot")
     def test_both_free_providers_fail(self, wait_slot, groq, gemini):
         gemini.side_effect = RuntimeError("quota exhausted")
         groq.side_effect = RuntimeError("rate limit 429")
@@ -73,6 +76,7 @@ class VisionProviderFallbackTests(unittest.TestCase):
 
     @patch("services.vision_provider.generate_gemini_json")
     @patch("services.vision_provider._generate_groq_json")
+    @patch("services.vision_provider._wait_for_groq_slot")
     def test_successful_groq_response_is_cached(self, wait_slot, groq, gemini):
         groq.return_value = {"zones": []}
         args = ("prompt", b"image", self.schema)

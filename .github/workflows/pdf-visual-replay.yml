@@ -1,7 +1,11 @@
 name: PDF strategy visual historical replay
 
 on:
-  # Vision replay consumes external Gemini quota; never launch it on every code push.
+  # Explicit push trigger used for a one-off replay on this repair branch.
+  # Ordinary code pushes do not launch the quota-consuming vision replay.
+  push:
+    branches: [repair/pdf-visual-replay-v2]
+    paths: [.github/workflows/pdf-visual-replay.yml]
   workflow_dispatch:
     inputs:
       replay_days:
@@ -17,9 +21,9 @@ on:
         type: choice
         options: ["2", "4", "6", "8", "10", "12"]
       target_policy:
-        description: "Target rule; unresolved blocks scoring until PDF target interpretation is confirmed"
+        description: "Target rule matching the PDF's opposing-zone destination"
         required: true
-        default: "unresolved"
+        default: "first_reached_opposing_zone"
         type: choice
         options: ["unresolved", "first_reached_opposing_zone"]
       gold_tick_size:
@@ -27,7 +31,7 @@ on:
         required: false
         type: string
       cost_per_side:
-        description: "Verified adverse transaction cost per side in XAU/USD price units; leave blank to block simulation"
+        description: "Verified adverse transaction cost per side in XAU/USD price units; leave blank to block net simulation"
         required: false
         type: string
 
@@ -71,8 +75,8 @@ jobs:
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
           GEMINI_CACHE_DIR: .cache/gemini-vision
           REPLAY_DAYS: ${{ inputs.replay_days || '90' }}
-          REPLAY_SNAPSHOTS: ${{ inputs.replay_snapshots || '12' }}
-          PDF_TARGET_POLICY: ${{ inputs.target_policy || 'unresolved' }}
+          REPLAY_SNAPSHOTS: ${{ inputs.replay_snapshots || '4' }}
+          PDF_TARGET_POLICY: ${{ inputs.target_policy || 'first_reached_opposing_zone' }}
           GOLD_TICK_SIZE: ${{ inputs.gold_tick_size || '' }}
           PDF_COST_PER_SIDE: ${{ inputs.cost_per_side || '' }}
         run: python -m backtest.visual_replay

@@ -95,7 +95,7 @@ def main() -> None:
     for _interval, tf in TIMEFRAMES:
         zones = detect_visual_zones(bars_by_tf[tf][-180:], tf, AI_KEY, MODEL)
         for zone in zones:
-            raw.append({**zone, "tf": tf, "status": "DETECTED"})
+            raw.append({**zone, "tf": tf, "created": zone["origin_start"], "status": "DETECTED"})
         time.sleep(3)
 
     reviewed = []
@@ -125,7 +125,7 @@ def main() -> None:
                 "timeframe": item["tf"], "zone": item,
             })
             continue
-        opposing = choose_prior_opposing_destination(item, reviewed)
+        opposing = choose_prior_opposing_destination(item, [x for x in reviewed if x["status"] == "TWO_AI_AGREE"])
         result = evaluate_pdf_candidate(
             zone=item, visual_review=item["review"], timeframe=item["tf"],
             bars_by_timeframe=bars_by_tf,

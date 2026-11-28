@@ -35,7 +35,7 @@ class PdfTradeSimulatorTests(unittest.TestCase):
 
     def test_invalidated_before_entry_is_cancelled(self):
         result = simulate_pending_order(setup=self.setup(), cost_per_side=0, bars=[
-            {"time":"2026-01-01T01:00:00Z","open":99,"high":100,"low":97,"close":99},
+            {"time":"2026-01-01T01:00:00Z","open":99,"high":99.5,"low":97,"close":98},
         ])
         self.assertEqual(result["status"], "CANCELLED_ZONE_INVALIDATED")
 

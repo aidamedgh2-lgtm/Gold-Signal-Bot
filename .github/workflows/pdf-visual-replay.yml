@@ -72,8 +72,8 @@ jobs:
           GROQ_VISION_MODEL: qwen/qwen3.8-27b
           GEMINI_CACHE_DIR: .cache/gemini-vision
           GEMINI_MAX_REQUESTS: "250"
-          GROQ_MAX_REQUESTS: "100"
-          VISION_MAX_TOTAL_REQUESTS: "350"
+          GROQ_MAX_REQUESTS: "30"
+          VISION_MAX_TOTAL_REQUESTS: "280"
           REPLAY_DAYS: ${{ inputs.replay_days || '90' }}
           REPLAY_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.replay_snapshots || '2' }}
           PDF_TARGET_POLICY: ${{ inputs.target_policy || 'first_reached_opposing_zone' }}

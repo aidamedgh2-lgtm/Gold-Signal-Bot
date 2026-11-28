@@ -6,7 +6,7 @@ included in each vision request. The model supplies visual observations only.
 import io
 import os
 from pathlib import Path
-from services.gemini_http import generate_json
+from services.vision_provider import generate_json_with_fallback
 
 import matplotlib
 matplotlib.use("Agg")
@@ -106,9 +106,8 @@ def validate_visual_result(result):
     }
 
 
-def review_chart_with_vision(image_bytes, api_key, model=MODEL, zone=None):
-    if not api_key:
-        raise RuntimeError("GEMINI_API_KEY is missing")
+def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
+                             openai_api_key=None, openai_model=None):
     if not isinstance(zone, dict) or zone.get("departure") not in DEPARTURE_LABELS:
         raise ValueError("A validated candidate zone is required for visual review")
     reference = load_strategy_reference()
@@ -156,11 +155,22 @@ def review_chart_with_vision(image_bytes, api_key, model=MODEL, zone=None):
         ],
         "additionalProperties": False,
     }
-    payload = generate_json(
-        instructions, image_bytes, schema, api_key, model, timeout=45,
-        max_output_tokens=450
+    payload = generate_json_with_fallback(
+        instructions, image_bytes, schema,
+        gemini_api_key=api_key, gemini_model=model,
+        openai_api_key=openai_api_key, openai_model=openai_model,
+        timeout=45,
     )
-    return validate_visual_result(payload)
+    result = validate_visual_result(payload)
+    result["vision_provider"] = payload.get("_vision_provider", "unknown")
+    if payload.get("_fallback_reason"):
+        result["fallback_reason"] = payload["_fallback_reason"]
+    return result
 
-def assess_candidate(bars, zone, api_key, model=MODEL):
-    return review_chart_with_vision(render_candidate_chart(bars, zone), api_key, model, zone=zone)
+
+def assess_candidate(bars, zone, api_key=None, model=MODEL,
+                     openai_api_key=None, openai_model=None):
+    return review_chart_with_vision(
+        render_candidate_chart(bars, zone), api_key, model, zone=zone,
+        openai_api_key=openai_api_key, openai_model=openai_model,
+    )

@@ -2,7 +2,7 @@ name: PDF strategy visual historical replay
 
 on:
   push:
-    branches: [main]
+    branches: [main, repair/pdf-visual-replay-v2]
     paths:
       - ".github/workflows/pdf-visual-replay.yml"
       - "backtest/**"

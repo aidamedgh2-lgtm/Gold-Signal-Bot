@@ -4,7 +4,7 @@ import urllib.error
 import unittest
 from unittest.mock import patch
 
-from services.gemini_http import generate_json
+from services.gemini_http import generate_json, clear_response_cache
 
 
 class FakeResponse:
@@ -19,6 +19,30 @@ class FakeResponse:
 
 
 class GeminiClientTests(unittest.TestCase):
+    def setUp(self):
+        clear_response_cache()
+
+    def tearDown(self):
+        clear_response_cache()
+
+    def test_identical_successful_request_uses_cache(self):
+        response = {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]}
+        with patch("services.gemini_http.urllib.request.urlopen",
+                   return_value=FakeResponse(response)) as mocked:
+            first = generate_json("same prompt", b"same chart", {"type": "object"}, "key", "model")
+            second = generate_json("same prompt", b"same chart", {"type": "object"}, "key", "model")
+        self.assertEqual(first, {"ok": True})
+        self.assertEqual(second, {"ok": True})
+        self.assertEqual(mocked.call_count, 1)
+
+    def test_changed_chart_does_not_use_cached_response(self):
+        response = {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]}
+        with patch("services.gemini_http.urllib.request.urlopen",
+                   return_value=FakeResponse(response)) as mocked:
+            generate_json("same prompt", b"chart one", {"type": "object"}, "key", "model")
+            generate_json("same prompt", b"chart two", {"type": "object"}, "key", "model")
+        self.assertEqual(mocked.call_count, 2)
+
     def test_sends_image_and_json_schema_using_header_key(self):
         response = {"candidates": [{"content": {"parts": [
             {"text": '{"ok": true}'}

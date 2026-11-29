@@ -60,10 +60,26 @@ C. Liquidity + event-risk filter only if a timestamped historical high-impact US
 - Do not alter the existing strategy, live workflow, Telegram behavior, secrets, or main branch.
 
 
-## Completed benchmark snapshot (2026-11-29)
+## Prior one-year benchmark snapshot (2026-11-29; superseded by the two-year rerun below)
 - Data: Twelve Data XAU/USD spot, 2025-10-30 00:00 UTC through 2026-10-30 00:00 UTC; 101,983 M5, 33,989 M15, 8,492 H1 and 2,108 H4 bars. This is not HFM XAUUSDc execution data.
 - Chronological windows: development 2025-10-30 00:05 to 2026-06-10 08:30 UTC; validation 2026-06-10 08:30 to 2026-08-20 04:15 UTC; holdout 2026-08-20 04:15 to 2026-10-30 00:00 UTC.
 - Holdout A (no mandatory sweep): 7 trades, 42.86% wins, PF 1.7769, expectancy +0.2629R, net +1.8405R.
 - Holdout B (mandatory sweep): 10 trades, 20.00% wins, PF 0.6070, expectancy -0.2960R, net -2.9603R.
 - Neither holdout reaches the 100-trade sample target. A is the better research candidate; B is not supported by this holdout. These small samples do not justify live deployment.
 - Fundamental/news filter C remains untested because no verified historical event calendar is included.
+
+## Latest two-year benchmark rerun (2026-11-29)
+
+- Data: Twelve Data XAU/USD spot, 2024-10-30 00:00 UTC through 2026-10-30 00:00 UTC; 178,560 M5, 59,124 M15, 14,565 H1 and 3,450 H4 bars.
+- Development: A 42 trades, PF 0.6250, expectancy -0.1718R, net -7.2154R; B 48 trades, PF 0.7001, expectancy -0.1818R, net -8.7266R.
+- Validation: A 19 trades, PF 1.3189, expectancy +0.1424R, net +2.7049R; B 16 trades, PF 0.9009, expectancy -0.0594R, net -0.9508R.
+- Holdout: A 13 trades, PF 2.7901, expectancy +0.4956R, net +6.4424R; B 14 trades, PF 1.3252, expectancy +0.1993R, net +2.7895R.
+- Both holdouts remain insufficient against the 100-trade target (A: 13; B: 14). The positive holdout results are not statistically sufficient to approve either model.
+- Full-period baseline at modeled costs: A 74 trades, 40.54% wins, PF 1.0617, expectancy +0.0261R, net +1.9318R, max drawdown 12.0644R. B 78 trades, 34.62% wins, PF 0.8543, expectancy -0.0883R, net -6.8879R, max drawdown 10.9352R.
+- Fixed-signal cost stress (same base-cost eligible signal sample, eligibility frozen at actual next-bar open):
+  - A: 1.0x PF 1.0617 / net +1.9318R; 1.5x PF 1.0349 / net +1.1104R; 2.0x PF 1.0089 / net +0.2890R.
+  - B: 1.0x PF 0.8543 / net -6.8879R; 1.5x PF 0.8215 / net -8.6639R; 2.0x PF 0.7905 / net -10.4399R.
+- Cost-aware selection is reported separately because it changes trade eligibility at each multiplier and is not a fixed-sample cost stress.
+- Conclusion: B is not supported and should not be used. A is the better research baseline but has weak full-period expectancy, a negative development window and near-zero expectancy at 2x modeled costs. No live deployment.
+- Data limitations remain: Twelve Data spot feed, not HFM XAUUSDc; 553 M5 intraday gaps totaling about 321 hours; spread and slippage are assumptions; no verified historical news calendar, consolidated global gold volume, HFM commissions, lot sizing or account-currency PnL.
+- Latest deterministic CI suite: 45 unit tests passed. Historical A/B workflow: successful. This verifies execution and reproducibility, not profitability.

@@ -197,10 +197,12 @@ def simulate_trades(bars, signals, max_trades_per_day=2, daily_stop_r=1.5,
             day, day_r, day_count = current_day, 0.0, 0
         if active:
             bar = b[i]
+            day_changed = current_day.isoformat() != active["entry_day"]
+            exit_bar = b[i-1] if day_changed else bar
             buy = active["direction"] == "BUY"
-            hit_stop = bar["low"] <= active["stop"] if buy else bar["high"] >= active["stop"]
-            hit_target = bar["high"] >= active["target"] if buy else bar["low"] <= active["target"]
-            timed_out = i-active["entry_index"] >= max_hold_bars or current_day.isoformat() != active["entry_day"]
+            hit_stop = (not day_changed) and (bar["low"] <= active["stop"] if buy else bar["high"] >= active["stop"])
+            hit_target = (not day_changed) and (bar["high"] >= active["target"] if buy else bar["low"] <= active["target"])
+            timed_out = day_changed or i-active["entry_index"] >= max_hold_bars
             if hit_stop or hit_target or timed_out:
                 if hit_stop:
                     gross_r = -1.0
@@ -209,11 +211,11 @@ def simulate_trades(bars, signals, max_trades_per_day=2, daily_stop_r=1.5,
                     gross_r = active["gross_target_r"]
                     reason = "target"
                 else:
-                    move = bar["close"]-active["entry"] if buy else active["entry"]-bar["close"]
+                    move = exit_bar["close"]-active["entry"] if buy else active["entry"]-exit_bar["close"]
                     gross_r = move/active["risk"]
                     reason = "time_exit"
                 net_r = gross_r - (2*cost_per_side/active["risk"])
-                trade = {**active, "exit_time": b[i]["time"], "exit_reason": reason,
+                trade = {**active, "exit_time": exit_bar["time"], "exit_reason": reason,
                          "gross_r": gross_r, "net_r": net_r}
                 trades.append(trade)
                 day_r += net_r

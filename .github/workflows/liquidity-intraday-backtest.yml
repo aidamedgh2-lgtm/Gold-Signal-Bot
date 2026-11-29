@@ -9,6 +9,10 @@ on:
       - ".github/workflows/liquidity-intraday-backtest.yml"
   workflow_dispatch:
 
+concurrency:
+  group: liquidity-intraday-backtest-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -25,14 +29,16 @@ jobs:
           python-version: "3.12"
       - name: Run deterministic tests
         run: |
-          python -m py_compile research/liquidity_intraday.py research/run_backtest.py research/download_yahoo.py tests/test_liquidity_intraday.py
+          python -m py_compile research/liquidity_intraday.py research/run_backtest.py research/convert_dukascopy_cli.py tests/test_liquidity_intraday.py
           python -m unittest discover -s tests -p 'test_liquidity_intraday.py' -v
-      - name: Download four timeframe historical candles
-        env:
-          DATA_OUTPUT: research-data
-          SPREAD_FALLBACK: "0.25"
-          SLIPPAGE_PER_SIDE: "0.05"
-        run: python research/download_yahoo.py
+      - name: Download Dukascopy XAUUSD M5 BID and ASK candles
+        run: |
+          START=$(date -u -d "30 days ago" +%F)
+          END=$(date -u +%F)
+          mkdir -p research-data/raw
+          npx --yes dukascopy-node@1.51.1 -i xauusd -from "$START" -to "$END" -t m5 --price-type bid -f csv --directory research-data/raw --file-name xauusd-m5-bid --retries 3 --retry-pause 1000 --batch-size 4 --batch-pause 1500 --rate-limit-retries 3
+          npx --yes dukascopy-node@1.51.1 -i xauusd -from "$START" -to "$END" -t m5 --price-type ask -f csv --directory research-data/raw --file-name xauusd-m5-ask --retries 3 --retry-pause 1000 --batch-size 4 --batch-pause 1500 --rate-limit-retries 3
+          python research/convert_dukascopy_cli.py --bid research-data/raw/xauusd-m5-bid.csv --ask research-data/raw/xauusd-m5-ask.csv --out research-data
       - name: Run A/B and cost sensitivity
         run: |
           COST=$(python -c "import json; print(json.load(open('research-data/costs.json'))['recommended_cost_per_side'])")

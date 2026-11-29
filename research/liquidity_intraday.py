@@ -6,6 +6,7 @@ No network access, broker execution, AI scoring, or live-alert side effects.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from bisect import bisect_left
 from statistics import median
 from typing import Iterable
 
@@ -169,9 +170,16 @@ def h1_demand_supply_zones(bars, left=3, right=3, body_multiple=1.5, body_lookba
         for j in range(i-1, max(-1, i-7), -1):
             opposite = (direction == "bull" and b[j]["close"] < b[j]["open"]) or (direction == "bear" and b[j]["close"] > b[j]["open"])
             if opposite:
-                zones.append({"direction": direction, "low": b[j]["low"], "high": b[j]["high"],
-                              "created_index": i, "available_index": i, "origin_index": j,
-                              "break_level": candidates[-1]["price"]})
+                zone={"direction": direction, "low": b[j]["low"], "high": b[j]["high"],
+                      "created_index": i, "available_index": i, "origin_index": j,
+                      "break_level": candidates[-1]["price"]}
+                invalidated=len(b)
+                for k in range(i+1,len(b)):
+                    if (direction=="bull" and b[k]["close"]<zone["low"]) or (direction=="bear" and b[k]["close"]>zone["high"]):
+                        invalidated=k
+                        break
+                zone["invalidated_index"]=invalidated
+                zones.append(zone)
                 break
     return zones
 
@@ -389,8 +397,38 @@ def _latest_index_at_or_before(bars, timestamp):
     return found
 
 
+
+def prepare_strategy_context(m15_bars,h1_bars,h4_bars):
+    """Precompute static pivots, zones and liquidity pools once for all A/B cost runs."""
+    m15,h1,h4=[validate_bars(x) for x in (m15_bars,h1_bars,h4_bars)]
+    zones=h1_demand_supply_zones(h1)
+    levels=build_pivot_liquidity_levels(m15)
+    levels+=completed_session_levels(m15,"day")
+    levels+=completed_session_levels(m15,"week")
+    pivots=confirmed_pivots(m15)
+    highs=sorted((p for p in pivots if p["kind"]=="high"),key=lambda p:p["available_index"])
+    lows=sorted((p for p in pivots if p["kind"]=="low"),key=lambda p:p["available_index"])
+    return {"zones":zones,"levels":levels,"pivots":pivots,
+            "high_pivots":highs,"low_pivots":lows,
+            "high_available":[p["available_index"] for p in highs],
+            "low_available":[p["available_index"] for p in lows],
+            "h4_regime_cache":{}}
+
+
+def _m15_shift_fast(bars,index,direction,context):
+    key="high" if direction=="BUY" else "low"
+    points=context["high_pivots"] if key=="high" else context["low_pivots"]
+    available=context["high_available"] if key=="high" else context["low_available"]
+    pos=bisect_left(available,index)-1
+    if pos<0:
+        return False
+    level=points[pos]["price"]
+    return bars[index]["close"]>level if direction=="BUY" else bars[index]["close"]<level
+
+
 def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
-                     cost_per_side=0.0, min_net_rr=2.0, execution_buffer_fraction=0.05):
+                     cost_per_side=0.0, min_net_rr=2.0, execution_buffer_fraction=0.05,
+                     context=None):
     """Create M5-indexed signals from fully closed, close-timestamped OHLC bars.
 
     Input timestamps represent candle CLOSE times in UTC. Entry is the next M5
@@ -399,11 +437,8 @@ def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
     m5, m15, h1, h4 = [validate_bars(x) for x in (m5_bars, m15_bars, h1_bars, h4_bars)]
     if any(b[i]["_dt"] <= b[i-1]["_dt"] for b in (m5,m15,h1,h4) for i in range(1,len(b))):
         raise ValueError("timeframes must be strictly chronological")
-    zones = h1_demand_supply_zones(h1)
-    levels = build_pivot_liquidity_levels(m15)
-    levels += completed_session_levels(m15, "day")
-    levels += completed_session_levels(m15, "week")
-    pivots = confirmed_pivots(m15)
+    context=context or prepare_strategy_context(m15,h1,h4)
+    zones,levels=context["zones"],context["levels"]
     signals = {}
     swept_ids = set()
     for i, bar in enumerate(m15):
@@ -411,7 +446,9 @@ def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
         h1_i = _latest_index_at_or_before(h1, bar["time"])
         if h4_i < 0 or h1_i < 0:
             continue
-        regime = h4_regime(h4, h4_i)
+        if h4_i not in context["h4_regime_cache"]:
+            context["h4_regime_cache"][h4_i]=h4_regime(h4,h4_i)
+        regime = context["h4_regime_cache"][h4_i]
         if regime not in ("bull", "bear"):
             continue
         direction = "BUY" if regime == "bull" else "SELL"
@@ -423,7 +460,7 @@ def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
         if not eligible_zones:
             continue
         zone = eligible_zones[-1]
-        if not m15_structure_shift(m15, i, direction, pivots):
+        if not _m15_shift_fast(m15, i, direction, context):
             continue
         prior_range = median_range(m15, i, 20)
         sweep = None
@@ -537,8 +574,10 @@ def run_ab_backtest(m5, m15, h1, h4, cost_per_side=0.0, min_net_rr=2.0):
         "H1": audit_coverage(h1,60), "H4": audit_coverage(h4,240)},
         "splits": {}, "cost_sensitivity": {}}
     variants = {"A_technical_control": False, "B_liquidity_sweep": True}
+    context=prepare_strategy_context(m15,h1,h4)
     generated = {name: generate_signals(m5,m15,h1,h4,require_sweep=flag,
-                                         cost_per_side=cost_per_side,min_net_rr=min_net_rr)
+                                         cost_per_side=cost_per_side,min_net_rr=min_net_rr,
+                                         context=context)
                  for name,flag in variants.items()}
     for split_name,(start,end) in windows.items():
         outputs["splits"][split_name] = {}
@@ -551,7 +590,8 @@ def run_ab_backtest(m5, m15, h1, h4, cost_per_side=0.0, min_net_rr=2.0):
         outputs["cost_sensitivity"][str(multiplier)+"x"] = {}
         for variant,flag in variants.items():
             signals = generate_signals(m5,m15,h1,h4,require_sweep=flag,
-                                       cost_per_side=cost_per_side*multiplier,min_net_rr=min_net_rr)
+                                       cost_per_side=cost_per_side*multiplier,min_net_rr=min_net_rr,
+                                       context=context)
             trades = _slice_simulation(m5,signals,m5[0]["time"],m5[-1]["time"],
                                        cost_per_side*multiplier,min_net_rr)
             outputs["cost_sensitivity"][str(multiplier)+"x"][variant] = performance_metrics(trades)
@@ -584,9 +624,11 @@ def run_ab_backtest(m5, m15, h1, h4, cost_per_side=0.0, min_net_rr=2.0):
 
 def zone_is_active(zone, bars, asof_index):
     """A demand/supply zone is invalid after a completed H1 close through its distal edge."""
-    b = validate_bars(bars)
-    if asof_index < zone["available_index"] or asof_index >= len(b):
+    if asof_index < zone["available_index"] or asof_index >= len(bars):
         return False
+    if "invalidated_index" in zone:
+        return asof_index < zone["invalidated_index"]
+    b = validate_bars(bars)
     for i in range(zone["created_index"]+1, asof_index+1):
         if zone["direction"] == "bull" and b[i]["close"] < zone["low"]:
             return False

@@ -99,6 +99,14 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(trades[0]["exit_reason"],"end_of_data")
         self.assertEqual(trades[0]["exit_time"],b[2]["time"])
 
+    def test_no_reentry_at_open_of_bar_that_closed_previous_trade(self):
+        b=bars_from([(100,101,99,100),(100,105,99,104),(104,106,103,105)])
+        signals={0:{"direction":"BUY","stop":95,"target":104},
+                 1:{"direction":"SELL","stop":110,"target":90}}
+        trades=simulate_trades(b,signals)
+        self.assertEqual(len(trades),1)
+        self.assertEqual(trades[0]["exit_reason"],"target")
+
     def test_end_of_day_exit(self):
         b=bars_from([(100,101,99,100),(100,101,99,100),(100,101,99,100)],step=60)
         b[2]["time"]=(datetime.fromisoformat(b[0]["time"])+timedelta(days=1)).isoformat()

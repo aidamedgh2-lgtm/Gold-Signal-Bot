@@ -34,3 +34,16 @@ Twelve Data's spot OHLC endpoint does not include historical bid/ask spread or v
 - Do not connect this branch to the live bot, Telegram, broker, or production workflow without separate review and explicit approval.
 
 CI verification target includes the A/B runner and integration tests.
+
+## Exact model and report outputs
+- **H4:** bullish only when the latest two confirmed swing highs and lows are both rising; bearish only when both are falling. Otherwise no trade.
+- **H1:** last opposing candle before a close-through impulse; impulse body must be at least 1.5 times the median body of the preceding 20 completed H1 candles. Search back at most six candles for the opposing candle. A zone is invalid after an H1 close through its distal boundary.
+- **M15:** price must overlap an active H1 zone and close through the latest already-confirmed local pivot in the H4 direction. Model B additionally requires an opposing-side liquidity sweep/reclaim on the M15 close.
+- **Liquidity:** confirmed pivots use 3 left/3 right candles; equal highs/lows use 5–60 bars separation and a tolerance of 0.10 times the preceding 20-bar median range. Sweep penetration is 0.05 times that median range. Levels expire after 5 trading days or invalidate after a close beyond the level.
+- **M5:** completed engulfing candle with close in the directional quartile. Entry is the next M5 candle open. Stop is beyond the sweep extreme (B) or zone boundary (A), plus a 0.05 median-range buffer. Target is the nearest eligible opposing liquidity level. Minimum net RR is 1:2 after modeled costs.
+- **Execution:** one open position at a time, at most two entries per UTC day, no overnight position, stop-first when both stop and target occur in one candle, adverse gap-through stop fill, and end-of-data liquidation.
+- **A/B:** A is the technical control without a mandatory sweep; B adds mandatory sweep/reclaim. Both use the same data, time windows, structure and execution assumptions.
+- **Validation:** chronological 60% development / 20% validation / 20% holdout. The report includes trade count, win rate, profit factor, expectancy in R, net R, maximum drawdown in R, average holding time, long/short breakdown, monthly breakdown, and 1.0x/1.5x/2.0x cost sensitivity. A holdout below 100 trades is marked insufficient; rules are not relaxed to increase the count.
+
+## Risk model
+The research report records an assumption of 0.5% account risk per trade and 1.5% daily loss limit (3R), with a two-trade daily cap. This is an R-normalized research simulation: it does **not** calculate HFM lot sizes, account-currency PnL, margin, or broker-specific commission. Do not treat these percentages as live sizing instructions.

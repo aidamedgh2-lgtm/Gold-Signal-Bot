@@ -7,3 +7,4 @@ Run `python -m py_compile research/liquidity_intraday.py tests/test_liquidity_in
 The research foundation includes UTC OHLC validation, confirmed pivots, equal pivot pools, swing-derived BSL/SSL, completed UTC session levels, sweep/reclaim predicates, level expiry/invalidation and one-sweep state, H4 regime, H1 zone candidates with fixed impulse threshold, engulfing confirmation, directional RR, next-bar execution, stop-first ambiguity, intraday cutoff, daily limits, metrics and chronological split.
 
 This is not yet an end-to-end multi-timeframe A/B backtest. The orchestration, input data loader, data coverage audit, cost sensitivity and actual historical test still must be implemented before performance claims.
+CI rerun after normalizing the import line.

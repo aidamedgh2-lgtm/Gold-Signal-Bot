@@ -138,7 +138,7 @@ def evaluate_pdf_candidate(
     if reasons:
         return {
             "status": "incomplete", "score": None, "criteria": criteria,
-            "unknown_reasons": reasons,
+            "reason": next(iter(reasons.values())), "unknown_reasons": reasons,
             "visits_count": visits if "visits" in locals() else None,
             "duration": duration, "mtf": mtf,
             "target_origin": opposing_zone.get("origin_start") if opposing_zone else None,

@@ -111,34 +111,25 @@ def evaluate_pdf_candidate(
         mtf = {"eligible": False, "points": None, "rejection_reason": str(exc)}
         reasons["multi_timeframe"] = f"mtf_evaluation_error: {exc}"
 
-    # Criterion 2: target/entry/stop and quote tick are required for R:R.
+    # Criterion 2: calculate R:R independently so other unknown criteria do not hide it.
     if not opposing_zone:
         reasons["risk_reward"] = "prior_opposing_destination_missing"
     elif tick_size is None:
         reasons["risk_reward"] = "verified_instrument_tick_size_missing"
     else:
-        # Planner computes the exact PDF entry/stop/target geometry and RR points.
-        plan_input = {
-            "direction": zone.get("direction"),
-            "low": zone.get("low"), "high": zone.get("high"),
-            "departure_points": criteria["departure"],
-            "mtf_points": criteria["multi_timeframe"],
-            "visit_points": criteria["visits"],
-            "approach_points": criteria["approach"],
-            "visits": (visits if "visits" in locals() else None),
-            "duration_d1": duration.get("d1_count"),
-            "duration_h4": duration.get("h4_count"),
-            "tick_size": tick_size,
-        }
-        # The planner also validates the D1/H4 agreement and target direction.
         try:
-            planned = score_pdf_zone(plan_input, opposing_zone)
-            if planned.get("score") is not None:
-                criteria["risk_reward"] = planned["criteria"]["risk_reward"]
-            elif planned.get("reason") == "target_not_in_profit_direction":
-                reasons["risk_reward"] = "opposing_destination_not_in_profit_direction"
-            else:
-                reasons["risk_reward"] = "risk_reward_inputs_incomplete"
+            direction = zone.get("direction")
+            low, high = float(zone["low"]), float(zone["high"])
+            tick = float(tick_size)
+            if tick <= 0:
+                raise ValueError("tick_size must be positive")
+            entry = high if direction == "DEMAND" else low
+            stop = low - tick if direction == "DEMAND" else high + tick
+            target_edge = "low" if direction == "DEMAND" else "high"
+            target = float(opposing_zone[target_edge])
+            _ratio, criteria["risk_reward"] = reward_risk_points(
+                entry, stop, target, direction
+            )
         except (KeyError, TypeError, ValueError) as exc:
             reasons["risk_reward"] = f"risk_reward_calculation_error: {exc}"
 

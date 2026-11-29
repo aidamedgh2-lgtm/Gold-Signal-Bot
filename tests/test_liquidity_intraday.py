@@ -196,6 +196,31 @@ class ZoneValidityTests(unittest.TestCase):
         self.assertFalse(zone_is_active(zone,h1,1))
 
 
+class YahooDataTests(unittest.TestCase):
+    def test_parse_yahoo_chart_and_close_time_conversion(self):
+        from research.download_yahoo import parse_chart
+        start=int(datetime(2026,1,2,tzinfo=timezone.utc).timestamp())
+        n=1000
+        q={"open":[2500.0]*n,"high":[2501.0]*n,"low":[2499.0]*n,"close":[2500.5]*n}
+        payload={"chart":{"result":[{"timestamp":[start+300*i for i in range(n)],
+                 "indicators":{"quote":[q]},"meta":{"exchangeTimezoneName":"UTC"}}],"error":None}}
+        bars,meta=parse_chart(payload)
+        self.assertEqual(len(bars),1000)
+        self.assertEqual(bars[0]["time"],"2026-01-02T00:05:00Z")
+        self.assertEqual(meta["exchangeTimezoneName"],"UTC")
+
+    def test_yahoo_m5_resampling_uses_only_complete_buckets(self):
+        from research.download_yahoo import resample_from_m5
+        start=datetime(2026,1,2,tzinfo=timezone.utc)
+        bars=[]
+        for i in range(3):
+            bars.append({"time":(start+timedelta(minutes=5*(i+1))).isoformat().replace("+00:00","Z"),
+                         "open":10+i,"high":12+i,"low":9+i,"close":11+i})
+        out=resample_from_m5(bars,15)
+        self.assertEqual(len(out),1)
+        self.assertEqual(out[0]["time"],"2026-01-02T00:15:00Z")
+        self.assertEqual(out[0]["high"],14)
+
 class DukascopyDecoderTests(unittest.TestCase):
     def test_decodes_compressed_bid_ask_candle_record(self):
         import lzma, struct

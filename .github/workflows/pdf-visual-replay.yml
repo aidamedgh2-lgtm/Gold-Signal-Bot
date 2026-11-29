@@ -2,7 +2,7 @@ name: PDF strategy visual historical replay
 
 on:
   push:
-    branches: [repair/pdf-visual-replay-v2]
+    branches: [repair/pdf-visual-replay-v2, repair/full-history-pdf-replay-v3]
   workflow_dispatch:
     inputs:
       run_mode:

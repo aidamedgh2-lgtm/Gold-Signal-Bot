@@ -106,14 +106,19 @@ def main():
     out.mkdir(parents=True,exist_ok=True)
     minute=[]
     spreads=[]
+    ask_feed_enabled=True
     day=first
     while day<=last:
         bid=fetch_side(day,"BID")
-        try:
-            ask=fetch_side(day,"ASK",attempts=3)
-        except RuntimeError as exc:
-            ask={}
-            print(f"ASK feed unavailable for {day.isoformat()}; using BID candles and documented spread fallback ({exc})")
+        ask={}
+        if bid and ask_feed_enabled:
+            try:
+                ask=fetch_side(day,"ASK",attempts=3)
+                if not ask:
+                    ask_feed_enabled=False
+            except RuntimeError as exc:
+                ask_feed_enabled=False
+                print(f"ASK feed unavailable for {day.isoformat()}; using BID candles and documented spread fallback ({exc})")
         for stamp,b in sorted(bid.items()):
             a=ask.get(stamp)
             if a is not None:

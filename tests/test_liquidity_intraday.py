@@ -5,7 +5,7 @@ from research.liquidity_intraday import (
     validate_bars, confirmed_pivots, detect_sweep, bullish_engulfing,
     bearish_engulfing, net_rr, simulate_trades, performance_metrics,
     chronological_split, h4_regime, completed_session_levels,
-    level_is_eligible, record_sweep_once, m15_structure_shift,
+    level_is_eligible, record_sweep_once, m15_structure_shift, equal_pivot_groups,
 )
 
 
@@ -113,6 +113,14 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(len(trades),1)
         self.assertEqual(trades[0]["exit_reason"],"target")
 
+    def test_daily_trade_cap_is_enforced(self):
+        b=bars_from([(100,101,99,100),(100,102,99,101),(101,102,100,101),
+                     (101,102,100,101),(101,102,100,101),(101,102,100,101),
+                     (101,102,100,101)])
+        signal={"direction":"BUY","stop":99,"target":101}
+        trades=simulate_trades(b,{0:signal,2:signal,4:signal},max_trades_per_day=2)
+        self.assertEqual(len(trades),2)
+
     def test_end_of_day_exit(self):
         b=bars_from([(100,101,99,100),(100,101,99,100),(100,101,99,100)],step=60)
         b[2]["time"]=(datetime.fromisoformat(b[0]["time"])+timedelta(days=1)).isoformat()
@@ -123,6 +131,16 @@ class ExecutionTests(unittest.TestCase):
 
 
 class LiquidityLifecycleTests(unittest.TestCase):
+    def test_equal_highs_use_fixed_range_tolerance_and_separation(self):
+        bars=bars_from([(10,12,9,10)]*20)
+        pivots=[{"kind":"high","index":3,"available_index":6,"price":10.0},
+                {"kind":"high","index":9,"available_index":12,"price":10.1}]
+        groups=equal_pivot_groups(pivots,bars,"high")
+        self.assertEqual(len(groups),1)
+        pivots[1]["price"]=10.5
+        self.assertEqual(equal_pivot_groups(pivots,bars,"high"),[])
+
+
     def test_completed_day_levels_exclude_latest_session(self):
         b=bars_from([(10,12,9,11),(11,13,10,12),(12,15,11,14)],step=1440)
         levels=completed_session_levels(b,"day")

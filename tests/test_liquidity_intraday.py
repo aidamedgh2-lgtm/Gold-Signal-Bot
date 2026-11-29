@@ -114,7 +114,7 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(trades,[])
 
     def test_no_reentry_at_open_of_bar_that_closed_previous_trade(self):
-        b=bars_from([(100,101,99,100),(100,105,99,104),(104,106,103,105)])
+        b=bars_from([(100,101,99,100),(100,103,99,101),(104,106,103,105)])
         signals={0:{"direction":"BUY","stop":95,"target":104},
                  1:{"direction":"SELL","stop":110,"target":90}}
         trades=simulate_trades(b,signals)

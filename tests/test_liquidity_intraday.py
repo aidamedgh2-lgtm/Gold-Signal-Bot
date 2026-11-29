@@ -1,0 +1,110 @@
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from research.liquidity_intraday import (
+    validate_bars, confirmed_pivots, detect_sweep, bullish_engulfing,
+    bearish_engulfing, net_rr, simulate_trades, performance_metrics,
+    chronological_split, h4_regime,
+)
+
+
+def bars_from(rows, step=5):
+    start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    out = []
+    for i, (o, h, l, c) in enumerate(rows):
+        out.append({"time": (start+timedelta(minutes=step*i)).isoformat(),
+                    "open": o, "high": h, "low": l, "close": c})
+    return out
+
+
+class DataValidationTests(unittest.TestCase):
+    def test_rejects_naive_timestamp(self):
+        with self.assertRaises(ValueError):
+            validate_bars([{"time":"2025-01-01T00:00:00","open":1,"high":2,"low":0,"close":1}])
+
+    def test_rejects_unsorted_or_duplicate_times(self):
+        x = bars_from([(1,2,0,1),(1,2,0,1)])
+        with self.assertRaises(ValueError):
+            validate_bars([x[1], x[0]])
+
+    def test_rejects_invalid_ohlc(self):
+        x = bars_from([(1,0.5,0,1)])
+        with self.assertRaises(ValueError):
+            validate_bars(x)
+
+
+class PivotTests(unittest.TestCase):
+    def test_pivot_not_available_until_third_right_bar(self):
+        rows = [(5,6,4,5),(5,7,4,6),(5,8,4,6),(5,10,4,7),
+                (5,8,4,6),(5,7,4,6),(5,6,4,5)]
+        pivots = confirmed_pivots(bars_from(rows), 3, 3)
+        high = next(p for p in pivots if p["kind"] == "high")
+        self.assertEqual(high["index"], 3)
+        self.assertEqual(high["available_index"], 6)
+
+    def test_no_pivot_before_right_confirmation(self):
+        rows = [(5,6,4,5),(5,7,4,6),(5,8,4,6),(5,10,4,7),(5,8,4,6)]
+        self.assertEqual(confirmed_pivots(bars_from(rows),3,3), [])
+
+
+class SweepTests(unittest.TestCase):
+    def test_bullish_ssl_sweep_and_reclaim(self):
+        level={"kind":"SSL","price":100}
+        self.assertEqual(detect_sweep({"low":99.0,"close":101},level,20)["direction"],"BUY")
+
+    def test_bearish_bsl_sweep_and_reclaim(self):
+        level={"kind":"BSL","price":100}
+        self.assertEqual(detect_sweep({"high":101.1,"close":99},level,20)["direction"],"SELL")
+
+    def test_rejects_insufficient_penetration(self):
+        self.assertIsNone(detect_sweep({"low":99.5,"close":101},{"kind":"SSL","price":100},20))
+
+    def test_rejects_close_that_does_not_reclaim(self):
+        self.assertIsNone(detect_sweep({"low":98,"close":99},{"kind":"SSL","price":100},20))
+
+
+class EntryAndRiskTests(unittest.TestCase):
+    def test_bullish_engulfing_requires_upper_quartile_close(self):
+        prev={"open":10,"close":8}
+        self.assertTrue(bullish_engulfing(prev,{"open":7.5,"close":10.5,"low":7,"high":11}))
+        self.assertFalse(bullish_engulfing(prev,{"open":7.5,"close":9,"low":7,"high":11}))
+
+    def test_bearish_engulfing_requires_lower_quartile_close(self):
+        prev={"open":8,"close":10}
+        self.assertTrue(bearish_engulfing(prev,{"open":10.5,"close":7.5,"low":7,"high":11}))
+        self.assertFalse(bearish_engulfing(prev,{"open":10.5,"close":9,"low":7,"high":11}))
+
+    def test_net_rr_accounts_for_costs(self):
+        self.assertAlmostEqual(net_rr(100,99,103,"BUY",0.1),2.63636,places=4)
+        self.assertEqual(net_rr(100,101,103,"BUY"),0.0)
+
+
+class ExecutionTests(unittest.TestCase):
+    def test_entry_is_next_bar_open_and_stop_wins_same_bar_tie(self):
+        b=bars_from([(100,101,99,100),(100,101,99,100),(100,105,94,100)])
+        signals={0:{"direction":"BUY","stop":95,"target":104}}
+        trades=simulate_trades(b,signals)
+        self.assertEqual(len(trades),1)
+        self.assertEqual(trades[0]["entry"],100)
+        self.assertEqual(trades[0]["entry_time"],b[1]["time"])
+        self.assertEqual(trades[0]["exit_reason"],"stop")
+        self.assertEqual(trades[0]["net_r"],-1)
+
+    def test_end_of_day_exit(self):
+        b=bars_from([(100,101,99,100),(100,101,99,100)],step=60)
+        b[1]["time"]=(datetime.fromisoformat(b[0]["time"])+timedelta(days=1)).isoformat()
+        trades=simulate_trades(b,{0:{"direction":"BUY","stop":95,"target":110}})
+        self.assertEqual(len(trades),1)
+        self.assertEqual(trades[0]["exit_reason"],"time_exit")
+
+
+class ReportingTests(unittest.TestCase):
+    def test_metrics_and_chronological_split(self):
+        trades=[{"net_r":1},{"net_r":-1},{"net_r":2}]
+        self.assertEqual(performance_metrics(trades)["trades"],3)
+        split=chronological_split(list(range(100)))
+        self.assertEqual(split,{"development":(0,60),"validation":(60,80),"holdout":(80,100)})
+
+
+if __name__ == "__main__":
+    unittest.main()

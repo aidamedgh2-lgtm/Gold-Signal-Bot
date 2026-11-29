@@ -155,6 +155,21 @@ class ZoneValidityTests(unittest.TestCase):
         self.assertFalse(zone_is_active(zone,h1,1))
 
 
+class DukascopyDecoderTests(unittest.TestCase):
+    def test_decodes_compressed_bid_ask_candle_record(self):
+        import lzma, struct
+        from datetime import date
+        from research.download_dukascopy import decode_bi5
+        raw=struct.pack(">IIIIIf",60,2500000,2501000,2499000,2502000,12.5)
+        decoded=decode_bi5(lzma.compress(raw),date(2026,1,2))
+        bar=decoded[datetime(2026,1,2,0,1,tzinfo=timezone.utc)]
+        self.assertEqual(bar["open"],2500.0)
+        self.assertEqual(bar["close"],2501.0)
+        self.assertEqual(bar["low"],2499.0)
+        self.assertEqual(bar["high"],2502.0)
+        self.assertEqual(bar["volume"],12.5)
+
+
 class PipelineTests(unittest.TestCase):
     def test_coverage_audit_reports_intraday_gap(self):
         b=bars_from([(10,11,9,10),(10,11,9,10),(10,11,9,10)])

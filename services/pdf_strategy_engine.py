@@ -14,6 +14,7 @@ from strategy_fidelity import (
     duration_points_by_timeframe,
     matching_lower_timeframes,
     visit_points,
+    reward_risk_points,
 )
 from services.pdf_trade_planner import score_pdf_zone
 

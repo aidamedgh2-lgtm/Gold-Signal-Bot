@@ -149,7 +149,7 @@ class ReportingTests(unittest.TestCase):
 class ZoneValidityTests(unittest.TestCase):
     def test_zone_invalidates_only_after_close_through_distal_edge(self):
         from research.liquidity_intraday import zone_is_active
-        h1=bars_from([(100,102,99,101),(100,101,98,99),(99,100,97,98)])
+        h1=bars_from([(100,102,99,101),(100,101,97,98),(99,100,97,98)])
         zone={"direction":"bull","low":98.5,"high":101,"created_index":0,"available_index":0}
         self.assertTrue(zone_is_active(zone,h1,0))
         self.assertFalse(zone_is_active(zone,h1,1))

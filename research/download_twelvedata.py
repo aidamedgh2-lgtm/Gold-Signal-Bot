@@ -53,25 +53,22 @@ def download_m5(key,days=30):
     cursor=start
     collected={}
     pages=0
-    while cursor<end and pages<8:
-        values=request_page(key,cursor,end)
+    chunk=timedelta(days=5)
+    while cursor<end:
+        chunk_end=min(cursor+chunk,end)
+        values=request_page(key,cursor,chunk_end)
         pages+=1
-        if not values:
-            break
-        parsed=parse_values(values,now)
-        for bar in parsed:
-            collected[bar["time"]]=bar
-        last_open=datetime.strptime(values[-1]["datetime"],"%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-        next_cursor=last_open+STEP
-        if next_cursor<=cursor:
-            raise RuntimeError("Twelve Data pagination did not advance")
-        if len(values)<5000:
-            break
-        cursor=next_cursor
-        time.sleep(8.5)
+        for bar in parse_values(values,now):
+            stamp=datetime.fromisoformat(bar["time"].replace("Z","+00:00"))
+            opened=stamp-STEP
+            if cursor<=opened<chunk_end:
+                collected[bar["time"]]=bar
+        cursor=chunk_end
+        if cursor<end:
+            time.sleep(8.5)
     bars=[collected[k] for k in sorted(collected)]
     if len(bars)<3000:
-        raise RuntimeError(f"Only {len(bars)} closed M5 bars returned across {pages} pages")
+        raise RuntimeError(f"Only {len(bars)} closed M5 bars returned across {pages} date windows")
     first=datetime.fromisoformat(bars[0]["time"].replace("Z","+00:00"))
     if first>start+timedelta(days=2):
         raise RuntimeError(f"Incomplete M5 history: first close {first.isoformat()} after requested {start.isoformat()}")

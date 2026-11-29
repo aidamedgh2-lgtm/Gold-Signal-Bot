@@ -1,0 +1,24 @@
+name: Liquidity intraday research tests
+
+on:
+  push:
+    branches: [research/liquidity-intraday-v1]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile research engine
+        run: python -m py_compile research/liquidity_intraday.py tests/test_liquidity_intraday.py
+      - name: Run deterministic unit tests
+        run: python -m unittest discover -s tests -p 'test_liquidity_intraday.py' -v

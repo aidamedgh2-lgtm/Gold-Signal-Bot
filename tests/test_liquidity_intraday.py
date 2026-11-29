@@ -284,6 +284,8 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("A_technical_control",result["splits"]["holdout"])
         self.assertIn("B_liquidity_sweep",result["splits"]["holdout"])
         self.assertIn("2.0x",result["cost_sensitivity"])
+        self.assertIn(result["holdout_sample"]["status"],("target_met","insufficient_sample"))
+        self.assertEqual(result["settings"]["risk_model"],"R-normalized research simulation; no lot sizing or account-currency PnL")
 
     def test_invalid_rr_stop_is_rejected_by_simulator(self):
         b=bars_from([(100,101,99,100),(100,101,99,100)])

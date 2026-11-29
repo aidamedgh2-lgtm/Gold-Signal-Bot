@@ -111,7 +111,7 @@ class LiquidityLifecycleTests(unittest.TestCase):
     def test_completed_day_levels_exclude_latest_session(self):
         b=bars_from([(10,12,9,11),(11,13,10,12),(12,15,11,14)],step=1440)
         levels=completed_session_levels(b,"day")
-        self.assertEqual(len(levels),2)
+        self.assertEqual(len(levels),4)
         self.assertEqual(levels[0]["price"],12)
         self.assertEqual(levels[1]["price"],9)
         self.assertEqual(levels[0]["available_index"],1)

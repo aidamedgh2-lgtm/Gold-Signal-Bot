@@ -356,6 +356,16 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(audit["scheduled_daily_breaks"],[])
         self.assertEqual(audit["intraday_gaps"],[])
 
+    def test_weekend_market_closure_is_not_reported_as_intraday_gap(self):
+        from research.liquidity_intraday import audit_coverage
+        b=bars_from([(10,11,9,10),(10,11,9,10)],step=5)
+        b[0]["time"]="2026-01-03T13:00:00Z"
+        b[1]["time"]="2026-01-04T23:00:00Z"
+        audit=audit_coverage(b,5)
+        self.assertEqual(audit["intraday_gaps"],[])
+        self.assertEqual(len(audit["scheduled_weekend_breaks"]),1)
+        self.assertEqual(audit["scheduled_weekend_breaks"][0]["duration_hours"],34.0)
+
     def test_ab_pipeline_returns_same_split_names_and_metrics(self):
         from research.liquidity_intraday import run_ab_backtest
         m5=bars_from([(100,101,99,100)]*120,step=5)
@@ -367,7 +377,9 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("A_technical_control",result["splits"]["holdout"])
         self.assertIn("B_liquidity_sweep",result["splits"]["holdout"])
         self.assertIn("2.0x",result["cost_sensitivity"])
-        self.assertIn(result["holdout_sample"]["status"],("target_met","insufficient_sample"))
+        self.assertEqual(set(result["split_windows"]),{"development","validation","holdout"})
+        self.assertIn(result["holdout_sample"]["A_technical_control"]["status"],("target_met","insufficient_sample"))
+        self.assertIn(result["holdout_sample"]["B_liquidity_sweep"]["status"],("target_met","insufficient_sample"))
         self.assertEqual(result["settings"]["risk_model"],"R-normalized research simulation; no lot sizing or account-currency PnL")
 
     def test_invalid_rr_stop_is_rejected_by_simulator(self):

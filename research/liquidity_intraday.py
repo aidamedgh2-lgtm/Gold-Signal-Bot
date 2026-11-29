@@ -432,7 +432,7 @@ def _pending_sweep_valid(pending,index,direction,zone_active,max_bars=4):
 
 
 def _find_engulfing_index(m5,m5_times,start_time,deadline,direction):
-    start=bisect_right(m5_times,start_time)
+    start=max(1,bisect_right(m5_times,start_time))
     end=bisect_left(m5_times,deadline)
     for j in range(start,min(end,len(m5))):
         valid=bullish_engulfing(m5[j-1],m5[j]) if direction=="BUY" else bearish_engulfing(m5[j-1],m5[j])
@@ -656,13 +656,16 @@ def run_ab_backtest(m5, m15, h1, h4, cost_per_side=0.0, min_net_rr=2.0):
     outputs = {"coverage": {
         "M5": audit_coverage(m5,5), "M15": audit_coverage(m15,15),
         "H1": audit_coverage(h1,60), "H4": audit_coverage(h4,240)},
-        "splits": {}, "cost_sensitivity": {}}
+        "splits": {}, "cost_sensitivity": {}, "diagnostics": {}}
     variants = {"A_technical_control": False, "B_liquidity_sweep": True}
     context=prepare_strategy_context(m15,h1,h4)
-    generated = {name: generate_signals(m5,m15,h1,h4,require_sweep=flag,
-                                         cost_per_side=cost_per_side,min_net_rr=min_net_rr,
-                                         context=context)
-                 for name,flag in variants.items()}
+    generated={}
+    for name,flag in variants.items():
+        diag={}
+        generated[name]=generate_signals(m5,m15,h1,h4,require_sweep=flag,
+                                          cost_per_side=cost_per_side,min_net_rr=min_net_rr,
+                                          context=context,diagnostics=diag)
+        outputs["diagnostics"][name]=diag
     for split_name,(start,end) in windows.items():
         outputs["splits"][split_name] = {}
         for variant, signals in generated.items():

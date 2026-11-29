@@ -10,3 +10,5 @@ This is not yet an end-to-end multi-timeframe A/B backtest. The orchestration, i
 CI rerun after normalizing the import line.
 
 Fixture correction for completed session levels and structure-shift close-through.
+
+Session-level fixture now asserts both prior completed sessions (four high/low levels).

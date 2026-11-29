@@ -37,7 +37,7 @@ def main():
     print(json.dumps({"report":str(out/"report.json"),"trades":str(out/"trades.csv"),
                       "splits":{k:{v:x["metrics"] for v,x in d.items()}
                                 for k,d in result["splits"].items()},
-                      "cost_sensitivity":result["cost_sensitivity"]},indent=2,default=str))
+                      "cost_sensitivity":result["cost_sensitivity"],\n                      "cost_aware_selection":result["cost_aware_selection"]},indent=2,default=str))
 
 
 if __name__ == "__main__":

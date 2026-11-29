@@ -46,19 +46,20 @@ def request_page(key,start,end):
     return payload["values"]
 
 
-def download_m5(key,days=30):
-    now=datetime.now(timezone.utc)
-    start=(now-timedelta(days=days)).replace(second=0,microsecond=0)
-    end=now.replace(second=0,microsecond=0)
+def download_m5(key,days=30,end_time=None):
+    cutoff=datetime.now(timezone.utc)
+    end=end_time or cutoff
+    start=(end-timedelta(days=days)).replace(second=0,microsecond=0)
+    end=end.replace(second=0,microsecond=0)
     cursor=start
     collected={}
     pages=0
-    chunk=timedelta(days=5)
+    chunk=timedelta(days=10)
     while cursor<end:
         chunk_end=min(cursor+chunk,end)
         values=request_page(key,cursor,chunk_end)
         pages+=1
-        for bar in parse_values(values,now):
+        for bar in parse_values(values,end):
             stamp=datetime.fromisoformat(bar["time"].replace("Z","+00:00"))
             opened=stamp-STEP
             if cursor<=opened<chunk_end:
@@ -67,14 +68,20 @@ def download_m5(key,days=30):
         if cursor<end:
             time.sleep(8.5)
     bars=[collected[k] for k in sorted(collected)]
-    if len(bars)<3000:
-        raise RuntimeError(f"Only {len(bars)} closed M5 bars returned across {pages} date windows")
+    minimum=max(3000,int(days*288*0.50))
+    if len(bars)<minimum:
+        raise RuntimeError(f"Only {len(bars)} closed M5 bars returned across {pages} date windows; minimum expected {minimum}")
     first=datetime.fromisoformat(bars[0]["time"].replace("Z","+00:00"))
+    last=datetime.fromisoformat(bars[-1]["time"].replace("Z","+00:00"))
     if first>start+timedelta(days=2):
         raise RuntimeError(f"Incomplete M5 history: first close {first.isoformat()} after requested {start.isoformat()}")
+    if last<end-timedelta(days=3):
+        raise RuntimeError(f"Incomplete M5 history: last close {last.isoformat()} before requested end {end.isoformat()}")
     return bars,{"provider":"Twelve Data","symbol":SYMBOL,"interval":"5min",
-                 "pages":pages,"candles":len(bars),"first_close_utc":bars[0]["time"],
-                 "last_close_utc":bars[-1]["time"],"volume_available":False,
+                 "pages":pages,"requested_days":days,"requested_start_utc":start.isoformat(),
+                 "requested_end_utc":end.isoformat(),"candles":len(bars),
+                 "first_close_utc":bars[0]["time"],"last_close_utc":bars[-1]["time"],
+                 "volume_available":False,
                  "note":"Spot OHLC only. No global gold volume or historical bid/ask spread."}
 
 
@@ -90,11 +97,13 @@ def main():
     if not key:
         raise SystemExit("TWELVEDATA_API_KEY secret is missing")
     days=int(os.environ.get("BACKTEST_DAYS","30"))
-    if not 7<=days<=60:
-        raise SystemExit("BACKTEST_DAYS must be between 7 and 60")
+    if not 7<=days<=365:
+        raise SystemExit("BACKTEST_DAYS must be between 7 and 365")
+    end_text=os.environ.get("BACKTEST_END_DATE","").strip()
+    end_time=datetime.strptime(end_text,"%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc) if end_text else None
     out=Path(os.environ.get("DATA_OUTPUT","research-data"))
     out.mkdir(parents=True,exist_ok=True)
-    m5,coverage=download_m5(key,days)
+    m5,coverage=download_m5(key,days,end_time)
     from convert_dukascopy_cli import resample
     frames={"M5":m5,"M15":resample(m5,15),"H1":resample(m5,60),"H4":resample(m5,240)}
     for name,bars in frames.items():

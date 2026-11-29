@@ -2,7 +2,7 @@ name: Liquidity intraday historical A-B backtest
 
 on:
   push:
-    branches: [research/liquidity-intraday-v1]
+    branches: [research/validated-cost-engine-v1]
     paths:
       - "research/liquidity_intraday.py"
       - "research/download_twelvedata.py"
@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: research/liquidity-intraday-v1
+          ref: ${{ github.ref }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

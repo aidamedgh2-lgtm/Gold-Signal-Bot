@@ -48,6 +48,14 @@ class PivotTests(unittest.TestCase):
         self.assertEqual(confirmed_pivots(bars_from(rows),3,3), [])
 
 
+class RollingRangeTests(unittest.TestCase):
+    def test_median_range_matches_for_raw_and_validated_bars(self):
+        from research.liquidity_intraday import median_range
+        b=bars_from([(10,12,9,11),(10,14,8,11),(10,13,9,11)])
+        self.assertEqual(median_range(b,3,3),4)
+        self.assertEqual(median_range(validate_bars(b),3,3),4)
+
+
 class SweepTests(unittest.TestCase):
     def test_bullish_ssl_sweep_and_reclaim(self):
         level={"kind":"SSL","price":100}

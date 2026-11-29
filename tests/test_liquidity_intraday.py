@@ -326,6 +326,15 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(audit["intraday_gaps"],[])
         self.assertEqual(len(audit["scheduled_daily_breaks"]),1)
 
+    def test_normal_h1_bars_are_not_marked_as_daily_closure(self):
+        from research.liquidity_intraday import audit_coverage
+        b=bars_from([(10,11,9,10),(10,11,9,10)],step=60)
+        b[0]["time"]="2026-01-02T21:00:00Z"
+        b[1]["time"]="2026-01-02T22:00:00Z"
+        audit=audit_coverage(b,60)
+        self.assertEqual(audit["scheduled_daily_breaks"],[])
+        self.assertEqual(audit["intraday_gaps"],[])
+
     def test_ab_pipeline_returns_same_split_names_and_metrics(self):
         from research.liquidity_intraday import run_ab_backtest
         m5=bars_from([(100,101,99,100)]*120,step=5)

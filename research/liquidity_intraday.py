@@ -703,16 +703,31 @@ def run_ab_backtest(m5, m15, h1, h4, cost_per_side=0.0, min_net_rr=2.0):
             trades = _slice_simulation(m5,signals,start,end,cost_per_side,min_net_rr)
             outputs["splits"][split_name][variant] = {
                 "metrics": performance_metrics(trades), "trades": trades}
-    # Same generated signals, replayed at baseline, 1.5x and 2x per-side costs.
+    # Fixed-signal cost stress: hold the exact base-cost signal set constant.
+    # This isolates the effect of execution costs on PnL without changing trade selection.
+    outputs["cost_sensitivity_method"] = (
+        "Fixed base-cost signals; only per-side execution cost changes. "
+        "No re-generation of signals and no additional RR eligibility filter."
+    )
     for multiplier in (1.0,1.5,2.0):
         outputs["cost_sensitivity"][str(multiplier)+"x"] = {}
+        for variant,signals in generated.items():
+            trades = _slice_simulation(m5,signals,m5[0]["time"],m5[-1]["time"],
+                                       cost_per_side*multiplier,0.0)
+            outputs["cost_sensitivity"][str(multiplier)+"x"][variant] = performance_metrics(trades)
+
+    # Separate cost-aware selection analysis: higher costs may reject setups whose
+    # net RR falls below the minimum. These are different trades, not a pure cost stress.
+    outputs["cost_aware_selection"] = {}
+    for multiplier in (1.0,1.5,2.0):
+        outputs["cost_aware_selection"][str(multiplier)+"x"] = {}
         for variant,flag in variants.items():
             signals = generate_signals(m5,m15,h1,h4,require_sweep=flag,
                                        cost_per_side=cost_per_side*multiplier,min_net_rr=min_net_rr,
                                        context=context)
             trades = _slice_simulation(m5,signals,m5[0]["time"],m5[-1]["time"],
                                        cost_per_side*multiplier,min_net_rr)
-            outputs["cost_sensitivity"][str(multiplier)+"x"][variant] = performance_metrics(trades)
+            outputs["cost_aware_selection"][str(multiplier)+"x"][variant] = performance_metrics(trades)
     holdout_split=outputs["splits"].get("holdout",{})
     outputs["holdout_sample"]={}
     for variant_name in variants:

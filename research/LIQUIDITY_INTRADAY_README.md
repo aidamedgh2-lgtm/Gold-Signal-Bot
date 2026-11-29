@@ -22,3 +22,5 @@ python -m unittest discover -s tests -p 'test_liquidity_intraday.py' -v
 
 ## Important status
 The current commit is an engine foundation, not yet a complete end-to-end A/B backtest. The multi-timeframe signal orchestrator, CSV data loader, session-based prior-day/week levels, one-sweep-per-level lifecycle/retest logic, missing-interval audit, transaction-cost sensitivity runner, and historical data acquisition remain to be implemented and tested before any strategy performance claim. Do not connect it to the live workflow.
+
+Latest test correction: the test suite checks directional stop placement and distinguishes a daily cutoff from a final-data liquidation.

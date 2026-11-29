@@ -225,6 +225,8 @@ def simulate_trades(bars, signals, max_trades_per_day=2, daily_stop_r=1.5,
             if risk <= 0 or s["target"] == entry:
                 continue
             direction = s["direction"]
+            if (direction == "BUY" and s["stop"] >= entry) or (direction == "SELL" and s["stop"] <= entry):
+                continue
             reward = s["target"]-entry if direction == "BUY" else entry-s["target"]
             if reward <= 0:
                 continue
@@ -385,7 +387,7 @@ def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
                           lv["kind"] == ("SSL" if direction == "BUY" else "BSL")]
             for lv in candidates:
                 candidate = detect_sweep(bar, lv, prior_range)
-                if candidate and lv not in ():
+                if candidate:
                     level_id = (lv["kind"], lv["source"], lv["origin_index"], lv["price"])
                     if record_sweep_once(level_id, swept_ids, candidate):
                         sweep, swept_level = candidate, lv
@@ -393,10 +395,9 @@ def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
             if sweep is None:
                 continue
         # Require a completed M5 engulfing candle after the M15 confirmation.
-        m5_candidates = [j for j, x in enumerate(m5) if x["_dt"] > bar["_dt"]]
-        if not m5_candidates:
+        j = _latest_index_at_or_before(m5, bar["time"]) + 1
+        if j <= 0 or j >= len(m5):
             continue
-        j = m5_candidates[0]
         if j == 0:
             continue
         confirmed = bullish_engulfing(m5[j-1], m5[j]) if direction == "BUY" else bearish_engulfing(m5[j-1], m5[j])
@@ -409,10 +410,11 @@ def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
         else:
             stop = zone["low"]-buffer if direction == "BUY" else zone["high"]+buffer
         opposite_kind = "BSL" if direction == "BUY" else "SSL"
-        targets = [lv["price"] for lv in levels if lv["kind"] == opposite_kind and
-                   lv["available_index"] <= i and lv["price"] > entry_reference if direction == "BUY"]
-        if direction == "SELL":
-            targets = [lv["price"] for lv in levels if lv["kind"] == "SSL" and
+        if direction == "BUY":
+            targets = [lv["price"] for lv in levels if lv["kind"] == opposite_kind and
+                       lv["available_index"] <= i and lv["price"] > entry_reference]
+        else:
+            targets = [lv["price"] for lv in levels if lv["kind"] == opposite_kind and
                        lv["available_index"] <= i and lv["price"] < entry_reference]
         if not targets:
             continue

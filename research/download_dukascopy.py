@@ -24,6 +24,20 @@ SCALE=1000
 FRAMES={"M5":5,"M15":15,"H1":60,"H4":240}
 
 
+def decode_bi5(compressed, day):
+    raw=lzma.decompress(compressed)
+    if len(raw)%RECORD.size:
+        raise ValueError("Corrupt BI5 file: invalid record byte count")
+    base=datetime(day.year,day.month,day.day,tzinfo=timezone.utc)
+    result={}
+    for offset in range(0,len(raw),RECORD.size):
+        seconds,op,cl,lo,hi,volume=RECORD.unpack_from(raw,offset)
+        stamp=base+timedelta(seconds=seconds)
+        result[stamp]={"open":op/SCALE,"close":cl/SCALE,"low":lo/SCALE,
+                       "high":hi/SCALE,"volume":float(volume)}
+    return result
+
+
 def fetch_side(day, side):
     url=f"{BASE}/{day.year}/{day.month-1:02d}/{day.day:02d}/{side}_candles_min_1.bi5"
     req=urllib.request.Request(url,headers={"User-Agent":"Gold-Liquidity-Research/1.0"})
@@ -48,18 +62,7 @@ def fetch_side(day, side):
         raise RuntimeError(f"Dukascopy {side} unavailable after retries for {day.isoformat()}: {last_error}") from last_error
     if not compressed:
         return {}
-    raw=lzma.decompress(compressed)
-    if len(raw)%RECORD.size:
-        raise ValueError(f"Corrupt {side} BI5 file for {day.isoformat()}: invalid byte count")
-    base=datetime(day.year,day.month,day.day,tzinfo=timezone.utc)
-    result={}
-    for offset in range(0,len(raw),RECORD.size):
-        seconds,op,cl,lo,hi,volume=RECORD.unpack_from(raw,offset)
-        stamp=base+timedelta(seconds=seconds)
-        result[stamp]={
-            "open":op/SCALE,"close":cl/SCALE,"low":lo/SCALE,
-            "high":hi/SCALE,"volume":float(volume)}
-    return result
+    return decode_bi5(compressed,day)
 
 
 def aggregate(minute_bars, minutes):

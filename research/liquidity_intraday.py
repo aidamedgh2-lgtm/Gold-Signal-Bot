@@ -177,6 +177,8 @@ def h1_demand_supply_zones(bars, left=3, right=3, body_multiple=1.5, body_lookba
 
 
 def net_rr(entry, stop, target, direction, cost=0.0):
+    if (direction == "BUY" and stop >= entry) or (direction == "SELL" and stop <= entry):
+        return 0.0
     risk = abs(entry-stop)
     reward = (target-entry) if direction == "BUY" else (entry-target)
     if risk <= 0 or reward <= 0:
@@ -231,6 +233,13 @@ def simulate_trades(bars, signals, max_trades_per_day=2, daily_stop_r=1.5,
                       "direction": direction, "entry": entry, "stop": s["stop"],
                       "target": s["target"], "risk": risk, "gross_target_r": reward/risk}
             day_count += 1
+    if active:
+        last = b[-1]
+        move = last["close"]-active["entry"] if active["direction"] == "BUY" else active["entry"]-last["close"]
+        gross_r = move/active["risk"]
+        net_r = gross_r - (2*cost_per_side/active["risk"])
+        trades.append({**active, "exit_time": last["time"], "exit_reason": "end_of_data",
+                       "gross_r": gross_r, "net_r": net_r})
     return trades
 
 

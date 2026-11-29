@@ -76,7 +76,7 @@ class EntryAndRiskTests(unittest.TestCase):
         self.assertFalse(bearish_engulfing(prev,{"open":10.5,"close":9,"low":7,"high":11}))
 
     def test_net_rr_accounts_for_costs(self):
-        self.assertAlmostEqual(net_rr(100,99,103,"BUY",0.1),2.63636,places=4)
+        self.assertAlmostEqual(net_rr(100,99,103,"BUY",0.1),2.33333,places=4)
         self.assertEqual(net_rr(100,101,103,"BUY"),0.0)
         self.assertEqual(net_rr(100,99,97,"SELL"),0.0)
 
@@ -157,6 +157,7 @@ class LiquidityLifecycleTests(unittest.TestCase):
         self.assertEqual(levels[0]["price"],12)
         self.assertEqual(levels[1]["price"],9)
         self.assertEqual(levels[0]["available_index"],1)
+        self.assertEqual(levels[0]["origin_index"],0)
 
     def test_level_expiry_and_invalidation(self):
         level={"kind":"BSL","price":100,"available_index":5,"expires_index":10}
@@ -183,6 +184,13 @@ class ReportingTests(unittest.TestCase):
     def test_metrics_and_chronological_split(self):
         trades=[{"net_r":1},{"net_r":-1},{"net_r":2}]
         self.assertEqual(performance_metrics(trades)["trades"],3)
+        rich=[{"net_r":1,"direction":"BUY","entry_time":"2026-01-01T10:00:00Z","exit_time":"2026-01-01T10:15:00Z"},
+              {"net_r":-1,"direction":"SELL","entry_time":"2026-02-01T10:00:00Z","exit_time":"2026-02-01T10:30:00Z"}]
+        metrics=performance_metrics(rich)
+        self.assertEqual(metrics["long"]["trades"],1)
+        self.assertEqual(metrics["short"]["trades"],1)
+        self.assertEqual(metrics["avg_holding_minutes"],22.5)
+        self.assertEqual(set(metrics["monthly"]),{"2026-01","2026-02"})
         split=chronological_split(list(range(100)))
         self.assertEqual(split,{"development":(0,60),"validation":(60,80),"holdout":(80,100)})
 

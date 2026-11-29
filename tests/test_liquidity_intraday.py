@@ -77,7 +77,7 @@ class EntryAndRiskTests(unittest.TestCase):
     def test_net_rr_accounts_for_costs(self):
         self.assertAlmostEqual(net_rr(100,99,103,"BUY",0.1),2.63636,places=4)
         self.assertEqual(net_rr(100,101,103,"BUY"),0.0)
-        self.assertEqual(net_rr(100,101,97,"SELL"),0.0)
+        self.assertEqual(net_rr(100,99,97,"SELL"),0.0)
 
 
 class ExecutionTests(unittest.TestCase):

@@ -44,7 +44,7 @@ TFS = [
 # Extra pre-window context is needed to avoid beginning a 90-day replay
 # without the higher-timeframe history required by the PDF.
 CONTEXT_DAYS = {
-    "MN1": 760, "W1": 220, "D1": 35, "H4": 12, "H1": 3, "M15": 3,
+    "MN1": 760, "W1": 220, "D1": 35, "H4": 12, "H1": 3, "M15": 4,
 }
 OUT = Path("visual_replay_results")
 PAGE_SIZE = 5000
@@ -213,8 +213,8 @@ def main():
     if not AI and not OPENROUTER_AI:
         raise SystemExit("Missing both free vision credentials: GEMINI_API_KEY and OPENROUTER_API_KEY")
     days = int(os.getenv("REPLAY_DAYS") or "90")
-    count = int(os.getenv("REPLAY_SNAPSHOTS") or "2")
-    if not 7 <= days <= 90 or not 2 <= count <= 12:
+    count = int(os.getenv("REPLAY_SNAPSHOTS") or "30")
+    if not 7 <= days <= 90 or not 10 <= count <= 30:
         raise SystemExit("Invalid replay window/snapshot count")
 
     now = dt.datetime.now(dt.timezone.utc)
@@ -260,7 +260,7 @@ def main():
                     "tf": label, "status": "INSUFFICIENT_HISTORY",
                 })
                 continue
-            window = available[-180:]
+            window = available[-336:]
             try:
                 zones = detect_visual_zones(
                     window, label, AI, MODEL,

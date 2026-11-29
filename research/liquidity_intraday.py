@@ -205,7 +205,9 @@ def simulate_trades(bars, signals, max_trades_per_day=2, daily_stop_r=1.5,
             timed_out = crossed_day or i-active["entry_index"] >= max_hold_bars
             if hit_stop or hit_target or timed_out:
                 if hit_stop:
-                    gross_r = -1.0
+                    stop_fill = min(active["stop"],bar["open"]) if buy else max(active["stop"],bar["open"])
+                    move = stop_fill-active["entry"] if buy else active["entry"]-stop_fill
+                    gross_r = move/active["risk"]
                     reason = "stop"
                 elif hit_target:
                     gross_r = active["gross_target_r"]
@@ -240,6 +242,25 @@ def simulate_trades(bars, signals, max_trades_per_day=2, daily_stop_r=1.5,
                       "direction": direction, "entry": entry, "stop": s["stop"],
                       "target": s["target"], "risk": risk, "gross_target_r": reward/risk}
             day_count += 1
+            # The entry candle itself is tradable: evaluate its high/low after the open fill.
+            entry_bar=b[i]
+            buy=direction=="BUY"
+            entry_stop_hit=entry_bar["low"]<=s["stop"] if buy else entry_bar["high"]>=s["stop"]
+            entry_target_hit=entry_bar["high"]>=s["target"] if buy else entry_bar["low"]<=s["target"]
+            if entry_stop_hit or entry_target_hit:
+                if entry_stop_hit:
+                    stop_fill=min(s["stop"],entry_bar["open"]) if buy else max(s["stop"],entry_bar["open"])
+                    move=stop_fill-entry if buy else entry-stop_fill
+                    gross_r=move/risk
+                    reason="stop"
+                else:
+                    gross_r=reward/risk
+                    reason="target"
+                net_r=gross_r-(2*cost_per_side/risk)
+                trades.append({**active,"exit_time":entry_bar["time"],"exit_reason":reason,
+                               "gross_r":gross_r,"net_r":net_r})
+                day_r+=net_r
+                active=None
     if active:
         last = b[-1]
         move = last["close"]-active["entry"] if active["direction"] == "BUY" else active["entry"]-last["close"]

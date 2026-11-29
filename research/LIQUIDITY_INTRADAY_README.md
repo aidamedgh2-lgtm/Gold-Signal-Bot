@@ -32,3 +32,5 @@ Replace the example cost with a documented price-unit estimate for the chosen da
 - Fundamental/news filter is not enabled because a verified timestamped historical event calendar is not bundled.
 - CI success proves only that code and unit tests execute. It does not establish profitability.
 - Do not connect this branch to the live bot, Telegram, broker, or production workflow without separate review and explicit approval.
+
+CI verification target includes the A/B runner and integration tests.

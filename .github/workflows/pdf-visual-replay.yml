@@ -58,21 +58,21 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache/gemini-vision
-          key: vision-cache-v2-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: vision-cache-v3-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            vision-cache-v2-${{ github.ref_name }}-
+            vision-cache-v3-${{ github.ref_name }}-
       - name: Run unit and regression tests
         run: python -m unittest discover -s tests -v
       - name: Run chronological visual replay
         env:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
-          GROQ_VISION_MODEL: qwen/qwen3.8-27b
+          OPENROUTER_VISION_MODEL: nvidia/nemotron-3.5-super-vl:free
           GEMINI_CACHE_DIR: .cache/gemini-vision
           GEMINI_MAX_REQUESTS: "250"
-          GROQ_MAX_REQUESTS: "30"
+          OPENROUTER_MAX_REQUESTS: "30"
           VISION_MAX_TOTAL_REQUESTS: "280"
           REPLAY_DAYS: ${{ inputs.replay_days || '90' }}
           REPLAY_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.replay_snapshots || '2' }}
@@ -85,7 +85,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .cache/gemini-vision
-          key: vision-cache-v2-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: vision-cache-v3-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload replay evidence
         if: always()
         uses: actions/upload-artifact@v4

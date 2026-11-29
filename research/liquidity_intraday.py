@@ -637,8 +637,8 @@ def audit_coverage(bars, timeframe_minutes):
         previous, current = b[i-1]["_dt"], b[i]["_dt"]
         if seconds <= expected*1.5 or seconds > 72*3600:
             continue
-        weekend_break=(seconds>=12*3600 and previous.weekday() in (4,5) and current.weekday()==6)
-        daily_break=(seconds>expected*1.5 and 45*60<=seconds<=90*60 and 21<=previous.hour<=23)
+        weekend_break=(seconds>expected*1.5 and previous.weekday() in (4,5) and current.weekday() in (6,0))
+        daily_break=(seconds>expected*1.5 and seconds<=90*60 and 21<=previous.hour<=23)
         item={"from":b[i-1]["time"],"to":b[i]["time"],
               "duration_hours":round(seconds/3600,2),
               "missing_intervals_estimate":max(0,round(seconds/expected)-1)}

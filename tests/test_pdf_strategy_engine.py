@@ -67,6 +67,21 @@ class PdfStrategyEngineTests(unittest.TestCase):
         result = self.evaluate(opposing_zone=None)
         self.assertEqual(result["reason"], "prior_opposing_destination_missing")
 
+    def test_all_six_criteria_are_reported_when_target_is_missing(self):
+        result = self.evaluate(opposing_zone=None)
+        self.assertEqual(result["status"], "incomplete")
+        self.assertEqual(result["criteria"]["departure"], 2)
+        self.assertEqual(result["criteria"]["approach"], 1)
+        self.assertEqual(result["criteria"]["visits"], 2)
+        self.assertEqual(result["criteria"]["duration"], 1)
+        self.assertEqual(result["criteria"]["multi_timeframe"], 1)
+        self.assertIsNone(result["criteria"]["risk_reward"])
+        self.assertEqual(
+            result["unknown_reasons"],
+            {"risk_reward": "prior_opposing_destination_missing"},
+        )
+        self.assertIsNone(result["score"])
+
     def test_missing_tick_size_fails_closed(self):
         result = self.evaluate(tick_size=None)
         self.assertEqual(result["reason"], "instrument_tick_size_missing")

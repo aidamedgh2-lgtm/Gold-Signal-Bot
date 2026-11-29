@@ -64,6 +64,29 @@ class SweepTests(unittest.TestCase):
         self.assertIsNone(detect_sweep({"low":98,"close":99},{"kind":"SSL","price":100},20))
 
 
+class SetupTimingTests(unittest.TestCase):
+    def test_pending_sweep_requires_later_mss_within_four_bars(self):
+        from research.liquidity_intraday import _pending_sweep_valid
+        pending={"index":5,"direction":"BUY"}
+        self.assertTrue(_pending_sweep_valid(pending,6,"BUY",True))
+        self.assertTrue(_pending_sweep_valid(pending,9,"BUY",True))
+        self.assertFalse(_pending_sweep_valid(pending,10,"BUY",True))
+        self.assertFalse(_pending_sweep_valid(pending,6,"SELL",True))
+        self.assertFalse(_pending_sweep_valid(pending,6,"BUY",False))
+
+    def test_m5_confirmation_waits_for_engulfing_and_excludes_deadline_bar(self):
+        from research.liquidity_intraday import _find_engulfing_index
+        start=datetime(2026,1,2,tzinfo=timezone.utc)
+        times=[start+timedelta(minutes=5*i) for i in range(4)]
+        bars=[
+            {"open":9,"close":10,"high":10.5,"low":8.5},
+            {"open":10,"close":8,"high":10,"low":7},
+            {"open":7.5,"close":10.5,"high":11,"low":7},
+            {"open":7,"close":11,"high":11.5,"low":6.5}]
+        self.assertEqual(_find_engulfing_index(bars,times,start,start+timedelta(minutes=15),"BUY"),2)
+        self.assertIsNone(_find_engulfing_index(bars[:3],times[:3],start,start+timedelta(minutes=10),"BUY"))
+
+
 class EntryAndRiskTests(unittest.TestCase):
     def test_bullish_engulfing_requires_upper_quartile_close(self):
         prev={"open":10,"close":8}

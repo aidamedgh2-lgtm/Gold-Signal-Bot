@@ -36,7 +36,7 @@ def parse_values(values, now):
 def request_page(key,start,end):
     params=urllib.parse.urlencode({
         "symbol":SYMBOL,"interval":INTERVAL,"start_date":start.strftime("%Y-%m-%d %H:%M:%S"),
-        "end_date":end.strftime("%Y-%m-%d %H:%M:%S"),"outputsize":5000,
+        "end_date":end.strftime("%Y-%m-%d %H:%M:%S"),
         "timezone":"UTC","order":"asc","apikey":key,"format":"JSON"})
     req=urllib.request.Request(API+"?"+params,headers={"User-Agent":"Gold-Liquidity-Research/1.0"})
     with urllib.request.urlopen(req,timeout=35) as response:

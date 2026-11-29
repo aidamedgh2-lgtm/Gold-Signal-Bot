@@ -614,7 +614,7 @@ def audit_coverage(bars, timeframe_minutes):
         seconds = (b[i]["_dt"]-b[i-1]["_dt"]).total_seconds()
         previous = b[i-1]["_dt"]
         # XAUUSD spot commonly has a short daily maintenance break around 21-23 UTC.
-        daily_break = 45*60 <= seconds <= 90*60 and 21 <= previous.hour <= 23
+        daily_break = seconds > expected*1.5 and 45*60 <= seconds <= 90*60 and 21 <= previous.hour <= 23
         if daily_break:
             scheduled_breaks.append({"from": b[i-1]["time"], "to": b[i]["time"],
                                      "duration_minutes": round(seconds/60)})

@@ -19,6 +19,6 @@ jobs:
         with:
           python-version: '3.12'
       - name: Compile research engine
-        run: python -m py_compile research/liquidity_intraday.py tests/test_liquidity_intraday.py
+        run: python -m py_compile research/liquidity_intraday.py research/run_backtest.py tests/test_liquidity_intraday.py
       - name: Run deterministic unit tests
         run: python -m unittest discover -s tests -p 'test_liquidity_intraday.py' -v

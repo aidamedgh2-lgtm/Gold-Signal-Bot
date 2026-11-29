@@ -34,7 +34,8 @@ jobs:
       - name: Download paginated XAU/USD spot M5 history
         env:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
-          BACKTEST_DAYS: "30"
+          BACKTEST_DAYS: "365"
+          BACKTEST_END_DATE: "2026-10-30 00:00:00"
           DATA_OUTPUT: research-data
           SPREAD_FALLBACK: "0.25"
           SLIPPAGE_PER_SIDE: "0.05"

@@ -196,6 +196,18 @@ class ZoneValidityTests(unittest.TestCase):
         self.assertFalse(zone_is_active(zone,h1,1))
 
 
+class TwelveDataDownloaderTests(unittest.TestCase):
+    def test_open_timestamps_convert_to_closed_bar_timestamps(self):
+        from research.download_twelvedata import parse_values
+        now=datetime(2026,1,2,0,10,tzinfo=timezone.utc)
+        values=[
+            {"datetime":"2026-01-02 00:05:00","open":"2500","high":"2501","low":"2499","close":"2500.5"},
+            {"datetime":"2026-01-02 00:10:00","open":"2500.5","high":"2502","low":"2500","close":"2501"}]
+        bars=parse_values(values,now)
+        self.assertEqual(len(bars),1)
+        self.assertEqual(bars[0]["time"],"2026-01-02T00:10:00Z")
+
+
 class DukascopyCliConverterTests(unittest.TestCase):
     def test_bid_ask_combination_and_spread_cost(self):
         from research.convert_dukascopy_cli import combine_bid_ask

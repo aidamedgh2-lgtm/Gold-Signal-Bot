@@ -198,7 +198,7 @@ def simulate_trades(bars, signals, max_trades_per_day=2, daily_stop_r=1.5,
             buy = active["direction"] == "BUY"
             hit_stop = bar["low"] <= active["stop"] if buy else bar["high"] >= active["stop"]
             hit_target = bar["high"] >= active["target"] if buy else bar["low"] <= active["target"]
-            timed_out = i-active["entry_index"] >= max_hold_bars or current_day != active["entry_day"]
+            timed_out = i-active["entry_index"] >= max_hold_bars or current_day.isoformat() != active["entry_day"]
             if hit_stop or hit_target or timed_out:
                 if hit_stop:
                     gross_r = -1.0

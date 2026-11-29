@@ -26,3 +26,5 @@ The current commit is an engine foundation, not yet a complete end-to-end A/B ba
 Latest test correction: the test suite checks directional stop placement and distinguishes a daily cutoff from a final-data liquidation.
 
 The final-bar test now expects an explicit end-of-data liquidation.
+
+Additional research helpers now cover completed UTC session levels, expiry/invalidation, one-sweep-per-level state, and confirmed-pivot structure shifts.

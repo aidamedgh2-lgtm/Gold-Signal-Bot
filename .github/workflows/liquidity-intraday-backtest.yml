@@ -8,6 +8,7 @@ on:
       - "research/download_twelvedata.py"
       - "research/run_backtest.py"
       - "research/convert_dukascopy_cli.py"
+      - "tests/test_liquidity_intraday.py"
   workflow_dispatch:
 
 concurrency:

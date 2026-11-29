@@ -408,11 +408,36 @@ def prepare_strategy_context(m15_bars,h1_bars,h4_bars):
     pivots=confirmed_pivots(m15)
     highs=sorted((p for p in pivots if p["kind"]=="high"),key=lambda p:p["available_index"])
     lows=sorted((p for p in pivots if p["kind"]=="low"),key=lambda p:p["available_index"])
+    active_zones={"bull":[[] for _ in h1],"bear":[[] for _ in h1]}
+    for zone in zones:
+        first=max(0,zone["available_index"])
+        last=min(len(h1),zone.get("invalidated_index",len(h1)))
+        for h1_index in range(first,last):
+            active_zones[zone["direction"]][h1_index].append(zone)
+    levels_by_kind={}
+    levels_available={}
+    levels_expiry={}
+    for kind in ("BSL","SSL"):
+        ordered=sorted((lv for lv in levels if lv["kind"]==kind),key=lambda lv:lv["available_index"])
+        levels_by_kind[kind]=ordered
+        levels_available[kind]=[lv["available_index"] for lv in ordered]
+        levels_expiry[kind]=[lv["expires_index"] for lv in ordered]
     return {"zones":zones,"levels":levels,"pivots":pivots,
+            "active_zones_by_h1":active_zones,
+            "levels_by_kind":levels_by_kind,"levels_available":levels_available,
+            "levels_expiry":levels_expiry,
             "high_pivots":highs,"low_pivots":lows,
             "high_available":[p["available_index"] for p in highs],
             "low_available":[p["available_index"] for p in lows],
             "h4_regime_cache":{}}
+
+
+def _eligible_liquidity_levels(context,kind,index,close,tolerance):
+    levels=context["levels_by_kind"][kind]
+    first=bisect_left(context["levels_expiry"][kind],index)
+    last=bisect_right(context["levels_available"][kind],index)
+    return [lv for lv in levels[first:last]
+            if level_is_eligible(lv,index,close,tolerance=tolerance)]
 
 
 def _m15_shift_fast(bars,index,direction,context):
@@ -479,8 +504,7 @@ def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
         direction="BUY" if regime=="bull" else "SELL"
         stats["h4_bull_bars" if direction=="BUY" else "h4_bear_bars"]+=1
         zone_direction="bull" if direction=="BUY" else "bear"
-        active_zones=[z for z in zones if z["direction"]==zone_direction and
-                      z["available_index"]<=h1_i and zone_is_active(z,h1,h1_i)]
+        active_zones=context["active_zones_by_h1"][zone_direction][h1_i]
         current_touch=[z for z in active_zones if bar["low"]<=z["high"] and bar["high"]>=z["low"]]
         if current_touch:
             stats["zone_interactions"]+=1
@@ -508,9 +532,7 @@ def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
             if not setup:
                 if pending is None and current_touch:
                     wanted="SSL" if direction=="BUY" else "BSL"
-                    candidates=[lv for lv in levels if lv["kind"]==wanted and
-                                lv["available_index"]<=i<=lv["expires_index"] and
-                                level_is_eligible(lv,i,bar["close"],tolerance=0.10*(prior_range or 0.0))]
+                    candidates=_eligible_liquidity_levels(context,wanted,i,bar["close"],0.10*(prior_range or 0.0))
                     for lv in candidates:
                         candidate=detect_sweep(bar,lv,prior_range)
                         if candidate:
@@ -570,9 +592,9 @@ def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
             stop=zone["low"]-buffer if direction=="BUY" else zone["high"]+buffer
         opposite_kind="BSL" if direction=="BUY" else "SSL"
         tolerance=0.10*(prior_range or 0.0)
-        targets=[lv["price"] for lv in levels if lv["kind"]==opposite_kind and
-                 level_is_eligible(lv,i,bar["close"],tolerance=tolerance) and
-                 (lv["price"]>entry_reference if direction=="BUY" else lv["price"]<entry_reference)]
+        target_levels=_eligible_liquidity_levels(context,opposite_kind,i,bar["close"],tolerance)
+        targets=[lv["price"] for lv in target_levels
+                 if (lv["price"]>entry_reference if direction=="BUY" else lv["price"]<entry_reference)]
         targets=sorted(set(targets),reverse=(direction=="SELL"))
         stats["eligible_target_candidates"]+=len(targets)
         target=None

@@ -125,8 +125,9 @@ class ExecutionTests(unittest.TestCase):
         b=bars_from([(100,101,99,100),(100,102,99,101),(101,102,100,101),
                      (101,102,100,101),(101,102,100,101),(101,102,100,101),
                      (101,102,100,101)])
-        signal={"direction":"BUY","stop":99,"target":101}
-        trades=simulate_trades(b,{0:signal,2:signal,4:signal},max_trades_per_day=2)
+        signal1={"direction":"BUY","stop":99,"target":101}
+        signal2={"direction":"BUY","stop":99,"target":102}
+        trades=simulate_trades(b,{0:signal1,2:signal2,4:signal2},max_trades_per_day=2)
         self.assertEqual(len(trades),2)
 
     def test_end_of_day_exit(self):

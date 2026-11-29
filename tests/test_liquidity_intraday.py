@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from research.liquidity_intraday import (
     validate_bars, confirmed_pivots, detect_sweep, bullish_engulfing,
     bearish_engulfing, net_rr, simulate_trades, performance_metrics,
-    chronological_split, h4_regime,
+    chronological_split, h4_regime, completed_session_levels,\n    level_is_eligible, record_sweep_once, m15_structure_shift,
 )
 
 
@@ -104,6 +104,36 @@ class ExecutionTests(unittest.TestCase):
         trades=simulate_trades(b,{0:{"direction":"BUY","stop":95,"target":110}})
         self.assertEqual(len(trades),1)
         self.assertEqual(trades[0]["exit_reason"],"time_exit")
+
+
+class LiquidityLifecycleTests(unittest.TestCase):
+    def test_completed_day_levels_exclude_latest_session(self):
+        b=bars_from([(10,12,9,11),(11,13,10,12),(12,15,11,14)],step=1440)
+        levels=completed_session_levels(b,"day")
+        self.assertEqual(len(levels),2)
+        self.assertEqual(levels[0]["price"],12)
+        self.assertEqual(levels[1]["price"],9)
+        self.assertEqual(levels[0]["available_index"],1)
+
+    def test_level_expiry_and_invalidation(self):
+        level={"kind":"BSL","price":100,"available_index":5,"expires_index":10}
+        self.assertFalse(level_is_eligible(level,4))
+        self.assertTrue(level_is_eligible(level,7,close=100))
+        self.assertFalse(level_is_eligible(level,7,close=101,tolerance=0.1))
+        self.assertFalse(level_is_eligible(level,11))
+
+    def test_level_can_be_swept_only_once(self):
+        swept=set()
+        self.assertTrue(record_sweep_once("L1",swept,{"direction":"BUY"}))
+        self.assertFalse(record_sweep_once("L1",swept,{"direction":"BUY"}))
+        self.assertFalse(record_sweep_once("L2",swept,None))
+
+    def test_structure_shift_needs_confirmed_pivot(self):
+        b=bars_from([(5,6,4,5),(5,7,4,6),(5,8,4,6),(5,10,4,7),
+                     (5,8,4,6),(5,7,4,6),(5,9,4,8),(5,11,4,10)])
+        pivots=confirmed_pivots(b,3,3)
+        self.assertFalse(m15_structure_shift(b,5,"BUY",pivots))
+        self.assertTrue(m15_structure_shift(b,7,"BUY",pivots))
 
 
 class ReportingTests(unittest.TestCase):

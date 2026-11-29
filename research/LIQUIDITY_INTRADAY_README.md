@@ -48,7 +48,7 @@ CI verification target includes the A/B runner and integration tests.
 ## Risk model
 The research report records an assumption of 0.5% account risk per trade and 1.5% daily loss limit (3R), with a two-trade daily cap. This is an R-normalized research simulation: it does **not** calculate HFM lot sizes, account-currency PnL, margin, or broker-specific commission. Do not treat these percentages as live sizing instructions.
 
-## One-year benchmark result
+## One-year historical snapshot (superseded by the two-year benchmark below)
 Data window: 2025-10-30 00:00 UTC to 2026-10-30 00:00 UTC, Twelve Data XAU/USD spot. Candle counts: 101,983 M5; 33,989 M15; 8,492 H1; 2,108 H4.
 
 | Split | Model | Trades | Win rate | Profit factor | Expectancy | Net R |
@@ -69,4 +69,34 @@ Full-period cost sensitivity:
 The benchmark assumes 0.25 USD full spread plus 0.05 USD-per-side slippage. It does not include verified HFM historical spread, commission, account-currency PnL or lot sizing. The data is XAU/USD spot, not HFM XAUUSDc. No consolidated global gold volume is available or used. Fundamental/news filtering is disabled pending a verified historical calendar.
 
 ## Test status
-The latest deterministic CI suite contains 44 tests. The historical A/B workflow is separate and uploads the report, trade ledger and input candles as a GitHub Actions artifact.
+The latest deterministic CI suite contains 45 tests. The historical A/B workflow is separate and uploads the report, trade ledger and input candles as a GitHub Actions artifact.
+
+## Two-year benchmark (latest rerun: 2026-11-29)
+
+Data window: 2024-10-30 00:00 UTC to 2026-10-30 00:00 UTC, Twelve Data XAU/USD spot. Candle counts: 178,560 M5; 59,124 M15; 14,565 H1; 3,450 H4.
+
+| Split | Model | Trades | Win rate | Profit factor | Expectancy | Net R | Max DD |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Development | A — no mandatory sweep | 42 | 40.48% | 0.6250 | -0.1718R | -7.2154R | 7.8143R |
+| Development | B — mandatory sweep | 48 | 35.42% | 0.7001 | -0.1818R | -8.7266R | 10.5513R |
+| Validation | A — no mandatory sweep | 19 | 31.58% | 1.3189 | +0.1424R | +2.7049R | 4.3255R |
+| Validation | B — mandatory sweep | 16 | 31.25% | 0.9009 | -0.0594R | -0.9508R | 4.2352R |
+| Holdout | A — no mandatory sweep | 13 | 53.85% | 2.7901 | +0.4956R | +6.4424R | 2.2504R |
+| Holdout | B — mandatory sweep | 14 | 35.71% | 1.3252 | +0.1993R | +2.7895R | 4.4924R |
+
+**Full-period fixed-signal cost stress** freezes the exact signal sample after applying the base-cost net-RR filter at the actual next-bar open, then changes only modeled costs:
+
+| Cost multiplier | Model | Trades | Profit factor | Expectancy | Net R | Max DD |
+|---|---|---:|---:|---:|---:|---:|
+| 1.0x | A | 74 | 1.0617 | +0.0261R | +1.9318R | 12.0644R |
+| 1.5x | A | 74 | 1.0349 | +0.0150R | +1.1104R | 12.6788R |
+| 2.0x | A | 74 | 1.0089 | +0.0039R | +0.2890R | 13.2931R |
+| 1.0x | B | 78 | 0.8543 | -0.0883R | -6.8879R | 10.9352R |
+| 1.5x | B | 78 | 0.8215 | -0.1111R | -8.6639R | 12.3163R |
+| 2.0x | B | 78 | 0.7905 | -0.1338R | -10.4399R | 13.6973R |
+
+The report also contains a separate **cost-aware selection** analysis that recalculates eligibility at each cost multiplier. Its trade set changes, so it must not be interpreted as a pure fixed-sample cost stress test.
+
+**Interpretation:** Model B is rejected by this comparison: it loses across the full period and has negative development and validation expectancy. Model A is the better research baseline but is not validated: its development period is materially negative, full-period PF is only 1.0617, and its 2.0x-cost expectancy is nearly zero. Although the holdout is positive, it contains only 13 A trades and 14 B trades versus the 100-trade target. Neither strategy is approved for live use.
+
+The dataset still has provider gaps (553 M5 intraday gaps, totaling about 321 hours in the coverage audit). Costs remain assumptions, not HFM measurements. The historical feed is XAU/USD spot, not HFM XAUUSDc; no verified news filter, consolidated gold volume, broker commission, lot sizing, or account-currency PnL is included. Keep this branch research-only.

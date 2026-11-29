@@ -105,6 +105,7 @@ class ExecutionTests(unittest.TestCase):
         trades=simulate_trades(b,{0:{"direction":"BUY","stop":95,"target":110}})
         self.assertEqual(len(trades),1)
         self.assertEqual(trades[0]["exit_reason"],"time_exit")
+        self.assertEqual(trades[0]["exit_time"],b[1]["time"])
 
 
 class LiquidityLifecycleTests(unittest.TestCase):
@@ -143,6 +144,15 @@ class ReportingTests(unittest.TestCase):
         self.assertEqual(performance_metrics(trades)["trades"],3)
         split=chronological_split(list(range(100)))
         self.assertEqual(split,{"development":(0,60),"validation":(60,80),"holdout":(80,100)})
+
+
+class ZoneValidityTests(unittest.TestCase):
+    def test_zone_invalidates_only_after_close_through_distal_edge(self):
+        from research.liquidity_intraday import zone_is_active
+        h1=bars_from([(100,102,99,101),(100,101,98,99),(99,100,97,98)])
+        zone={"direction":"bull","low":98.5,"high":101,"created_index":0,"available_index":0}
+        self.assertTrue(zone_is_active(zone,h1,0))
+        self.assertFalse(zone_is_active(zone,h1,1))
 
 
 class PipelineTests(unittest.TestCase):

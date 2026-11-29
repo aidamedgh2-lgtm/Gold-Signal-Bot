@@ -25,14 +25,14 @@ jobs:
           python-version: "3.12"
       - name: Run deterministic tests
         run: |
-          python -m py_compile research/liquidity_intraday.py research/run_backtest.py research/download_dukascopy.py tests/test_liquidity_intraday.py
+          python -m py_compile research/liquidity_intraday.py research/run_backtest.py research/download_yahoo.py tests/test_liquidity_intraday.py
           python -m unittest discover -s tests -p 'test_liquidity_intraday.py' -v
       - name: Download four timeframe historical candles
         env:
-          BACKTEST_DAYS: "30"
           DATA_OUTPUT: research-data
+          SPREAD_FALLBACK: "0.25"
           SLIPPAGE_PER_SIDE: "0.05"
-        run: python research/download_dukascopy.py
+        run: python research/download_yahoo.py
       - name: Run A/B and cost sensitivity
         run: |
           COST=$(python -c "import json; print(json.load(open('research-data/costs.json'))['recommended_cost_per_side'])")

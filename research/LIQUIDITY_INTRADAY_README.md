@@ -18,8 +18,8 @@ Twelve Data's spot OHLC endpoint does not include historical bid/ask spread or v
 - Equal pivot liquidity, swing BSL/SSL, completed UTC prior-day/prior-week highs/lows.
 - Level expiry/invalidation and one sweep per level identifier.
 - H4 confirmed swing regime; H1 demand/supply zone candidate using a fixed body impulse threshold (1.5 x preceding 20-bar median body), last opposing candle within six bars.
-- M15 zone interaction and confirmed structure shift; B model additionally requires sweep/reclaim.
-- M5 completed engulfing confirmation; signal candle must close before next M5 open entry.
+- M15 H1-zone interaction and confirmed structure shift; B records a sweep/reclaim and waits up to four M15 bars for the later structure-shift close.
+- M5 completed engulfing confirmation within 60 minutes after M15 structure shift; regime, zone and broken structure must remain valid. Entry is next M5 open.
 - Stop-first same-candle ambiguity, daily cutoff, two-trade cap, net R metrics.
 - A/B comparison on identical input data, chronological 60/20/20 windows, and 1.0x/1.5x/2.0x transaction-cost sensitivity.
 
@@ -69,4 +69,4 @@ Full-period cost sensitivity:
 The benchmark assumes 0.25 USD full spread plus 0.05 USD-per-side slippage. It does not include verified HFM historical spread, commission, account-currency PnL or lot sizing. The data is XAU/USD spot, not HFM XAUUSDc. No consolidated global gold volume is available or used. Fundamental/news filtering is disabled pending a verified historical calendar.
 
 ## Test status
-The latest deterministic CI suite contains 43 tests. The historical A/B workflow is separate and uploads the report, trade ledger and input candles as a GitHub Actions artifact.
+The latest deterministic CI suite contains 44 tests. The historical A/B workflow is separate and uploads the report, trade ledger and input candles as a GitHub Actions artifact.

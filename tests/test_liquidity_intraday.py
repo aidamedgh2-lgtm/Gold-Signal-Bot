@@ -145,5 +145,32 @@ class ReportingTests(unittest.TestCase):
         self.assertEqual(split,{"development":(0,60),"validation":(60,80),"holdout":(80,100)})
 
 
+class PipelineTests(unittest.TestCase):
+    def test_coverage_audit_reports_intraday_gap(self):
+        b=bars_from([(10,11,9,10),(10,11,9,10),(10,11,9,10)])
+        b[2]["time"]=(datetime.fromisoformat(b[1]["time"])+timedelta(minutes=20)).isoformat()
+        from research.liquidity_intraday import audit_coverage
+        audit=audit_coverage(b,5)
+        self.assertEqual(audit["candles"],3)
+        self.assertEqual(len(audit["intraday_gaps"]),1)
+
+    def test_ab_pipeline_returns_same_split_names_and_metrics(self):
+        from research.liquidity_intraday import run_ab_backtest
+        m5=bars_from([(100,101,99,100)]*120,step=5)
+        m15=bars_from([(100,101,99,100)]*40,step=15)
+        h1=bars_from([(100,101,99,100)]*10,step=60)
+        h4=bars_from([(100,101,99,100)]*5,step=240)
+        result=run_ab_backtest(m5,m15,h1,h4)
+        self.assertEqual(set(result["splits"]),{"development","validation","holdout"})
+        self.assertIn("A_technical_control",result["splits"]["holdout"])
+        self.assertIn("B_liquidity_sweep",result["splits"]["holdout"])
+        self.assertIn("2.0x",result["cost_sensitivity"])
+
+    def test_invalid_rr_stop_is_rejected_by_simulator(self):
+        b=bars_from([(100,101,99,100),(100,101,99,100)])
+        trades=simulate_trades(b,{0:{"direction":"BUY","stop":101,"target":105}})
+        self.assertEqual(trades,[])
+
+
 if __name__ == "__main__":
     unittest.main()

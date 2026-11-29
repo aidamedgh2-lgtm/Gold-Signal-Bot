@@ -54,7 +54,7 @@ def download_m5(key,days=30,end_time=None):
     cursor=start
     collected={}
     pages=0
-    chunk=timedelta(days=10)
+    chunk=timedelta(days=15)
     while cursor<end:
         chunk_end=min(cursor+chunk,end)
         values=request_page(key,cursor,chunk_end)
@@ -66,7 +66,7 @@ def download_m5(key,days=30,end_time=None):
                 collected[bar["time"]]=bar
         cursor=chunk_end
         if cursor<end:
-            time.sleep(8.5)
+            time.sleep(7.6)
     bars=[collected[k] for k in sorted(collected)]
     minimum=max(3000,int(days*288*0.50))
     if len(bars)<minimum:

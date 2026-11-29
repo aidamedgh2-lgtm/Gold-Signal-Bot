@@ -131,7 +131,7 @@ class LiquidityLifecycleTests(unittest.TestCase):
 
     def test_structure_shift_needs_confirmed_pivot(self):
         b=bars_from([(5,6,4,5),(5,7,4,6),(5,8,4,6),(5,10,4,7),
-                     (5,8,4,6),(5,7,4,6),(5,9,4,8),(5,11,4,10)])
+                     (5,8,4,6),(5,7,4,6),(5,9,4,8),(5,13,4,12)])
         pivots=confirmed_pivots(b,3,3)
         self.assertFalse(m15_structure_shift(b,5,"BUY",pivots))
         self.assertTrue(m15_structure_shift(b,7,"BUY",pivots))

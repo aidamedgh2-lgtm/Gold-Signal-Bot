@@ -187,7 +187,7 @@ def net_rr(entry, stop, target, direction, cost=0.0):
 
 
 def simulate_trades(bars, signals, max_trades_per_day=2, daily_stop_r=1.5,
-                    max_hold_bars=288, cost_per_side=0.0):
+                    max_hold_bars=288, cost_per_side=0.0, min_net_rr=0.0):
     """Signals keyed by bar index; entry occurs at next bar open. Stop wins ties."""
     b = validate_bars(bars)
     trades, active, day, day_r, day_count = [], None, None, 0.0, 0
@@ -233,7 +233,7 @@ def simulate_trades(bars, signals, max_trades_per_day=2, daily_stop_r=1.5,
             if (direction == "BUY" and s["stop"] >= entry) or (direction == "SELL" and s["stop"] <= entry):
                 continue
             reward = s["target"]-entry if direction == "BUY" else entry-s["target"]
-            if reward <= 0:
+            if reward <= 0 or net_rr(entry,s["stop"],s["target"],direction,cost_per_side) < min_net_rr:
                 continue
             active = {"signal_time": b[i-1]["time"], "entry_time": b[i]["time"],
                       "entry_index": i, "entry_day": current_day.isoformat(),
@@ -459,7 +459,7 @@ def audit_coverage(bars, timeframe_minutes):
             "timeframe_minutes": timeframe_minutes}
 
 
-def _slice_simulation(bars, signals, start_time, end_time, cost_per_side):
+def _slice_simulation(bars, signals, start_time, end_time, cost_per_side, min_net_rr=0.0):
     selected = {}
     for index, signal in signals.items():
         signal_time = _dt(bars[index]["time"])
@@ -468,7 +468,7 @@ def _slice_simulation(bars, signals, start_time, end_time, cost_per_side):
     # Keep all candles through end_time so any selected trade is replayed chronologically.
     end_index = max(i for i,x in enumerate(bars) if x["_dt"] <= _dt(end_time))
     replay = bars[:end_index+1]
-    trades = simulate_trades(replay, selected, cost_per_side=cost_per_side)
+    trades = simulate_trades(replay, selected, cost_per_side=cost_per_side, min_net_rr=min_net_rr)
     return [t for t in trades if _dt(t["signal_time"]) > _dt(start_time)]
 
 
@@ -496,7 +496,7 @@ def run_ab_backtest(m5, m15, h1, h4, cost_per_side=0.0, min_net_rr=2.0):
     for split_name,(start,end) in windows.items():
         outputs["splits"][split_name] = {}
         for variant, signals in generated.items():
-            trades = _slice_simulation(m5,signals,start,end,cost_per_side)
+            trades = _slice_simulation(m5,signals,start,end,cost_per_side,min_net_rr)
             outputs["splits"][split_name][variant] = {
                 "metrics": performance_metrics(trades), "trades": trades}
     # Same generated signals, replayed at baseline, 1.5x and 2x per-side costs.
@@ -506,7 +506,7 @@ def run_ab_backtest(m5, m15, h1, h4, cost_per_side=0.0, min_net_rr=2.0):
             signals = generate_signals(m5,m15,h1,h4,require_sweep=flag,
                                        cost_per_side=cost_per_side*multiplier,min_net_rr=min_net_rr)
             trades = _slice_simulation(m5,signals,m5[0]["time"],m5[-1]["time"],
-                                       cost_per_side*multiplier)
+                                       cost_per_side*multiplier,min_net_rr)
             outputs["cost_sensitivity"][str(multiplier)+"x"][variant] = performance_metrics(trades)
     outputs["settings"] = {"base_cost_per_side_price_units": cost_per_side,
                            "minimum_net_rr": min_net_rr,

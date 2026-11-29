@@ -6,6 +6,7 @@ from research.liquidity_intraday import (
     bearish_engulfing, net_rr, simulate_trades, performance_metrics,
     chronological_split, h4_regime, completed_session_levels,
     level_is_eligible, record_sweep_once, m15_structure_shift, equal_pivot_groups,
+    filter_signals_by_entry_rr,
 )
 
 
@@ -137,6 +138,15 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(trades[0]["exit_reason"],"stop")
         self.assertEqual(trades[0]["gross_r"],-1.0)
         self.assertEqual(trades[0]["exit_time"],b[1]["time"])
+
+    def test_fixed_cost_sample_filters_rr_at_actual_entry_open(self):
+        b=bars_from([(100,101,99,100),(102,103,101,102),(100,101,99,100)])
+        signals={
+            0:{"direction":"BUY","stop":99,"target":104},
+            1:{"direction":"BUY","stop":99,"target":103},
+        }
+        eligible=filter_signals_by_entry_rr(b,signals,cost_per_side=0.0,min_net_rr=2.0)
+        self.assertEqual(set(eligible),{1})
 
     def test_minimum_net_rr_is_checked_at_actual_next_open(self):
         b=bars_from([(100,101,99,100),(102,103,101,102)])

@@ -430,7 +430,7 @@ def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
         swept_level = None
         if require_sweep:
             candidates = [lv for lv in levels if lv["available_index"] <= i and
-                          level_is_eligible(lv, i, bar["close"]) and
+                          level_is_eligible(lv, i, bar["close"], tolerance=0.10*(prior_range or 0.0)) and
                           lv["kind"] == ("SSL" if direction == "BUY" else "BSL")]
             for lv in candidates:
                 candidate = detect_sweep(bar, lv, prior_range)
@@ -459,7 +459,7 @@ def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
         opposite_kind = "BSL" if direction == "BUY" else "SSL"
         if direction == "BUY":
             targets = [lv["price"] for lv in levels if lv["kind"] == opposite_kind and
-                       level_is_eligible(lv,i,bar["close"]) and lv["price"] > entry_reference]
+                       level_is_eligible(lv,i,bar["close"],tolerance=0.10*(prior_range or 0.0)) and lv["price"] > entry_reference]
         else:
             targets = [lv["price"] for lv in levels if lv["kind"] == opposite_kind and
                        level_is_eligible(lv,i,bar["close"]) and lv["price"] < entry_reference]

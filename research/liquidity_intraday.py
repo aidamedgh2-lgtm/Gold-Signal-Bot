@@ -265,3 +265,65 @@ def chronological_split(bars):
     n = len(bars)
     a, b = int(n*0.60), int(n*0.80)
     return {"development": (0, a), "validation": (a, b), "holdout": (b, n)}
+
+
+def completed_session_levels(bars, session="day"):
+    """Return prior completed UTC day/week highs and lows; never include latest session."""
+    b = validate_bars(bars)
+    if session not in ("day", "week"):
+        raise ValueError("session must be 'day' or 'week'")
+    buckets = {}
+    for i, bar in enumerate(b):
+        d = bar["_dt"].date()
+        key = d if session == "day" else (d.isocalendar().year, d.isocalendar().week)
+        buckets.setdefault(key, []).append((i, bar))
+    keys = list(buckets)
+    result = []
+    # Latest bucket is treated as potentially incomplete and is deliberately excluded.
+    for key in keys[:-1]:
+        items = buckets[key]
+        hi = max(x["high"] for _, x in items)
+        lo = min(x["low"] for _, x in items)
+        available = items[-1][0] + 1
+        label = "prior_day" if session == "day" else "prior_week"
+        result.extend([
+            {"kind": "BSL", "price": hi, "source": label+"_high",
+             "available_index": available, "expires_index": available+5*24*4},
+            {"kind": "SSL", "price": lo, "source": label+"_low",
+             "available_index": available, "expires_index": available+5*24*4},
+        ])
+    return result
+
+
+def level_is_eligible(level, index, close=None, tolerance=0.0):
+    if index < level["available_index"] or index > level["expires_index"]:
+        return False
+    if close is not None:
+        if level["kind"] == "BSL" and close > level["price"]+tolerance:
+            return False
+        if level["kind"] == "SSL" and close < level["price"]-tolerance:
+            return False
+    return True
+
+
+def record_sweep_once(level_id, swept_level_ids, sweep):
+    """A liquidity level may trigger one sweep until caller rebuilds a new level ID."""
+    if not sweep or level_id in swept_level_ids:
+        return False
+    swept_level_ids.add(level_id)
+    return True
+
+
+def m15_structure_shift(bars, index, direction, pivots=None, left=3, right=3):
+    """Close-through of the latest already-confirmed opposing pivot."""
+    b = validate_bars(bars)
+    if not 0 <= index < len(b):
+        raise IndexError("index outside candle series")
+    points = pivots if pivots is not None else confirmed_pivots(b, left, right)
+    if direction == "BUY":
+        candidates = [p for p in points if p["kind"] == "high" and p["available_index"] < index]
+        return bool(candidates and b[index]["close"] > candidates[-1]["price"])
+    if direction == "SELL":
+        candidates = [p for p in points if p["kind"] == "low" and p["available_index"] < index]
+        return bool(candidates and b[index]["close"] < candidates[-1]["price"])
+    raise ValueError("direction must be BUY or SELL")

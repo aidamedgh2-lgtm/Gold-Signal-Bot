@@ -327,3 +327,181 @@ def m15_structure_shift(bars, index, direction, pivots=None, left=3, right=3):
         candidates = [p for p in points if p["kind"] == "low" and p["available_index"] < index]
         return bool(candidates and b[index]["close"] < candidates[-1]["price"])
     raise ValueError("direction must be BUY or SELL")
+
+
+def _latest_index_at_or_before(bars, timestamp):
+    t = _dt(timestamp)
+    lo, hi, found = 0, len(bars)-1, -1
+    while lo <= hi:
+        mid = (lo+hi)//2
+        if bars[mid]["_dt"] <= t:
+            found, lo = mid, mid+1
+        else:
+            hi = mid-1
+    return found
+
+
+def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
+                     cost_per_side=0.0, min_net_rr=2.0, execution_buffer_fraction=0.05):
+    """Create M5-indexed signals from fully closed, close-timestamped OHLC bars.
+
+    Input timestamps represent candle CLOSE times in UTC. Entry is the next M5
+    candle open. A/B differs only by the mandatory liquidity sweep requirement.
+    """
+    m5, m15, h1, h4 = [validate_bars(x) for x in (m5_bars, m15_bars, h1_bars, h4_bars)]
+    if any(b[i]["_dt"] <= b[i-1]["_dt"] for b in (m5,m15,h1,h4) for i in range(1,len(b))):
+        raise ValueError("timeframes must be strictly chronological")
+    zones = h1_demand_supply_zones(h1)
+    levels = build_pivot_liquidity_levels(m15)
+    levels += completed_session_levels(m15, "day")
+    levels += completed_session_levels(m15, "week")
+    pivots = confirmed_pivots(m15)
+    signals = {}
+    swept_ids = set()
+    for i, bar in enumerate(m15):
+        h4_i = _latest_index_at_or_before(h4, bar["time"])
+        h1_i = _latest_index_at_or_before(h1, bar["time"])
+        if h4_i < 0 or h1_i < 0:
+            continue
+        regime = h4_regime(h4, h4_i)
+        if regime not in ("bull", "bear"):
+            continue
+        direction = "BUY" if regime == "bull" else "SELL"
+        zone_direction = "bull" if direction == "BUY" else "bear"
+        eligible_zones = [z for z in zones if z["direction"] == zone_direction and
+                          z["available_index"] <= h1_i and
+                          (bar["low"] <= z["high"] and bar["high"] >= z["low"])]
+        if not eligible_zones:
+            continue
+        zone = eligible_zones[-1]
+        if not m15_structure_shift(m15, i, direction, pivots):
+            continue
+        prior_range = median_range(m15, i, 20)
+        sweep = None
+        swept_level = None
+        if require_sweep:
+            candidates = [lv for lv in levels if lv["available_index"] <= i and
+                          level_is_eligible(lv, i, bar["close"]) and
+                          lv["kind"] == ("SSL" if direction == "BUY" else "BSL")]
+            for lv in candidates:
+                candidate = detect_sweep(bar, lv, prior_range)
+                if candidate and lv not in ():
+                    level_id = (lv["kind"], lv["source"], lv["origin_index"], lv["price"])
+                    if record_sweep_once(level_id, swept_ids, candidate):
+                        sweep, swept_level = candidate, lv
+                        break
+            if sweep is None:
+                continue
+        # Require a completed M5 engulfing candle after the M15 confirmation.
+        m5_candidates = [j for j, x in enumerate(m5) if x["_dt"] > bar["_dt"]]
+        if not m5_candidates:
+            continue
+        j = m5_candidates[0]
+        if j == 0:
+            continue
+        confirmed = bullish_engulfing(m5[j-1], m5[j]) if direction == "BUY" else bearish_engulfing(m5[j-1], m5[j])
+        if not confirmed:
+            continue
+        entry_reference = m5[j]["close"]
+        buffer = (prior_range or 0.0) * execution_buffer_fraction
+        if sweep:
+            stop = sweep["extreme"]-buffer if direction == "BUY" else sweep["extreme"]+buffer
+        else:
+            stop = zone["low"]-buffer if direction == "BUY" else zone["high"]+buffer
+        opposite_kind = "BSL" if direction == "BUY" else "SSL"
+        targets = [lv["price"] for lv in levels if lv["kind"] == opposite_kind and
+                   lv["available_index"] <= i and lv["price"] > entry_reference if direction == "BUY"]
+        if direction == "SELL":
+            targets = [lv["price"] for lv in levels if lv["kind"] == "SSL" and
+                       lv["available_index"] <= i and lv["price"] < entry_reference]
+        if not targets:
+            continue
+        target = min(targets) if direction == "BUY" else max(targets)
+        if net_rr(entry_reference, stop, target, direction, cost_per_side) < min_net_rr:
+            continue
+        signals[j] = {"direction": direction, "stop": stop, "target": target,
+                      "require_sweep": require_sweep, "sweep": sweep,
+                      "swept_level": swept_level, "zone": zone,
+                      "m15_signal_time": bar["time"], "regime": regime}
+    return signals
+
+
+def load_ohlc_csv(path):
+    """Read CSV with columns time,open,high,low,close; timestamps are candle close UTC."""
+    import csv
+    with open(path, newline="", encoding="utf-8-sig") as handle:
+        rows = list(csv.DictReader(handle))
+    if not rows:
+        raise ValueError(f"no rows in {path}")
+    return validate_bars(rows)
+
+
+def audit_coverage(bars, timeframe_minutes):
+    b = validate_bars(bars)
+    expected = timeframe_minutes * 60
+    gaps = []
+    for i in range(1, len(b)):
+        seconds = (b[i]["_dt"]-b[i-1]["_dt"]).total_seconds()
+        # Do not classify weekend/market-closure gaps as missing intraday bars.
+        if seconds > expected*1.5 and seconds < 36*3600:
+            gaps.append({"from": b[i-1]["time"], "to": b[i]["time"],
+                         "missing_intervals_estimate": max(0, round(seconds/expected)-1)})
+    return {"candles": len(b), "first_close_utc": b[0]["time"],
+            "last_close_utc": b[-1]["time"], "intraday_gaps": gaps,
+            "timeframe_minutes": timeframe_minutes}
+
+
+def _slice_simulation(bars, signals, start_time, end_time, cost_per_side):
+    selected = {}
+    for index, signal in signals.items():
+        signal_time = _dt(bars[index]["time"])
+        if _dt(start_time) < signal_time <= _dt(end_time):
+            selected[index] = signal
+    # Keep all candles through end_time so any selected trade is replayed chronologically.
+    end_index = max(i for i,x in enumerate(bars) if x["_dt"] <= _dt(end_time))
+    replay = bars[:end_index+1]
+    trades = simulate_trades(replay, selected, cost_per_side=cost_per_side)
+    return [t for t in trades if _dt(t["signal_time"]) > _dt(start_time)]
+
+
+def run_ab_backtest(m5, m15, h1, h4, cost_per_side=0.0, min_net_rr=2.0):
+    """Run A/B on identical data and chronological 60/20/20 windows."""
+    m5, m15, h1, h4 = [validate_bars(x) for x in (m5,m15,h1,h4)]
+    split = chronological_split(m5)
+    windows = {}
+    names = list(split)
+    for k, name in enumerate(names):
+        a, z = split[name]
+        if z <= a:
+            continue
+        start_time = m5[max(0,a-1)]["time"]
+        end_time = m5[z-1]["time"]
+        windows[name] = (start_time, end_time)
+    outputs = {"coverage": {
+        "M5": audit_coverage(m5,5), "M15": audit_coverage(m15,15),
+        "H1": audit_coverage(h1,60), "H4": audit_coverage(h4,240)},
+        "splits": {}, "cost_sensitivity": {}}
+    variants = {"A_technical_control": False, "B_liquidity_sweep": True}
+    generated = {name: generate_signals(m5,m15,h1,h4,require_sweep=flag,
+                                         cost_per_side=cost_per_side,min_net_rr=min_net_rr)
+                 for name,flag in variants.items()}
+    for split_name,(start,end) in windows.items():
+        outputs["splits"][split_name] = {}
+        for variant, signals in generated.items():
+            trades = _slice_simulation(m5,signals,start,end,cost_per_side)
+            outputs["splits"][split_name][variant] = {
+                "metrics": performance_metrics(trades), "trades": trades}
+    # Same generated signals, replayed at baseline, 1.5x and 2x per-side costs.
+    for multiplier in (1.0,1.5,2.0):
+        outputs["cost_sensitivity"][str(multiplier)+"x"] = {}
+        for variant,flag in variants.items():
+            signals = generate_signals(m5,m15,h1,h4,require_sweep=flag,
+                                       cost_per_side=cost_per_side*multiplier,min_net_rr=min_net_rr)
+            trades = _slice_simulation(m5,signals,m5[0]["time"],m5[-1]["time"],
+                                       cost_per_side*multiplier)
+            outputs["cost_sensitivity"][str(multiplier)+"x"][variant] = performance_metrics(trades)
+    outputs["settings"] = {"base_cost_per_side_price_units": cost_per_side,
+                           "minimum_net_rr": min_net_rr,
+                           "timestamp_semantics": "candle close UTC",
+                           "holdout_trade_target": 100}
+    return outputs

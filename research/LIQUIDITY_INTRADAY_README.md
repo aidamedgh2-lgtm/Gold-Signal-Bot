@@ -1,14 +1,34 @@
 # Liquidity intraday research engine
 
-Isolated deterministic research only. The engine is not imported by bot.py and has no Telegram or broker execution side effects.
+This branch contains an isolated research implementation. It is not imported by the production bot, sends no Telegram messages, and cannot place broker orders.
 
-Run `python -m py_compile research/liquidity_intraday.py tests/test_liquidity_intraday.py` and `python -m unittest discover -s tests -p 'test_liquidity_intraday.py' -v`.
+## Input format
+Provide four CSV files: M5, M15, H1, H4. Each must have columns `time,open,high,low,close`. **time is the candle close timestamp in UTC**, including a timezone (for example `2026-01-02T10:15:00Z`). Bars must be strictly chronological. Do not mix symbols or providers across files.
 
-The research foundation includes UTC OHLC validation, confirmed pivots, equal pivot pools, swing-derived BSL/SSL, completed UTC session levels, sweep/reclaim predicates, level expiry/invalidation and one-sweep state, H4 regime, H1 zone candidates with fixed impulse threshold, engulfing confirmation, directional RR, next-bar execution, stop-first ambiguity, intraday cutoff, daily limits, metrics and chronological split.
+## Run the historical A/B replay
+From the repository root:
+```bash
+python research/run_backtest.py --m5 data/XAUUSD_M5.csv --m15 data/XAUUSD_M15.csv --h1 data/XAUUSD_H1.csv --h4 data/XAUUSD_H4.csv --cost-per-side 0.20 --min-net-rr 2.0 --out research-output
+```
+Replace the example cost with a documented price-unit estimate for the chosen data/broker. The default is zero and must not be interpreted as realistic execution costs. The runner writes `report.json` and `trades.csv`.
 
-This is not yet an end-to-end multi-timeframe A/B backtest. The orchestration, input data loader, data coverage audit, cost sensitivity and actual historical test still must be implemented before performance claims.
-CI rerun after normalizing the import line.
+## Implemented model
+- UTC OHLC validation and intraday gap audit.
+- Confirmed 3-left/3-right pivots; no pivot becomes usable before the third right-side candle closes.
+- Equal pivot liquidity, swing BSL/SSL, completed UTC prior-day/prior-week highs/lows.
+- Level expiry/invalidation and one sweep per level identifier.
+- H4 confirmed swing regime; H1 demand/supply zone candidate using a fixed body impulse threshold (1.5 x preceding 20-bar median body), last opposing candle within six bars.
+- M15 zone interaction and confirmed structure shift; B model additionally requires sweep/reclaim.
+- M5 completed engulfing confirmation; signal candle must close before next M5 open entry.
+- Stop-first same-candle ambiguity, daily cutoff, two-trade cap, net R metrics.
+- A/B comparison on identical input data, chronological 60/20/20 windows, and 1.0x/1.5x/2.0x transaction-cost sensitivity.
 
-Fixture correction for completed session levels and structure-shift close-through.
-
-Session-level fixture now asserts both prior completed sessions (four high/low levels).
+## Limitations and research integrity
+- The code assumes close-time timestamps. Verify the source export semantics before running; if provider timestamps are candle-open times, convert them correctly before use.
+- The cost input is an explicit per-side price-unit assumption, not a verified historical spread series. Results are only as realistic as that assumption.
+- The current engine is a deterministic proxy model, not order-book data; BSL/SSL are price-level proxies, not observed resting stops.
+- No historical dataset has been bundled. Until real M5/M15/H1/H4 files are supplied and the runner completes, no historical performance result exists.
+- The 100-trade holdout target is a reporting threshold, not a rule to relax strategy conditions.
+- Fundamental/news filter is not enabled because a verified timestamped historical event calendar is not bundled.
+- CI success proves only that code and unit tests execute. It does not establish profitability.
+- Do not connect this branch to the live bot, Telegram, broker, or production workflow without separate review and explicit approval.

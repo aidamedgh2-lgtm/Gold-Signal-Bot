@@ -8,7 +8,7 @@ The automated workflow downloads paginated Twelve Data XAU/USD 5-minute spot OHL
 ## Run the historical A/B replay
 From the repository root:
 ```bash
-python research/run_backtest.py --m5 data/XAUUSD_M5.csv --m15 data/XAUUSD_M15.csv --h1 data/XAUUSD_H1.csv --h4 data/XAUUSD_H4.csv --cost-per-side 0.20 --min-net-rr 2.0 --out research-output
+python research/run_backtest.py --m5 data/XAUUSD_M5.csv --m15 data/XAUUSD_M15.csv --h1 data/XAUUSD_H1.csv --h4 data/XAUUSD_H4.csv --cost-per-side 0.175 --min-net-rr 2.0 --out research-output
 ```
 Twelve Data's spot OHLC endpoint does not include historical bid/ask spread or volume. The workflow uses an explicit 0.25 USD full-spread assumption plus 0.05 USD-per-side slippage. This is not HFM XAUUSDc execution data. The runner writes `report.json` and `trades.csv`.
 
@@ -38,12 +38,35 @@ CI verification target includes the A/B runner and integration tests.
 ## Exact model and report outputs
 - **H4:** bullish only when the latest two confirmed swing highs and lows are both rising; bearish only when both are falling. Otherwise no trade.
 - **H1:** last opposing candle before a close-through impulse; impulse body must be at least 1.5 times the median body of the preceding 20 completed H1 candles. Search back at most six candles for the opposing candle. A zone is invalid after an H1 close through its distal boundary.
-- **M15:** price must overlap an active H1 zone and close through the latest already-confirmed local pivot in the H4 direction. Model B additionally requires an opposing-side liquidity sweep/reclaim on the M15 close.
+- **M15:** price must overlap an active H1 zone. Model B records an opposing-side sweep/reclaim, then requires a later close through the latest already-confirmed local pivot within four M15 bars. A trend change, zone invalidation or expiry cancels the pending setup.
 - **Liquidity:** confirmed pivots use 3 left/3 right candles; equal highs/lows use 5–60 bars separation and a tolerance of 0.10 times the preceding 20-bar median range. Sweep penetration is 0.05 times that median range. Levels expire after 5 trading days or invalidate after a close beyond the level.
-- **M5:** completed engulfing candle with close in the directional quartile. Entry is the next M5 candle open. Stop is beyond the sweep extreme (B) or zone boundary (A), plus a 0.05 median-range buffer. Target is the nearest eligible opposing liquidity level that meets minimum net RR 1:2 after modeled costs; nearer pools that fail the RR filter are not selected.
+- **M5:** wait up to 60 minutes after the M15 structure shift for a completed engulfing candle with close in the directional quartile. H4 direction, H1 zone and broken M15 structure must remain valid. Entry is the next M5 candle open. Stop is beyond the sweep extreme (B) or zone boundary (A), plus a 0.05 median-range buffer. Target is the nearest eligible opposing liquidity level that meets minimum net RR 1:2 after modeled costs; nearer pools that fail the RR filter are not selected.
 - **Execution:** one open position at a time, at most two entries per UTC day, no overnight position, stop-first when both stop and target occur in one candle, adverse gap-through stop fill, and end-of-data liquidation.
 - **A/B:** A is the technical control without a mandatory sweep; B adds mandatory sweep/reclaim. Both use the same data, time windows, structure and execution assumptions.
-- **Validation:** chronological 60% development / 20% validation / 20% holdout. The report includes trade count, win rate, profit factor, expectancy in R, net R, maximum drawdown in R, average holding time, long/short breakdown, monthly breakdown, and 1.0x/1.5x/2.0x cost sensitivity. A holdout below 100 trades is marked insufficient; rules are not relaxed to increase the count.
+- **Validation:** chronological 60% development / 20% validation / 20% holdout. The report includes exact split timestamps, trade count, win rate, profit factor, expectancy in R, net R, maximum drawdown in R, average holding time, long/short breakdown, monthly breakdown, and 1.0x/1.5x/2.0x cost sensitivity. A and B holdout counts are assessed separately; a holdout below 100 trades is marked insufficient.
 
 ## Risk model
 The research report records an assumption of 0.5% account risk per trade and 1.5% daily loss limit (3R), with a two-trade daily cap. This is an R-normalized research simulation: it does **not** calculate HFM lot sizes, account-currency PnL, margin, or broker-specific commission. Do not treat these percentages as live sizing instructions.
+
+## One-year benchmark result
+Data window: 2025-10-30 00:00 UTC to 2026-10-30 00:00 UTC, Twelve Data XAU/USD spot. Candle counts: 101,983 M5; 33,989 M15; 8,492 H1; 2,108 H4.
+
+| Split | Model | Trades | Win rate | Profit factor | Expectancy | Net R |
+|---|---|---:|---:|---:|---:|---:|
+| Development | A — no mandatory sweep | 23 | 39.13% | 1.4886 | +0.2085R | +4.7965R |
+| Development | B — mandatory sweep | 25 | 40.00% | 1.1678 | +0.0879R | +2.1976R |
+| Validation | A — no mandatory sweep | 9 | 44.44% | 1.8985 | +0.3067R | +2.7600R |
+| Validation | B — mandatory sweep | 8 | 37.50% | 1.2868 | +0.1893R | +1.5146R |
+| Holdout | A — no mandatory sweep | 7 | 42.86% | 1.7769 | +0.2629R | +1.8405R |
+| Holdout | B — mandatory sweep | 10 | 20.00% | 0.6070 | -0.2960R | -2.9603R |
+
+**Interpretation:** A outperformed B in the untouched historical holdout. B's mandatory sweep requirement did not improve results in this sample. Both holdouts are far below the 100-trade target (A: 7; B: 10), so neither is statistically established. A is only a candidate for demo forward testing; neither model is approved for live use.
+
+Full-period cost sensitivity:
+- A: PF 1.6159 / 1.5992 / 1.6541 at 1.0x / 1.5x / 2.0x modeled costs.
+- B: PF 1.0290 / 1.0073 / 0.9533 at the same cost multipliers.
+
+The benchmark assumes 0.25 USD full spread plus 0.05 USD-per-side slippage. It does not include verified HFM historical spread, commission, account-currency PnL or lot sizing. The data is XAU/USD spot, not HFM XAUUSDc. No consolidated global gold volume is available or used. Fundamental/news filtering is disabled pending a verified historical calendar.
+
+## Test status
+The latest deterministic CI suite contains 43 tests. The historical A/B workflow is separate and uploads the report, trade ledger and input candles as a GitHub Actions artifact.

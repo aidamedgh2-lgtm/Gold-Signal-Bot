@@ -170,6 +170,19 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(trades[0]["exit_time"],b[1]["time"])
 
 
+class LiquidityLevelIndexTests(unittest.TestCase):
+    def test_level_index_returns_only_available_unexpired_levels(self):
+        from research.liquidity_intraday import _eligible_liquidity_levels
+        first={"kind":"BSL","price":110,"available_index":1,"expires_index":3}
+        second={"kind":"BSL","price":120,"available_index":5,"expires_index":10}
+        context={"levels_by_kind":{"BSL":[first,second]},
+                 "levels_available":{"BSL":[1,5]},
+                 "levels_expiry":{"BSL":[3,10]}}
+        self.assertEqual(_eligible_liquidity_levels(context,"BSL",2,100,0),[first])
+        self.assertEqual(_eligible_liquidity_levels(context,"BSL",4,100,0),[])
+        self.assertEqual(_eligible_liquidity_levels(context,"BSL",6,100,0),[second])
+
+
 class LiquidityLifecycleTests(unittest.TestCase):
     def test_equal_highs_use_fixed_range_tolerance_and_separation(self):
         bars=bars_from([(10,12,9,10)]*20)

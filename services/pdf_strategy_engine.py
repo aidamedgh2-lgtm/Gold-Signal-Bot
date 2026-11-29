@@ -46,7 +46,7 @@ def evaluate_pdf_candidate(
     # Criterion 1: departure strength (visual, independently reviewed).
     departure = visual_review.get("departure")
     if departure != zone.get("departure"):
-        reasons["departure"] = "visual_departure_disagreement_or_missing"
+        reasons["departure"] = "visual_departure_disagreement"
     elif departure == "sharp":
         criteria["departure"] = 2
     elif departure == "diagonal":
@@ -98,7 +98,7 @@ def evaluate_pdf_candidate(
             if not d1_after or not h4_after:
                 reasons["duration"] = "insufficient_closed_D1_or_H4_bars_after_zone"
             else:
-                reasons["duration"] = "D1_H4_touch_counts_disagree"
+                reasons["duration"] = "d1_h4_duration_disagreement_or_missing_bars"
 
     # Criterion 3: same-direction, overlapping zones on lower timeframes.
     try:
@@ -116,7 +116,7 @@ def evaluate_pdf_candidate(
     if not opposing_zone:
         reasons["risk_reward"] = "prior_opposing_destination_missing"
     elif tick_size is None:
-        reasons["risk_reward"] = "verified_instrument_tick_size_missing"
+        reasons["risk_reward"] = "instrument_tick_size_missing"
     else:
         try:
             direction = zone.get("direction")

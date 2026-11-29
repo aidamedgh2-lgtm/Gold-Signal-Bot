@@ -3,14 +3,14 @@
 This branch contains an isolated research implementation. It is not imported by the production bot, sends no Telegram messages, and cannot place broker orders.
 
 ## Input format
-The automated workflow downloads Dukascopy XAUUSD 5-minute BID and ASK candles through the dukascopy-node CLI, then resamples complete buckets into M5, M15, H1, H4. The standalone runner can also accept your own four CSV files. Each must have columns `time,open,high,low,close`. **time is the candle close timestamp in UTC**, including a timezone (for example `2026-01-02T10:15:00Z`). Bars must be strictly chronological. Do not mix symbols or providers across files.
+The automated workflow downloads paginated Twelve Data XAU/USD 5-minute spot OHLC, then resamples complete buckets into M5, M15, H1, H4. The standalone runner can also accept your own four CSV files. Each must have columns `time,open,high,low,close`. **time is the candle close timestamp in UTC**, including a timezone (for example `2026-01-02T10:15:00Z`). Bars must be strictly chronological. Do not mix symbols or providers across files.
 
 ## Run the historical A/B replay
 From the repository root:
 ```bash
 python research/run_backtest.py --m5 data/XAUUSD_M5.csv --m15 data/XAUUSD_M15.csv --h1 data/XAUUSD_H1.csv --h4 data/XAUUSD_H4.csv --cost-per-side 0.20 --min-net-rr 2.0 --out research-output
 ```
-The workflow estimates full spread from Dukascopy M5 BID/ASK open/close prices and adds 0.05 USD-per-side slippage. If ASK history is unavailable, it uses an explicit 0.25 USD full-spread fallback. This is not HFM XAUUSDc execution data. The runner writes `report.json` and `trades.csv`.
+Twelve Data's spot OHLC endpoint does not include historical bid/ask spread or volume. The workflow uses an explicit 0.25 USD full-spread assumption plus 0.05 USD-per-side slippage. This is not HFM XAUUSDc execution data. The runner writes `report.json` and `trades.csv`.
 
 ## Implemented model
 - UTC OHLC validation and intraday gap audit.
@@ -25,9 +25,9 @@ The workflow estimates full spread from Dukascopy M5 BID/ASK open/close prices a
 
 ## Limitations and research integrity
 - The code assumes close-time timestamps. Verify the source export semantics before running; if provider timestamps are candle-open times, convert them correctly before use.
-- The cost input is a Dukascopy candle-derived spread estimate plus an explicit slippage assumption, not a verified HFM historical spread series. Results are not HFM XAUUSDc execution results.
+- The cost input is an explicit spread and slippage assumption, not a verified HFM historical spread series. Results are not HFM XAUUSDc execution results.
 - The current engine is a deterministic proxy model, not order-book data; BSL/SSL are price-level proxies, not observed resting stops.
-- Historical data is downloaded at workflow runtime from Dukascopy. Provider data is XAUUSD spot, not the user's HFM XAUUSDc feed.
+- Historical data is downloaded at workflow runtime from Twelve Data. Provider data is XAU/USD spot, not the user's HFM XAUUSDc feed; volume is not supplied and is not used.
 - The 100-trade holdout target is a reporting threshold, not a rule to relax strategy conditions.
 - Fundamental/news filter is not enabled because a verified timestamped historical event calendar is not bundled.
 - CI success proves only that code and unit tests execute. It does not establish profitability.

@@ -347,6 +347,24 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(audit["intraday_gaps"],[])
         self.assertEqual(len(audit["scheduled_daily_breaks"]),1)
 
+    def test_weekend_gap_through_monday_is_classified_as_weekend(self):
+        from research.liquidity_intraday import audit_coverage
+        b=bars_from([(10,11,9,10),(10,11,9,10)],step=5)
+        b[0]["time"]="2026-01-03T13:00:00Z"
+        b[1]["time"]="2026-01-05T00:00:00Z"
+        audit=audit_coverage(b,5)
+        self.assertEqual(audit["intraday_gaps"],[])
+        self.assertEqual(len(audit["scheduled_weekend_breaks"]),1)
+
+    def test_short_daily_maintenance_pause_is_classified(self):
+        from research.liquidity_intraday import audit_coverage
+        b=bars_from([(10,11,9,10),(10,11,9,10)],step=5)
+        b[0]["time"]="2026-01-03T22:50:00Z"
+        b[1]["time"]="2026-01-03T23:00:00Z"
+        audit=audit_coverage(b,5)
+        self.assertEqual(audit["intraday_gaps"],[])
+        self.assertEqual(len(audit["scheduled_daily_breaks"]),1)
+
     def test_normal_h1_bars_are_not_marked_as_daily_closure(self):
         from research.liquidity_intraday import audit_coverage
         b=bars_from([(10,11,9,10),(10,11,9,10)],step=60)

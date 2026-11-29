@@ -1,7 +1,8 @@
 """Fail-closed orchestration of the PDF visual review and six-criterion scorer.
 
-This is the integration boundary between visual observations and deterministic
-strategy calculations. It never sends alerts or executes broker orders.
+Every detected zone receives an independent result for all six criteria.
+Unknown inputs are listed individually; no final score or trade plan is emitted
+until every criterion is verified.
 """
 from __future__ import annotations
 
@@ -34,87 +35,142 @@ def evaluate_pdf_candidate(
     opposing_zone: Mapping | None,
     tick_size: float | None,
 ) -> dict:
-    """Evaluate one AI-agreed visual zone using the six original PDF criteria.
+    """Evaluate all six PDF criteria independently; fail closed on unknowns."""
+    criteria = {
+        "departure": None, "risk_reward": None, "multi_timeframe": None,
+        "visits": None, "duration": None, "approach": None,
+    }
+    reasons = {}
 
-    Any missing/ambiguous input blocks the final score and trade plan.
-    """
-    if visual_review.get("zone_readability") != "clear":
-        return {"status": "incomplete", "reason": "zone_not_visually_clear", "score": None}
-    if visual_review.get("departure") != zone.get("departure"):
-        return {"status": "incomplete", "reason": "visual_departure_disagreement", "score": None}
-    if visual_review.get("departure") in ("sideways", "uncertain"):
-        return {"status": "rejected", "reason": "non_directional_departure", "score": None}
-    if visual_review.get("approach") not in ("fast", "diagonal", "sideways"):
-        return {"status": "incomplete", "reason": "approach_unresolved", "score": None}
-    if not opposing_zone:
-        return {"status": "incomplete", "reason": "prior_opposing_destination_missing", "score": None}
-    if tick_size is None:
-        return {"status": "incomplete", "reason": "instrument_tick_size_missing", "score": None}
+    # Criterion 1: departure strength (visual, independently reviewed).
+    departure = visual_review.get("departure")
+    if departure != zone.get("departure"):
+        reasons["departure"] = "visual_departure_disagreement_or_missing"
+    elif departure == "sharp":
+        criteria["departure"] = 2
+    elif departure == "diagonal":
+        criteria["departure"] = 1
+    elif departure == "sideways":
+        return {"status": "rejected", "reason": "non_directional_departure",
+                "score": None, "criteria": criteria,
+                "unknown_reasons": {"departure": "sideways_departure_rejected"}}
+    else:
+        reasons["departure"] = "departure_visual_unresolved"
 
-    required_tfs = ("D1", "H4", timeframe)
-    if any(tf not in bars_by_timeframe or not bars_by_timeframe[tf] for tf in required_tfs):
-        return {"status": "incomplete", "reason": "required_timeframe_history_missing", "score": None}
-    if timeframe not in bars_by_timeframe:
-        return {"status": "incomplete", "reason": "candidate_timeframe_history_missing", "score": None}
-
+    # Criterion 6: approach to the zone (not the departure).
     try:
-        origin_idx = _origin_index(bars_by_timeframe[timeframe], zone["origin_start"])
-        visits = count_zone_visits(
-            bars_by_timeframe[timeframe], float(zone["low"]), float(zone["high"]), origin_idx
-        )
-        origin_time = zone["origin_start"]
-        # Only bars after the zone-origin candle are counted; all supplied bars
-        # are closed candles at the evaluation checkpoint.
-        d1_after = [b for b in bars_by_timeframe["D1"] if b.get("time", "") > origin_time]
-        h4_after = [b for b in bars_by_timeframe["H4"] if b.get("time", "") > origin_time]
+        criteria["approach"] = approach_points(visual_review.get("approach"))
+    except (TypeError, ValueError):
+        criteria["approach"] = None
+    if criteria["approach"] is None:
+        reasons["approach"] = "approach_visual_unresolved"
+
+    # Criterion 4: return visits on the zone's own timeframe.
+    timeframe_bars = bars_by_timeframe.get(timeframe, ())
+    if not timeframe_bars:
+        reasons["visits"] = "candidate_timeframe_history_missing"
+    else:
+        try:
+            origin_idx = _origin_index(timeframe_bars, zone["origin_start"])
+            visits = count_zone_visits(
+                timeframe_bars, float(zone["low"]), float(zone["high"]), origin_idx
+            )
+            criteria["visits"] = visit_points(visits)
+        except (KeyError, TypeError, ValueError) as exc:
+            reasons["visits"] = f"visit_count_unresolved: {exc}"
+
+    # Criterion 5: D1 and H4 duration; preserve both counts and disagreement.
+    d1_bars = bars_by_timeframe.get("D1", ())
+    h4_bars = bars_by_timeframe.get("H4", ())
+    if not d1_bars or not h4_bars:
+        duration = {"score": None, "d1_count": None, "h4_count": None}
+        reasons["duration"] = "D1_or_H4_history_missing"
+    else:
+        origin_time = str(zone.get("origin_start", ""))
+        d1_after = [b for b in d1_bars if str(b.get("time", "")) > origin_time]
+        h4_after = [b for b in h4_bars if str(b.get("time", "")) > origin_time]
         duration = duration_points_by_timeframe(
             d1_after, h4_after, float(zone["low"]), float(zone["high"])
         )
+        criteria["duration"] = duration["score"]
+        if duration["score"] is None:
+            if not d1_after or not h4_after:
+                reasons["duration"] = "insufficient_closed_D1_or_H4_bars_after_zone"
+            else:
+                reasons["duration"] = "D1_H4_touch_counts_disagree"
+
+    # Criterion 3: same-direction, overlapping zones on lower timeframes.
+    try:
         mtf = matching_lower_timeframes(
             timeframe, zone, candidates_by_timeframe
         )
+        criteria["multi_timeframe"] = mtf["points"]
         if not mtf["eligible"]:
-            return {
-                "status": "incomplete",
-                "reason": mtf["rejection_reason"],
-                "score": None,
-                "visits": visits,
-                "duration": duration,
-            }
-        visit_score = visit_points(visits)
+            reasons["multi_timeframe"] = mtf["rejection_reason"]
+    except (KeyError, TypeError, ValueError) as exc:
+        mtf = {"eligible": False, "points": None, "rejection_reason": str(exc)}
+        reasons["multi_timeframe"] = f"mtf_evaluation_error: {exc}"
+
+    # Criterion 2: target/entry/stop and quote tick are required for R:R.
+    if not opposing_zone:
+        reasons["risk_reward"] = "prior_opposing_destination_missing"
+    elif tick_size is None:
+        reasons["risk_reward"] = "verified_instrument_tick_size_missing"
+    else:
+        # Planner computes the exact PDF entry/stop/target geometry and RR points.
         plan_input = {
-            "direction": zone["direction"],
-            "low": zone["low"],
-            "high": zone["high"],
-            "departure_points": 2 if visual_review["departure"] == "sharp" else 1,
-            "mtf_points": mtf["points"],
-            "visit_points": visit_score,
-            "approach_points": approach_points(visual_review["approach"]),
-            "visits": visits,
-            "duration_d1": duration["d1_count"],
-            "duration_h4": duration["h4_count"],
+            "direction": zone.get("direction"),
+            "low": zone.get("low"), "high": zone.get("high"),
+            "departure_points": criteria["departure"],
+            "mtf_points": criteria["multi_timeframe"],
+            "visit_points": criteria["visits"],
+            "approach_points": criteria["approach"],
+            "visits": (visits if "visits" in locals() else None),
+            "duration_d1": duration.get("d1_count"),
+            "duration_h4": duration.get("h4_count"),
             "tick_size": tick_size,
         }
-        if duration["score"] is None:
-            return {
-                "status": "incomplete",
-                "reason": "d1_h4_duration_disagreement_or_missing_bars",
-                "score": None,
-                "visits": visits,
-                "duration": duration,
-                "mtf": mtf,
-            }
-        plan = score_pdf_zone(plan_input, opposing_zone)
+        # The planner also validates the D1/H4 agreement and target direction.
+        try:
+            planned = score_pdf_zone(plan_input, opposing_zone)
+            if planned.get("score") is not None:
+                criteria["risk_reward"] = planned["criteria"]["risk_reward"]
+            elif planned.get("reason") == "target_not_in_profit_direction":
+                reasons["risk_reward"] = "opposing_destination_not_in_profit_direction"
+            else:
+                reasons["risk_reward"] = "risk_reward_inputs_incomplete"
+        except (KeyError, TypeError, ValueError) as exc:
+            reasons["risk_reward"] = f"risk_reward_calculation_error: {exc}"
+
+    # Return all criterion outcomes, even when several are unknown.
+    if reasons:
         return {
-            **plan,
-            "timeframe": timeframe,
-            "zone": {"low": zone["low"], "high": zone["high"],
-                     "direction": zone["direction"], "origin_start": zone["origin_start"]},
-            "visual_review": dict(visual_review),
-            "mtf": mtf,
-            "visits": visits,
-            "duration": duration,
-            "criteria_source": "PDF six-criterion rubric",
+            "status": "incomplete", "score": None, "criteria": criteria,
+            "unknown_reasons": reasons,
+            "visits_count": visits if "visits" in locals() else None,
+            "duration": duration, "mtf": mtf,
+            "target_origin": opposing_zone.get("origin_start") if opposing_zone else None,
         }
-    except (KeyError, TypeError, ValueError) as exc:
-        return {"status": "incomplete", "reason": f"invalid_or_missing_input: {exc}", "score": None}
+
+    # Re-run the planner only after all six criterion inputs are known.
+    plan_input = {
+        "direction": zone["direction"], "low": zone["low"], "high": zone["high"],
+        "departure_points": criteria["departure"],
+        "mtf_points": criteria["multi_timeframe"],
+        "visit_points": criteria["visits"],
+        "approach_points": criteria["approach"],
+        "visits": visits,
+        "duration_d1": duration["d1_count"],
+        "duration_h4": duration["h4_count"],
+        "tick_size": tick_size,
+    }
+    plan = score_pdf_zone(plan_input, opposing_zone)
+    return {
+        **plan, "timeframe": timeframe,
+        "zone": {"low": zone["low"], "high": zone["high"],
+                 "direction": zone["direction"], "origin_start": zone["origin_start"]},
+        "visual_review": dict(visual_review), "mtf": mtf,
+        "visits_count": visits, "duration": duration,
+        "criteria_source": "PDF six-criterion rubric",
+        "unknown_reasons": {},
+    }

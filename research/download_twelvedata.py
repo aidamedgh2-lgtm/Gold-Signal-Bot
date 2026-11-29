@@ -1,86 +1,139 @@
-"""Download closed XAU/USD OHLC bars from Twelve Data for research only."""
+"""Download Dukascopy XAUUSD bid/ask M1 candles and resample closed OHLC bars.
+
+Dukascopy daily minute-candle BI5 records are LZMA-compressed 24-byte
+big-endian records: seconds, open, close, low, high, volume. XAUUSD price
+scale is 1000. Bid and ask feeds are combined to estimate spread; volume is
+not used as global gold volume.
+"""
 import csv
-import os
-import time
-import urllib.parse
-import urllib.request
 import json
-from datetime import datetime, timedelta, timezone
+import lzma
+import os
+import struct
+import urllib.error
+import urllib.request
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from statistics import median
 
-BASE="https://api.twelvedata.com/time_series"
-SYMBOL="XAU/USD"
-FRAMES={"M5":("5min",5),"M15":("15min",15),"H1":("1h",60),"H4":("4h",240)}
+BASE="https://datafeed.dukascopy.com/datafeed/XAUUSD"
+RECORD=struct.Struct(">IIIIIf")
+SCALE=1000
+FRAMES={"M5":5,"M15":15,"H1":60,"H4":240}
 
 
-def fetch_frame(key, interval, minutes, days, output_dir):
-    now=datetime.now(timezone.utc)
-    start=now-timedelta(days=days)
-    end=now
-    rows={}
-    pages=0
-    while end>start and pages<12:
-        params=urllib.parse.urlencode({
-            "symbol":SYMBOL,"interval":interval,"outputsize":5000,
-            "timezone":"UTC","order":"desc",
-            "end_date":end.strftime("%Y-%m-%d %H:%M:%S"),
-            "apikey":key,"format":"JSON"
-        })
-        request=urllib.request.Request(BASE+"?"+params,headers={"User-Agent":"Gold-Liquidity-Research/1.0"})
-        with urllib.request.urlopen(request,timeout=45) as response:
-            payload=json.loads(response.read().decode("utf-8"))
-        pages+=1
-        if "values" not in payload:
-            message=payload.get("message","provider returned no values")
-            raise RuntimeError(f"{key} Twelve Data request failed: {message}")
-        values=payload["values"]
-        if not values:
-            break
-        parsed=[]
-        for item in values:
-            opened=datetime.strptime(item["datetime"],"%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-            closed=opened+timedelta(minutes=minutes)
-            if opened<start or closed>now:
-                continue
-            parsed.append((opened,closed,item))
-        for opened,closed,item in parsed:
-            stamp=closed.isoformat().replace("+00:00","Z")
-            rows[stamp]={"time":stamp,**{k:float(item[k]) for k in ("open","high","low","close")}}
-        oldest=datetime.strptime(values[-1]["datetime"],"%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-        if oldest<=start:
-            break
-        if len(values)<5000:
-            raise RuntimeError(f"{interval}: provider history begins at {oldest.isoformat()}, requested {start.isoformat()}")
-        end=oldest-timedelta(seconds=1)
-        time.sleep(8.5)
-    if not rows:
-        raise RuntimeError(f"{interval}: no closed bars returned")
-    ordered=[rows[k] for k in sorted(rows)]
-    first=datetime.fromisoformat(ordered[0]["time"].replace("Z","+00:00"))
-    if first>start+timedelta(days=2):
-        raise RuntimeError(f"{interval}: incomplete coverage; first candle close {first.isoformat()}, requested start {start.isoformat()}")
-    path=output_dir/f"XAUUSD_{key}.csv"
+def fetch_side(day, side):
+    url=f"{BASE}/{day.year}/{day.month-1:02d}/{day.day:02d}/{side}_candles_min_1.bi5"
+    req=urllib.request.Request(url,headers={"User-Agent":"Gold-Liquidity-Research/1.0"})
+    try:
+        with urllib.request.urlopen(req,timeout=30) as response:
+            compressed=response.read()
+    except urllib.error.HTTPError as exc:
+        if exc.code==404:
+            return {}
+        raise RuntimeError(f"Dukascopy {side} HTTP {exc.code} for {day.isoformat()}") from exc
+    if not compressed:
+        return {}
+    raw=lzma.decompress(compressed)
+    if len(raw)%RECORD.size:
+        raise ValueError(f"Corrupt {side} BI5 file for {day.isoformat()}: invalid byte count")
+    base=datetime(day.year,day.month,day.day,tzinfo=timezone.utc)
+    result={}
+    for offset in range(0,len(raw),RECORD.size):
+        seconds,op,cl,lo,hi,volume=RECORD.unpack_from(raw,offset)
+        stamp=base+timedelta(seconds=seconds)
+        result[stamp]={
+            "open":op/SCALE,"close":cl/SCALE,"low":lo/SCALE,
+            "high":hi/SCALE,"volume":float(volume)}
+    return result
+
+
+def aggregate(minute_bars, minutes):
+    buckets=defaultdict(list)
+    for bar in minute_bars:
+        # time is M1 candle OPEN; all buckets align to UTC clock boundaries.
+        stamp=datetime.fromisoformat(bar["open_time"].replace("Z","+00:00"))
+        bucket=stamp.replace(minute=(stamp.minute//minutes)*minutes,second=0,microsecond=0)
+        buckets[bucket].append(bar)
+    output=[]
+    for start,items in sorted(buckets.items()):
+        items.sort(key=lambda x:x["open_time"])
+        if len(items)!=minutes:
+            continue
+        expected=[start+timedelta(minutes=i) for i in range(minutes)]
+        actual=[datetime.fromisoformat(x["open_time"].replace("Z","+00:00")) for x in items]
+        if actual!=expected:
+            continue
+        output.append({
+            "time":(start+timedelta(minutes=minutes)).isoformat().replace("+00:00","Z"),
+            "open":items[0]["open"],"high":max(x["high"] for x in items),
+            "low":min(x["low"] for x in items),"close":items[-1]["close"]})
+    return output
+
+
+def write_csv(path, bars):
     with path.open("w",newline="",encoding="utf-8") as handle:
         writer=csv.DictWriter(handle,fieldnames=["time","open","high","low","close"])
         writer.writeheader()
-        writer.writerows(ordered)
-    print(f"{key}: {len(ordered)} candles; {ordered[0]['time']} -> {ordered[-1]['time']}")
-    return path
+        writer.writerows(bars)
 
 
 def main():
-    key=os.environ.get("TWELVEDATA_API_KEY","").strip()
-    if not key:
-        raise SystemExit("TWELVEDATA_API_KEY secret is missing")
     days=int(os.environ.get("BACKTEST_DAYS","30"))
     if not 7<=days<=90:
         raise SystemExit("BACKTEST_DAYS must be between 7 and 90")
+    today=datetime.now(timezone.utc).date()
+    first=today-timedelta(days=days)
+    last=today-timedelta(days=1)  # exclude the incomplete current UTC day
     out=Path(os.environ.get("DATA_OUTPUT","research-data"))
     out.mkdir(parents=True,exist_ok=True)
-    for i,(frame,(interval,minutes)) in enumerate(FRAMES.items()):
-        fetch_frame(frame,interval,minutes,days,out)
-        if i<len(FRAMES)-1:
-            time.sleep(8.5)
+    minute=[]
+    spreads=[]
+    day=first
+    while day<=last:
+        bid=fetch_side(day,"BID")
+        ask=fetch_side(day,"ASK")
+        common=sorted(set(bid)&set(ask))
+        for stamp in common:
+            b,a=bid[stamp],ask[stamp]
+            if a["open"]<b["open"] or a["close"]<b["close"]:
+                raise ValueError(f"Ask below bid at {stamp.isoformat()}")
+            open_spread=a["open"]-b["open"]
+            close_spread=a["close"]-b["close"]
+            spreads.append((open_spread+close_spread)/2)
+            minute.append({
+                "open_time":stamp.isoformat().replace("+00:00","Z"),
+                "open":(a["open"]+b["open"])/2,
+                "high":(a["high"]+b["high"])/2,
+                "low":(a["low"]+b["low"])/2,
+                "close":(a["close"]+b["close"])/2,
+                "spread":(open_spread+close_spread)/2})
+        day+=timedelta(days=1)
+    minute.sort(key=lambda x:x["open_time"])
+    if len(minute)<days*24*20:
+        raise RuntimeError(f"Insufficient paired bid/ask minute history: {len(minute)} M1 bars for {days} requested days")
+    for name,minutes in FRAMES.items():
+        bars=aggregate(minute,minutes)
+        if len(bars)<100:
+            raise RuntimeError(f"Insufficient {name} candles after complete-bucket resampling: {len(bars)}")
+        write_csv(out/f"XAUUSD_{name}.csv",bars)
+        print(f"{name}: {len(bars)} complete candles; {bars[0]['time']} -> {bars[-1]['time']}")
+    median_spread=median(spreads)
+    slippage=float(os.environ.get("SLIPPAGE_PER_SIDE","0.05"))
+    costs={"source":"Dukascopy XAUUSD BID/ASK M1 candle open/close spread proxy",
+           "median_estimated_spread_price_units":median_spread,
+           "spread_cost_per_side":median_spread/2,
+           "slippage_assumption_per_side":slippage,
+           "recommended_cost_per_side":median_spread/2+slippage,
+           "note":"Spread estimated from mean of minute open/close ask-bid differences; slippage is an explicit assumption, not historical broker execution."}
+    (out/"costs.json").write_text(json.dumps(costs,indent=2),encoding="utf-8")
+    coverage={"provider":"Dukascopy","symbol":"XAUUSD","source_resolution":"M1 bid/ask candles",
+              "requested_days":days,"first_utc_day":first.isoformat(),"last_utc_day":last.isoformat(),
+              "paired_m1_bars":len(minute),"first_m1_open":minute[0]["open_time"],
+              "last_m1_open":minute[-1]["open_time"],"median_spread":median_spread}
+    (out/"coverage.json").write_text(json.dumps(coverage,indent=2),encoding="utf-8")
+    print(json.dumps({"coverage":coverage,"costs":costs},indent=2))
 
 
 if __name__=="__main__":

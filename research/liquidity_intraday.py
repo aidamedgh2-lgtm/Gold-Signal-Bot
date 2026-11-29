@@ -183,7 +183,8 @@ def net_rr(entry, stop, target, direction, cost=0.0):
     reward = (target-entry) if direction == "BUY" else (entry-target)
     if risk <= 0 or reward <= 0:
         return 0.0
-    return max(0.0, reward-cost) / (risk+cost)
+    round_trip_cost = 2.0 * cost
+    return max(0.0, reward-round_trip_cost) / (risk+round_trip_cost)
 
 
 def simulate_trades(bars, signals, max_trades_per_day=2, daily_stop_r=3.0,
@@ -272,20 +273,37 @@ def simulate_trades(bars, signals, max_trades_per_day=2, daily_stop_r=3.0,
 
 
 def performance_metrics(trades):
-    rs = [t["net_r"] for t in trades]
-    wins = [x for x in rs if x > 0]
-    losses = [x for x in rs if x < 0]
-    gross_win, gross_loss = sum(wins), abs(sum(losses))
-    equity = peak = drawdown = 0.0
-    for r in rs:
-        equity += r
-        peak = max(peak, equity)
-        drawdown = max(drawdown, peak-equity)
-    return {"trades": len(rs), "wins": len(wins),
-            "win_rate_pct": round(100*len(wins)/len(rs), 2) if rs else 0.0,
-            "profit_factor": round(gross_win/gross_loss, 4) if gross_loss else None,
-            "expectancy_r": round(sum(rs)/len(rs), 4) if rs else 0.0,
-            "net_r": round(sum(rs), 4), "max_drawdown_r": round(drawdown, 4)}
+    def summary(items):
+        rs=[t["net_r"] for t in items]
+        wins=[x for x in rs if x>0]
+        losses=[x for x in rs if x<0]
+        gross_win,gross_loss=sum(wins),abs(sum(losses))
+        return {"trades":len(rs),"wins":len(wins),
+                "win_rate_pct":round(100*len(wins)/len(rs),2) if rs else 0.0,
+                "profit_factor":round(gross_win/gross_loss,4) if gross_loss else None,
+                "expectancy_r":round(sum(rs)/len(rs),4) if rs else 0.0,
+                "net_r":round(sum(rs),4)}
+    result=summary(trades)
+    equity=peak=drawdown=0.0
+    for trade in trades:
+        equity+=trade["net_r"]
+        peak=max(peak,equity)
+        drawdown=max(drawdown,peak-equity)
+    holding=[]
+    for trade in trades:
+        if trade.get("entry_time") and trade.get("exit_time"):
+            holding.append((_dt(trade["exit_time"])-_dt(trade["entry_time"])).total_seconds()/60)
+    monthly={}
+    for trade in trades:
+        if trade.get("entry_time"):
+            month=str(trade["entry_time"])[:7]
+            monthly.setdefault(month,[]).append(trade)
+    result["max_drawdown_r"]=round(drawdown,4)
+    result["avg_holding_minutes"]=round(sum(holding)/len(holding),2) if holding else 0.0
+    result["long"]=summary([t for t in trades if t.get("direction")=="BUY"])
+    result["short"]=summary([t for t in trades if t.get("direction")=="SELL"])
+    result["monthly"]={month:summary(items) for month,items in sorted(monthly.items())}
+    return result
 
 
 def chronological_split(bars):
@@ -316,9 +334,11 @@ def completed_session_levels(bars, session="day"):
         label = "prior_day" if session == "day" else "prior_week"
         result.extend([
             {"kind": "BSL", "price": hi, "source": label+"_high",
-             "available_index": available, "expires_index": available+5*24*4},
+             "origin_index": items[-1][0], "available_index": available,
+             "expires_index": available+5*24*4},
             {"kind": "SSL", "price": lo, "source": label+"_low",
-             "available_index": available, "expires_index": available+5*24*4},
+             "origin_index": items[-1][0], "available_index": available,
+             "expires_index": available+5*24*4},
         ])
     return result
 
@@ -415,7 +435,7 @@ def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
             for lv in candidates:
                 candidate = detect_sweep(bar, lv, prior_range)
                 if candidate:
-                    level_id = (lv["kind"], lv["source"], lv["origin_index"], lv["price"])
+                    level_id = (lv["kind"], lv["source"], lv.get("origin_index",lv["available_index"]), lv["price"])
                     if record_sweep_once(level_id, swept_ids, candidate):
                         sweep, swept_level = candidate, lv
                         break
@@ -439,10 +459,10 @@ def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
         opposite_kind = "BSL" if direction == "BUY" else "SSL"
         if direction == "BUY":
             targets = [lv["price"] for lv in levels if lv["kind"] == opposite_kind and
-                       lv["available_index"] <= i and lv["price"] > entry_reference]
+                       level_is_eligible(lv,i,bar["close"]) and lv["price"] > entry_reference]
         else:
             targets = [lv["price"] for lv in levels if lv["kind"] == opposite_kind and
-                       lv["available_index"] <= i and lv["price"] < entry_reference]
+                       level_is_eligible(lv,i,bar["close"]) and lv["price"] < entry_reference]
         if not targets:
             continue
         target = min(targets) if direction == "BUY" else max(targets)

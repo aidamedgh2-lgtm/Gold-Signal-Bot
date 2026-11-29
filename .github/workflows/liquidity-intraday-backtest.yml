@@ -1,0 +1,47 @@
+name: Liquidity intraday historical A-B backtest
+
+on:
+  push:
+    branches: [research/liquidity-intraday-v1]
+    paths:
+      - "research/**"
+      - "tests/test_liquidity_intraday.py"
+      - ".github/workflows/liquidity-intraday-backtest.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  historical-ab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/liquidity-intraday-v1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run deterministic tests
+        run: |
+          python -m py_compile research/liquidity_intraday.py research/run_backtest.py research/download_twelvedata.py tests/test_liquidity_intraday.py
+          python -m unittest discover -s tests -p 'test_liquidity_intraday.py' -v
+      - name: Download four timeframe historical candles
+        env:
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+          BACKTEST_DAYS: "30"
+          DATA_OUTPUT: research-data
+        run: python research/download_twelvedata.py
+      - name: Run A/B and cost sensitivity
+        run: |
+          python research/run_backtest.py --m5 research-data/XAUUSD_M5.csv --m15 research-data/XAUUSD_M15.csv --h1 research-data/XAUUSD_H1.csv --h4 research-data/XAUUSD_H4.csv --cost-per-side 0.20 --min-net-rr 2.0 --out research-output
+      - name: Upload historical report and input data
+        uses: actions/upload-artifact@v4
+        with:
+          name: liquidity-intraday-ab-research
+          path: |
+            research-output/
+            research-data/
+          if-no-files-found: error
+          retention-days: 30

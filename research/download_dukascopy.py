@@ -38,11 +38,11 @@ def decode_bi5(compressed, day):
     return result
 
 
-def fetch_side(day, side):
+def fetch_side(day, side, attempts=5):
     url=f"{BASE}/{day.year}/{day.month-1:02d}/{day.day:02d}/{side}_candles_min_1.bi5"
     req=urllib.request.Request(url,headers={"User-Agent":"Gold-Liquidity-Research/1.0"})
     last_error=None
-    for attempt in range(5):
+    for attempt in range(attempts):
         try:
             with urllib.request.urlopen(req,timeout=45) as response:
                 compressed=response.read()
@@ -56,7 +56,7 @@ def fetch_side(day, side):
                 raise RuntimeError(f"Dukascopy {side} HTTP {exc.code} for {day.isoformat()}") from exc
         except (TimeoutError, OSError) as exc:
             last_error=exc
-        if attempt<4:
+        if attempt<attempts-1:
             time.sleep(2**(attempt+1))
     if last_error is not None:
         raise RuntimeError(f"Dukascopy {side} unavailable after retries for {day.isoformat()}: {last_error}") from last_error
@@ -109,22 +109,22 @@ def main():
     day=first
     while day<=last:
         bid=fetch_side(day,"BID")
-        ask=fetch_side(day,"ASK")
-        common=sorted(set(bid)&set(ask))
-        for stamp in common:
-            b,a=bid[stamp],ask[stamp]
-            if a["open"]<b["open"] or a["close"]<b["close"]:
-                raise ValueError(f"Ask below bid at {stamp.isoformat()}")
-            open_spread=a["open"]-b["open"]
-            close_spread=a["close"]-b["close"]
-            spreads.append((open_spread+close_spread)/2)
+        try:
+            ask=fetch_side(day,"ASK",attempts=3)
+        except RuntimeError as exc:
+            ask={}
+            print(f"ASK feed unavailable for {day.isoformat()}; using BID candles and documented spread fallback ({exc})")
+        for stamp,b in sorted(bid.items()):
+            a=ask.get(stamp)
+            if a is not None:
+                if a["open"]<b["open"] or a["close"]<b["close"]:
+                    raise ValueError(f"Ask below bid at {stamp.isoformat()}")
+                open_spread=a["open"]-b["open"]
+                close_spread=a["close"]-b["close"]
+                spreads.append((open_spread+close_spread)/2)
             minute.append({
                 "open_time":stamp.isoformat().replace("+00:00","Z"),
-                "open":(a["open"]+b["open"])/2,
-                "high":(a["high"]+b["high"])/2,
-                "low":(a["low"]+b["low"])/2,
-                "close":(a["close"]+b["close"])/2,
-                "spread":(open_spread+close_spread)/2})
+                "open":b["open"],"high":b["high"],"low":b["low"],"close":b["close"]})
         day+=timedelta(days=1)
     minute.sort(key=lambda x:x["open_time"])
     if len(minute)<days*24*20:
@@ -135,16 +135,20 @@ def main():
             raise RuntimeError(f"Insufficient {name} candles after complete-bucket resampling: {len(bars)}")
         write_csv(out/f"XAUUSD_{name}.csv",bars)
         print(f"{name}: {len(bars)} complete candles; {bars[0]['time']} -> {bars[-1]['time']}")
-    median_spread=median(spreads)
+    spread_fallback=float(os.environ.get("SPREAD_FALLBACK","0.25"))
+    median_spread=median(spreads) if spreads else spread_fallback
+    spread_source="measured from paired BID/ASK M1 open/close candles" if spreads else "fallback full-spread assumption; ASK history unavailable"
     slippage=float(os.environ.get("SLIPPAGE_PER_SIDE","0.05"))
-    costs={"source":"Dukascopy XAUUSD BID/ASK M1 candle open/close spread proxy",
+    costs={"source":"Dukascopy XAUUSD BID M1 candles; "+spread_source,
            "median_estimated_spread_price_units":median_spread,
+           "paired_spread_observations":len(spreads),
+           "spread_fallback_price_units":spread_fallback,
            "spread_cost_per_side":median_spread/2,
            "slippage_assumption_per_side":slippage,
            "recommended_cost_per_side":median_spread/2+slippage,
            "note":"Spread estimated from mean of minute open/close ask-bid differences; slippage is an explicit assumption, not historical broker execution."}
     (out/"costs.json").write_text(json.dumps(costs,indent=2),encoding="utf-8")
-    coverage={"provider":"Dukascopy","symbol":"XAUUSD","source_resolution":"M1 bid/ask candles",
+    coverage={"provider":"Dukascopy","symbol":"XAUUSD","source_resolution":"M1 BID candles",
               "requested_days":days,"first_utc_day":first.isoformat(),"last_utc_day":last.isoformat(),
               "paired_m1_bars":len(minute),"first_m1_open":minute[0]["open_time"],
               "last_m1_open":minute[-1]["open_time"],"median_spread":median_spread}

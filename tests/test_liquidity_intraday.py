@@ -405,7 +405,7 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("A_technical_control",result["splits"]["holdout"])
         self.assertIn("B_liquidity_sweep",result["splits"]["holdout"])
         self.assertIn("2.0x",result["cost_sensitivity"])
-        self.assertIn("Fixed base-cost signals",result["cost_sensitivity_method"])
+        self.assertIn("pre-filtered once by base-cost",result["cost_sensitivity_method"])
         self.assertIn("2.0x",result["cost_aware_selection"])
         self.assertEqual(set(result["split_windows"]),{"development","validation","holdout"})
         self.assertIn(result["holdout_sample"]["A_technical_control"]["status"],("target_met","insufficient_sample"))

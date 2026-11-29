@@ -29,13 +29,15 @@ jobs:
           python -m unittest discover -s tests -p 'test_liquidity_intraday.py' -v
       - name: Download four timeframe historical candles
         env:
-          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           BACKTEST_DAYS: "30"
           DATA_OUTPUT: research-data
-        run: python research/download_twelvedata.py
+          SLIPPAGE_PER_SIDE: "0.05"
+        run: python research/download_dukascopy.py
       - name: Run A/B and cost sensitivity
         run: |
-          python research/run_backtest.py --m5 research-data/XAUUSD_M5.csv --m15 research-data/XAUUSD_M15.csv --h1 research-data/XAUUSD_H1.csv --h4 research-data/XAUUSD_H4.csv --cost-per-side 0.20 --min-net-rr 2.0 --out research-output
+          COST=$(python -c "import json; print(json.load(open('research-data/costs.json'))['recommended_cost_per_side'])")
+          echo "Using estimated per-side spread plus explicit slippage: $COST price units"
+          python research/run_backtest.py --m5 research-data/XAUUSD_M5.csv --m15 research-data/XAUUSD_M15.csv --h1 research-data/XAUUSD_H1.csv --h4 research-data/XAUUSD_H4.csv --cost-per-side "$COST" --min-net-rr 2.0 --out research-output
       - name: Upload historical report and input data
         uses: actions/upload-artifact@v4
         with:

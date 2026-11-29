@@ -280,6 +280,21 @@ def simulate_trades(bars, signals, max_trades_per_day=2, daily_stop_r=3.0,
     return trades
 
 
+def filter_signals_by_entry_rr(bars, signals, cost_per_side=0.0, min_net_rr=0.0):
+    """Freeze the base-cost RR eligibility using the actual next-bar entry open."""
+    b = validate_bars(bars)
+    eligible = {}
+    for signal_index, signal in signals.items():
+        entry_index = signal_index + 1
+        if entry_index >= len(b):
+            continue
+        entry = b[entry_index]["open"]
+        if net_rr(entry, signal["stop"], signal["target"],
+                  signal["direction"], cost_per_side) >= min_net_rr:
+            eligible[signal_index] = signal
+    return eligible
+
+
 def performance_metrics(trades):
     def summary(items):
         rs=[t["net_r"] for t in items]
@@ -705,13 +720,18 @@ def run_ab_backtest(m5, m15, h1, h4, cost_per_side=0.0, min_net_rr=2.0):
                 "metrics": performance_metrics(trades), "trades": trades}
     # Fixed-signal cost stress: hold the exact base-cost signal set constant.
     # This isolates the effect of execution costs on PnL without changing trade selection.
+    fixed_eligible = {
+        variant: filter_signals_by_entry_rr(m5,signals,cost_per_side,min_net_rr)
+        for variant,signals in generated.items()
+    }
     outputs["cost_sensitivity_method"] = (
-        "Fixed base-cost signals; only per-side execution cost changes. "
-        "No re-generation of signals and no additional RR eligibility filter."
+        "Signals generated once at base costs and pre-filtered once by base-cost "
+        "net RR at the actual next-bar open; the same eligible signal set is "
+        "replayed at every cost level. Daily risk limits remain active."
     )
     for multiplier in (1.0,1.5,2.0):
         outputs["cost_sensitivity"][str(multiplier)+"x"] = {}
-        for variant,signals in generated.items():
+        for variant,signals in fixed_eligible.items():
             trades = _slice_simulation(m5,signals,m5[0]["time"],m5[-1]["time"],
                                        cost_per_side*multiplier,0.0)
             outputs["cost_sensitivity"][str(multiplier)+"x"][variant] = performance_metrics(trades)

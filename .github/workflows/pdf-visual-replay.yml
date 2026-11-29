@@ -18,7 +18,7 @@ on:
         type: choice
         options: ["7", "14", "30", "60", "90"]
       replay_snapshots:
-        description: "Chronological checkpoints (2 is the controlled default; increase only after quota and cache are verified)"
+        description: "Overlapping chronological checkpoints across the full replay window"
         required: true
         default: "2"
         type: choice
@@ -93,7 +93,7 @@ jobs:
           OPENROUTER_MAX_REQUESTS: "30"
           VISION_MAX_TOTAL_REQUESTS: "280"
           REPLAY_DAYS: ${{ inputs.replay_days || '90' }}
-          REPLAY_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.replay_snapshots || '2' }}
+          REPLAY_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.replay_snapshots || '30' }}
           PDF_TARGET_POLICY: ${{ inputs.target_policy || 'first_reached_opposing_zone' }}
           GOLD_TICK_SIZE: ${{ inputs.gold_tick_size || '' }}
           PDF_COST_PER_SIDE: ${{ inputs.cost_per_side || '' }}

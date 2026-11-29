@@ -76,7 +76,7 @@ def download_m5(key,days=30,end_time=None):
     if first>start+timedelta(days=2):
         raise RuntimeError(f"Incomplete M5 history: first close {first.isoformat()} after requested {start.isoformat()}")
     if last<end-timedelta(days=3):
-        raise RuntimeError(f"Incomplete M5 history: last close {last.isoformat()} before requested end {end.isoformat()}")
+        raise RuntimeError(f"Incomplete M5 history: last close {last.isoformat()} before requested {end.isoformat()}")
     return bars,{"provider":"Twelve Data","symbol":SYMBOL,"interval":"5min",
                  "pages":pages,"requested_days":days,"requested_start_utc":start.isoformat(),
                  "requested_end_utc":end.isoformat(),"candles":len(bars),
@@ -97,8 +97,8 @@ def main():
     if not key:
         raise SystemExit("TWELVEDATA_API_KEY secret is missing")
     days=int(os.environ.get("BACKTEST_DAYS","30"))
-    if not 7<=days<=365:
-        raise SystemExit("BACKTEST_DAYS must be between 7 and 365")
+    if not 7<=days<=730:
+        raise SystemExit("BACKTEST_DAYS must be between 7 and 730")
     end_text=os.environ.get("BACKTEST_END_DATE","").strip()
     end_time=datetime.strptime(end_text,"%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc) if end_text else None
     out=Path(os.environ.get("DATA_OUTPUT","research-data"))

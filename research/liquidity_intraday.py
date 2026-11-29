@@ -193,16 +193,16 @@ def simulate_trades(bars, signals, max_trades_per_day=2, daily_stop_r=1.5,
     trades, active, day, day_r, day_count = [], None, None, 0.0, 0
     for i in range(1, len(b)):
         current_day = b[i]["_dt"].date()
-        if current_day != day:
-            day, day_r, day_count = current_day, 0.0, 0
+        day_changed = day is not None and current_day != day
+        had_active = active is not None
         if active:
             bar = b[i]
-            day_changed = current_day.isoformat() != active["entry_day"]
-            exit_bar = b[i-1] if day_changed else bar
+            crossed_day = current_day.isoformat() != active["entry_day"]
+            exit_bar = b[i-1] if crossed_day else bar
             buy = active["direction"] == "BUY"
-            hit_stop = (not day_changed) and (bar["low"] <= active["stop"] if buy else bar["high"] >= active["stop"])
-            hit_target = (not day_changed) and (bar["high"] >= active["target"] if buy else bar["low"] <= active["target"])
-            timed_out = day_changed or i-active["entry_index"] >= max_hold_bars
+            hit_stop = (not crossed_day) and (bar["low"] <= active["stop"] if buy else bar["high"] >= active["stop"])
+            hit_target = (not crossed_day) and (bar["high"] >= active["target"] if buy else bar["low"] <= active["target"])
+            timed_out = crossed_day or i-active["entry_index"] >= max_hold_bars
             if hit_stop or hit_target or timed_out:
                 if hit_stop:
                     gross_r = -1.0
@@ -220,7 +220,10 @@ def simulate_trades(bars, signals, max_trades_per_day=2, daily_stop_r=1.5,
                 trades.append(trade)
                 day_r += net_r
                 active = None
-        if active is None and i-1 in signals and day_count < max_trades_per_day and day_r > -daily_stop_r:
+        if day is None or day_changed:
+            day, day_r, day_count = current_day, 0.0, 0
+        can_enter = (not had_active) or day_changed
+        if active is None and can_enter and i-1 in signals and day_count < max_trades_per_day and day_r > -daily_stop_r:
             s = signals[i-1]
             entry = b[i]["open"]
             risk = abs(entry-s["stop"])

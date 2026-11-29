@@ -99,6 +99,12 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(trades[0]["exit_reason"],"end_of_data")
         self.assertEqual(trades[0]["exit_time"],b[2]["time"])
 
+    def test_minimum_net_rr_is_checked_at_actual_next_open(self):
+        b=bars_from([(100,101,99,100),(102,103,101,102)])
+        signals={0:{"direction":"BUY","stop":99,"target":104}}
+        trades=simulate_trades(b,signals,min_net_rr=2.0)
+        self.assertEqual(trades,[])
+
     def test_no_reentry_at_open_of_bar_that_closed_previous_trade(self):
         b=bars_from([(100,101,99,100),(100,105,99,104),(104,106,103,105)])
         signals={0:{"direction":"BUY","stop":95,"target":104},

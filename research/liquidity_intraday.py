@@ -670,7 +670,8 @@ def audit_coverage(bars, timeframe_minutes):
             "timeframe_minutes": timeframe_minutes}
 
 
-def _slice_simulation(bars, signals, start_time, end_time, cost_per_side, min_net_rr=0.0):
+def _slice_simulation(bars, signals, start_time, end_time, cost_per_side,
+                      min_net_rr=0.0, daily_stop_r=3.0):
     selected = {}
     for index, signal in signals.items():
         signal_time = _dt(bars[index]["time"])
@@ -679,7 +680,8 @@ def _slice_simulation(bars, signals, start_time, end_time, cost_per_side, min_ne
     # Keep all candles through end_time so any selected trade is replayed chronologically.
     end_index = max(i for i,x in enumerate(bars) if x["_dt"] <= _dt(end_time))
     replay = bars[:end_index+1]
-    trades = simulate_trades(replay, selected, cost_per_side=cost_per_side, min_net_rr=min_net_rr)
+    trades = simulate_trades(replay, selected, cost_per_side=cost_per_side,
+                             min_net_rr=min_net_rr, daily_stop_r=daily_stop_r)
     return [t for t in trades if _dt(t["signal_time"]) > _dt(start_time)]
 
 
@@ -727,13 +729,15 @@ def run_ab_backtest(m5, m15, h1, h4, cost_per_side=0.0, min_net_rr=2.0):
     outputs["cost_sensitivity_method"] = (
         "Signals generated once at base costs and pre-filtered once by base-cost "
         "net RR at the actual next-bar open; the same eligible signal set is "
-        "replayed at every cost level. Daily risk limits remain active."
+        "replayed at every cost level with the daily loss stop disabled so higher "
+        "costs cannot suppress later trades and create a false improvement. "
+        "Single-position sequencing and the daily trade cap remain active."
     )
     for multiplier in (1.0,1.5,2.0):
         outputs["cost_sensitivity"][str(multiplier)+"x"] = {}
         for variant,signals in fixed_eligible.items():
             trades = _slice_simulation(m5,signals,m5[0]["time"],m5[-1]["time"],
-                                       cost_per_side*multiplier,0.0)
+                                       cost_per_side*multiplier,0.0,daily_stop_r=float("inf"))
             outputs["cost_sensitivity"][str(multiplier)+"x"][variant] = performance_metrics(trades)
 
     # Separate cost-aware selection analysis: higher costs may reject setups whose

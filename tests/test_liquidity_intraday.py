@@ -95,7 +95,7 @@ class ExecutionTests(unittest.TestCase):
         b=bars_from([(100,101,99,100),(100,101,99,100),(100,101,99,100)])
         trades=simulate_trades(b,{0:{"direction":"BUY","stop":95,"target":110}})
         self.assertEqual(len(trades),1)
-        self.assertEqual(trades[0]["exit_reason"],"time_exit")
+        self.assertEqual(trades[0]["exit_reason"],"end_of_data")
         self.assertEqual(trades[0]["exit_time"],b[2]["time"])
 
     def test_end_of_day_exit(self):

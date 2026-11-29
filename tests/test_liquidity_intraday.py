@@ -196,30 +196,29 @@ class ZoneValidityTests(unittest.TestCase):
         self.assertFalse(zone_is_active(zone,h1,1))
 
 
-class YahooDataTests(unittest.TestCase):
-    def test_parse_yahoo_chart_and_close_time_conversion(self):
-        from research.download_yahoo import parse_chart
-        start=int(datetime(2026,1,2,tzinfo=timezone.utc).timestamp())
-        n=1000
-        q={"open":[2500.0]*n,"high":[2501.0]*n,"low":[2499.0]*n,"close":[2500.5]*n}
-        payload={"chart":{"result":[{"timestamp":[start+300*i for i in range(n)],
-                 "indicators":{"quote":[q]},"meta":{"exchangeTimezoneName":"UTC"}}],"error":None}}
-        bars,meta=parse_chart(payload)
-        self.assertEqual(len(bars),1000)
+class DukascopyCliConverterTests(unittest.TestCase):
+    def test_bid_ask_combination_and_spread_cost(self):
+        from research.convert_dukascopy_cli import combine_bid_ask
+        stamp=datetime(2026,1,2,tzinfo=timezone.utc)
+        bid={stamp:{"open":2500.0,"high":2502.0,"low":2499.0,"close":2501.0}}
+        ask={stamp:{"open":2500.2,"high":2502.2,"low":2499.2,"close":2501.2}}
+        bars,costs=combine_bid_ask(bid,ask,0.25,0.05)
+        self.assertEqual(bars[0]["open"],2500.1)
         self.assertEqual(bars[0]["time"],"2026-01-02T00:05:00Z")
-        self.assertEqual(meta["exchangeTimezoneName"],"UTC")
+        self.assertAlmostEqual(costs["recommended_cost_per_side"],0.15)
 
-    def test_yahoo_m5_resampling_uses_only_complete_buckets(self):
-        from research.download_yahoo import resample_from_m5
+    def test_complete_m5_buckets_resample_to_m15(self):
+        from research.convert_dukascopy_cli import resample
         start=datetime(2026,1,2,tzinfo=timezone.utc)
-        bars=[]
+        m5=[]
         for i in range(3):
-            bars.append({"time":(start+timedelta(minutes=5*(i+1))).isoformat().replace("+00:00","Z"),
-                         "open":10+i,"high":12+i,"low":9+i,"close":11+i})
-        out=resample_from_m5(bars,15)
+            m5.append({"time":(start+timedelta(minutes=5*(i+1))).isoformat().replace("+00:00","Z"),
+                       "open":10+i,"high":12+i,"low":9+i,"close":11+i})
+        out=resample(m5,15)
         self.assertEqual(len(out),1)
         self.assertEqual(out[0]["time"],"2026-01-02T00:15:00Z")
         self.assertEqual(out[0]["high"],14)
+
 
 class DukascopyDecoderTests(unittest.TestCase):
     def test_decodes_compressed_bid_ask_candle_record(self):

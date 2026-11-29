@@ -20,9 +20,9 @@ on:
       replay_snapshots:
         description: "Overlapping chronological checkpoints across the full replay window"
         required: true
-        default: "2"
+        default: "30"
         type: choice
-        options: ["2", "4", "6", "8", "10", "12"]
+        options: ["10", "20", "30"]
       target_policy:
         description: "Target rule matching the PDF's opposing-zone destination"
         required: true

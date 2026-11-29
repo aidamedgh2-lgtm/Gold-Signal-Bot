@@ -4,9 +4,10 @@ on:
   push:
     branches: [research/liquidity-intraday-v1]
     paths:
-      - "research/**"
-      - "tests/test_liquidity_intraday.py"
-      - ".github/workflows/liquidity-intraday-backtest.yml"
+      - "research/liquidity_intraday.py"
+      - "research/download_twelvedata.py"
+      - "research/run_backtest.py"
+      - "research/convert_dukascopy_cli.py"
   workflow_dispatch:
 
 concurrency:

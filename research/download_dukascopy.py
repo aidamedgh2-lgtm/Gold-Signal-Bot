@@ -10,6 +10,7 @@ import json
 import lzma
 import os
 import struct
+import time
 import urllib.error
 import urllib.request
 from collections import defaultdict
@@ -26,13 +27,25 @@ FRAMES={"M5":5,"M15":15,"H1":60,"H4":240}
 def fetch_side(day, side):
     url=f"{BASE}/{day.year}/{day.month-1:02d}/{day.day:02d}/{side}_candles_min_1.bi5"
     req=urllib.request.Request(url,headers={"User-Agent":"Gold-Liquidity-Research/1.0"})
-    try:
-        with urllib.request.urlopen(req,timeout=30) as response:
-            compressed=response.read()
-    except urllib.error.HTTPError as exc:
-        if exc.code==404:
-            return {}
-        raise RuntimeError(f"Dukascopy {side} HTTP {exc.code} for {day.isoformat()}") from exc
+    last_error=None
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(req,timeout=45) as response:
+                compressed=response.read()
+            last_error=None
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code==404:
+                return {}
+            last_error=exc
+            if exc.code not in (429,500,502,503,504):
+                raise RuntimeError(f"Dukascopy {side} HTTP {exc.code} for {day.isoformat()}") from exc
+        except (TimeoutError, OSError) as exc:
+            last_error=exc
+        if attempt<4:
+            time.sleep(2**(attempt+1))
+    if last_error is not None:
+        raise RuntimeError(f"Dukascopy {side} unavailable after retries for {day.isoformat()}: {last_error}") from last_error
     if not compressed:
         return {}
     raw=lzma.decompress(compressed)

@@ -425,6 +425,17 @@ def main():
             outcome["checkpoint"] = checkpoint_index
             outcome["checkpoint_time_utc"] = point.isoformat()
         execution_outcomes.extend(evaluated)
+        for outcome in evaluated:
+            evaluation = outcome.get("evaluation", {})
+            for source_record in checkpoint_records:
+                if (source_record.get("tf") == outcome.get("timeframe")
+                        and source_record.get("origin_start") == outcome.get("origin_start")):
+                    source_record["evaluation_status"] = evaluation.get("status")
+                    source_record["evaluation_reason"] = evaluation.get("reason", "")
+                    source_record["criterion_results"] = evaluation.get("criteria", {})
+                    source_record["criterion_unknown_reasons"] = evaluation.get("unknown_reasons", {})
+                    source_record["target_origin"] = outcome.get("target_origin")
+                    break
 
     execution_summary = summarize_replay_execution(execution_outcomes)
     execution_summary.update({

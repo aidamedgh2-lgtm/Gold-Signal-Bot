@@ -20,7 +20,7 @@ permissions:
 jobs:
   historical-ab:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,7 +35,7 @@ jobs:
       - name: Download paginated XAU/USD spot M5 history
         env:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
-          BACKTEST_DAYS: "365"
+          BACKTEST_DAYS: "730"
           BACKTEST_END_DATE: "2026-10-30 00:00:00"
           DATA_OUTPUT: research-data
           SPREAD_FALLBACK: "0.25"

@@ -374,6 +374,7 @@ def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
         zone_direction = "bull" if direction == "BUY" else "bear"
         eligible_zones = [z for z in zones if z["direction"] == zone_direction and
                           z["available_index"] <= h1_i and
+                          zone_is_active(z, h1, h1_i) and
                           (bar["low"] <= z["high"] and bar["high"] >= z["low"])]
         if not eligible_zones:
             continue
@@ -509,3 +510,16 @@ def run_ab_backtest(m5, m15, h1, h4, cost_per_side=0.0, min_net_rr=2.0):
                            "timestamp_semantics": "candle close UTC",
                            "holdout_trade_target": 100}
     return outputs
+
+
+def zone_is_active(zone, bars, asof_index):
+    """A demand/supply zone is invalid after a completed H1 close through its distal edge."""
+    b = validate_bars(bars)
+    if asof_index < zone["available_index"] or asof_index >= len(b):
+        return False
+    for i in range(zone["created_index"]+1, asof_index+1):
+        if zone["direction"] == "bull" and b[i]["close"] < zone["low"]:
+            return False
+        if zone["direction"] == "bear" and b[i]["close"] > zone["high"]:
+            return False
+    return True

@@ -4,7 +4,8 @@ from datetime import datetime, timedelta, timezone
 from research.liquidity_intraday import (
     validate_bars, confirmed_pivots, detect_sweep, bullish_engulfing,
     bearish_engulfing, net_rr, simulate_trades, performance_metrics,
-    chronological_split, h4_regime, completed_session_levels,\n    level_is_eligible, record_sweep_once, m15_structure_shift,
+    chronological_split, h4_regime, completed_session_levels,
+    level_is_eligible, record_sweep_once, m15_structure_shift,
 )
 
 

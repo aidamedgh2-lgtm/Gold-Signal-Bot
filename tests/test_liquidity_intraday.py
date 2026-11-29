@@ -77,6 +77,7 @@ class EntryAndRiskTests(unittest.TestCase):
     def test_net_rr_accounts_for_costs(self):
         self.assertAlmostEqual(net_rr(100,99,103,"BUY",0.1),2.63636,places=4)
         self.assertEqual(net_rr(100,101,103,"BUY"),0.0)
+        self.assertEqual(net_rr(100,101,97,"SELL"),0.0)
 
 
 class ExecutionTests(unittest.TestCase):
@@ -98,8 +99,8 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(trades[0]["exit_time"],b[2]["time"])
 
     def test_end_of_day_exit(self):
-        b=bars_from([(100,101,99,100),(100,101,99,100)],step=60)
-        b[1]["time"]=(datetime.fromisoformat(b[0]["time"])+timedelta(days=1)).isoformat()
+        b=bars_from([(100,101,99,100),(100,101,99,100),(100,101,99,100)],step=60)
+        b[2]["time"]=(datetime.fromisoformat(b[0]["time"])+timedelta(days=1)).isoformat()
         trades=simulate_trades(b,{0:{"direction":"BUY","stop":95,"target":110}})
         self.assertEqual(len(trades),1)
         self.assertEqual(trades[0]["exit_reason"],"time_exit")

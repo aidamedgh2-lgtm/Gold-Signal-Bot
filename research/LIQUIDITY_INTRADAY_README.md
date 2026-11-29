@@ -8,3 +8,5 @@ The research foundation includes UTC OHLC validation, confirmed pivots, equal pi
 
 This is not yet an end-to-end multi-timeframe A/B backtest. The orchestration, input data loader, data coverage audit, cost sensitivity and actual historical test still must be implemented before performance claims.
 CI rerun after normalizing the import line.
+
+Fixture correction for completed session levels and structure-shift close-through.

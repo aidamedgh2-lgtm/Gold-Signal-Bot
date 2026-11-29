@@ -631,21 +631,27 @@ def load_ohlc_csv(path):
 def audit_coverage(bars, timeframe_minutes):
     b = validate_bars(bars)
     expected = timeframe_minutes * 60
-    gaps, scheduled_breaks = [], []
+    gaps, scheduled_breaks, weekend_breaks = [], [], []
     for i in range(1, len(b)):
         seconds = (b[i]["_dt"]-b[i-1]["_dt"]).total_seconds()
-        previous = b[i-1]["_dt"]
-        # XAUUSD spot commonly has a short daily maintenance break around 21-23 UTC.
-        daily_break = seconds > expected*1.5 and 45*60 <= seconds <= 90*60 and 21 <= previous.hour <= 23
-        if daily_break:
-            scheduled_breaks.append({"from": b[i-1]["time"], "to": b[i]["time"],
-                                     "duration_minutes": round(seconds/60)})
-        elif seconds > expected*1.5 and seconds < 36*3600:
-            gaps.append({"from": b[i-1]["time"], "to": b[i]["time"],
-                         "missing_intervals_estimate": max(0, round(seconds/expected)-1)})
+        previous, current = b[i-1]["_dt"], b[i]["_dt"]
+        if seconds <= expected*1.5 or seconds > 72*3600:
+            continue
+        weekend_break=(seconds>=12*3600 and previous.weekday() in (4,5) and current.weekday()==6)
+        daily_break=(seconds>expected*1.5 and 45*60<=seconds<=90*60 and 21<=previous.hour<=23)
+        item={"from":b[i-1]["time"],"to":b[i]["time"],
+              "duration_hours":round(seconds/3600,2),
+              "missing_intervals_estimate":max(0,round(seconds/expected)-1)}
+        if weekend_break:
+            weekend_breaks.append(item)
+        elif daily_break:
+            scheduled_breaks.append(item)
+        else:
+            gaps.append(item)
     return {"candles": len(b), "first_close_utc": b[0]["time"],
             "last_close_utc": b[-1]["time"], "intraday_gaps": gaps,
             "scheduled_daily_breaks": scheduled_breaks,
+            "scheduled_weekend_breaks": weekend_breaks,
             "timeframe_minutes": timeframe_minutes}
 
 
@@ -679,6 +685,9 @@ def run_ab_backtest(m5, m15, h1, h4, cost_per_side=0.0, min_net_rr=2.0):
         "M5": audit_coverage(m5,5), "M15": audit_coverage(m15,15),
         "H1": audit_coverage(h1,60), "H4": audit_coverage(h4,240)},
         "splits": {}, "cost_sensitivity": {}, "diagnostics": {}}
+    outputs["split_windows"]={name:{"start":start,"end":end,
+                                   "bars":split[name][1]-split[name][0]}
+                              for name,(start,end) in windows.items()}
     variants = {"A_technical_control": False, "B_liquidity_sweep": True}
     context=prepare_strategy_context(m15,h1,h4)
     generated={}
@@ -704,11 +713,14 @@ def run_ab_backtest(m5, m15, h1, h4, cost_per_side=0.0, min_net_rr=2.0):
             trades = _slice_simulation(m5,signals,m5[0]["time"],m5[-1]["time"],
                                        cost_per_side*multiplier,min_net_rr)
             outputs["cost_sensitivity"][str(multiplier)+"x"][variant] = performance_metrics(trades)
-    holdout_metrics=outputs["splits"].get("holdout",{}).get("B_liquidity_sweep",{}).get("metrics",{})
-    holdout_count=holdout_metrics.get("trades",0)
-    outputs["holdout_sample"]={"B_liquidity_sweep_trades":holdout_count,
-                               "target_trades":100,
-                               "status":"target_met" if holdout_count>=100 else "insufficient_sample"}
+    holdout_split=outputs["splits"].get("holdout",{})
+    outputs["holdout_sample"]={}
+    for variant_name in variants:
+        holdout_metrics=holdout_split.get(variant_name,{}).get("metrics",{})
+        holdout_count=holdout_metrics.get("trades",0)
+        outputs["holdout_sample"][variant_name]={"trades":holdout_count,
+                                                  "target_trades":100,
+                                                  "status":"target_met" if holdout_count>=100 else "insufficient_sample"}
     outputs["settings"] = {"base_cost_per_side_price_units": cost_per_side,
                            "minimum_net_rr": min_net_rr,
                            "timestamp_semantics": "candle close UTC",

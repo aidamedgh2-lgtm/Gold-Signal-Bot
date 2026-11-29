@@ -418,5 +418,32 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(trades,[])
 
 
+class CostStressInvariantTests(unittest.TestCase):
+    def test_higher_cost_cannot_improve_fixed_trade_sample(self):
+        from research.liquidity_intraday import _slice_simulation
+        b=bars_from([
+            (100,101,99,100),   # signal 1
+            (100,101,99,100),   # entry 1
+            (97.2,98,96,97.5),  # stop gap: -2.8R gross
+            (100,101,99,100),   # signal 2
+            (100,103,99,102),   # entry 2 reaches target
+        ])
+        signals={
+            0:{"direction":"BUY","stop":99,"target":110},
+            3:{"direction":"BUY","stop":99,"target":102},
+        }
+        low_cost=_slice_simulation(b,signals,b[0]["time"],b[-1]["time"],0.05,0.0,
+                                   daily_stop_r=float("inf"))
+        high_cost=_slice_simulation(b,signals,b[0]["time"],b[-1]["time"],0.20,0.0,
+                                    daily_stop_r=float("inf"))
+        self.assertEqual([t["entry_time"] for t in low_cost],
+                         [t["entry_time"] for t in high_cost])
+        self.assertEqual(len(low_cost),2)
+        self.assertTrue(all(high["net_r"] <= low["net_r"]
+                            for low,high in zip(low_cost,high_cost)))
+        self.assertLess(sum(t["net_r"] for t in high_cost),
+                        sum(t["net_r"] for t in low_cost))
+
+
 if __name__ == "__main__":
     unittest.main()

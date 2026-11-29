@@ -220,6 +220,15 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(audit["candles"],3)
         self.assertEqual(len(audit["intraday_gaps"]),1)
 
+    def test_coverage_audit_classifies_daily_maintenance_break_separately(self):
+        from research.liquidity_intraday import audit_coverage
+        b=bars_from([(10,11,9,10),(10,11,9,10)],step=5)
+        b[0]["time"]="2026-01-02T21:55:00Z"
+        b[1]["time"]="2026-01-02T23:00:00Z"
+        audit=audit_coverage(b,5)
+        self.assertEqual(audit["intraday_gaps"],[])
+        self.assertEqual(len(audit["scheduled_daily_breaks"]),1)
+
     def test_ab_pipeline_returns_same_split_names_and_metrics(self):
         from research.liquidity_intraday import run_ab_backtest
         m5=bars_from([(100,101,99,100)]*120,step=5)

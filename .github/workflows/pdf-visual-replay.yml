@@ -1,6 +1,8 @@
 name: PDF strategy visual historical replay
 
 on:
+  push:
+    branches: [repair/pdf-visual-replay-v2]
   workflow_dispatch:
     inputs:
       run_mode:
@@ -70,14 +72,14 @@ jobs:
       - name: Run unit and regression tests
         run: python -m unittest discover -s tests -v
       - name: Run one-image OpenRouter smoke test
-        if: inputs.run_mode == 'smoke'
+        if: inputs.run_mode != 'historical'
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           OPENROUTER_VISION_MODEL: nvidia/nemotron-3.5-super-vl:free
           OPENROUTER_MAX_REQUESTS: "1"
           VISION_MAX_TOTAL_REQUESTS: "1"
           GEMINI_CACHE_DIR: .cache/gemini-vision
-        run: python scripts/openrouter_smoke_test.py
+        run: python -m scripts.openrouter_smoke_test
       - name: Run chronological visual replay
         if: inputs.run_mode == 'historical'
         env:

@@ -169,7 +169,7 @@ def validate_zone_result(payload, bars, calibration=None):
     return accepted
 
 def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-lite",
-                        groq_api_key=None, groq_model=None):
+                        openrouter_api_key=None, openrouter_model=None):
     png, calibration = render_market_chart(bars, timeframe)
     prompt = (
         "Act only as a visual annotator for the user's original Supply & Demand "
@@ -206,7 +206,7 @@ def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-l
     payload = generate_json_with_fallback(
         prompt, png, schema,
         gemini_api_key=api_key, gemini_model=model,
-        groq_api_key=groq_api_key, groq_model=groq_model,
+        openrouter_api_key=openrouter_api_key, openrouter_model=openrouter_model,
         timeout=60,
     )
     return validate_zone_result(payload, bars, calibration)

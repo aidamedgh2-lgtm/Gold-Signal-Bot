@@ -172,6 +172,19 @@ class LiquidityLifecycleTests(unittest.TestCase):
         self.assertFalse(record_sweep_once("L1",swept,{"direction":"BUY"}))
         self.assertFalse(record_sweep_once("L2",swept,None))
 
+    def test_fast_structure_shift_matches_confirmed_pivot_timing(self):
+        from research.liquidity_intraday import _m15_shift_fast
+        b=bars_from([(5,6,4,5),(5,7,4,6),(5,8,4,6),(5,10,4,7),
+                     (5,8,4,6),(5,7,4,6),(5,9,4,8),(5,13,4,12)])
+        pivots=confirmed_pivots(b,3,3)
+        highs=sorted((p for p in pivots if p["kind"]=="high"),key=lambda p:p["available_index"])
+        lows=sorted((p for p in pivots if p["kind"]=="low"),key=lambda p:p["available_index"])
+        context={"high_pivots":highs,"low_pivots":lows,
+                 "high_available":[p["available_index"] for p in highs],
+                 "low_available":[p["available_index"] for p in lows]}
+        self.assertFalse(_m15_shift_fast(validate_bars(b),5,"BUY",context))
+        self.assertTrue(_m15_shift_fast(validate_bars(b),7,"BUY",context))
+
     def test_structure_shift_needs_confirmed_pivot(self):
         b=bars_from([(5,6,4,5),(5,7,4,6),(5,8,4,6),(5,10,4,7),
                      (5,8,4,6),(5,7,4,6),(5,9,4,8),(5,13,4,12)])
@@ -193,6 +206,23 @@ class ReportingTests(unittest.TestCase):
         self.assertEqual(set(metrics["monthly"]),{"2026-01","2026-02"})
         split=chronological_split(list(range(100)))
         self.assertEqual(split,{"development":(0,60),"validation":(60,80),"holdout":(80,100)})
+
+
+class H1ZoneDetectionTests(unittest.TestCase):
+    def test_zone_requires_completed_impulse_and_uses_last_opposing_candle(self):
+        from research.liquidity_intraday import h1_demand_supply_zones, zone_is_active
+        rows=[(100,101,99,100.5)]*35
+        rows[25]=(105,110,104,105.5)
+        rows[29]=(105,106,103,104)
+        rows[30]=(104,113,103,112)
+        h1=bars_from(rows,step=60)
+        self.assertEqual(h1_demand_supply_zones(h1[:30]),[])
+        zones=h1_demand_supply_zones(h1)
+        self.assertEqual(len(zones),1)
+        self.assertEqual((zones[0]["low"],zones[0]["high"]),(103,106))
+        self.assertEqual(zones[0]["created_index"],30)
+        self.assertTrue(zone_is_active(zones[0],h1,30))
+        self.assertFalse(zone_is_active(zones[0],h1,31))
 
 
 class ZoneValidityTests(unittest.TestCase):

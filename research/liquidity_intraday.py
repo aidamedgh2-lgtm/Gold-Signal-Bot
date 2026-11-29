@@ -186,7 +186,7 @@ def net_rr(entry, stop, target, direction, cost=0.0):
     return max(0.0, reward-cost) / (risk+cost)
 
 
-def simulate_trades(bars, signals, max_trades_per_day=2, daily_stop_r=1.5,
+def simulate_trades(bars, signals, max_trades_per_day=2, daily_stop_r=3.0,
                     max_hold_bars=288, cost_per_side=0.0, min_net_rr=0.0):
     """Signals keyed by bar index; entry occurs at next bar open. Stop wins ties."""
     b = validate_bars(bars)
@@ -468,15 +468,21 @@ def load_ohlc_csv(path):
 def audit_coverage(bars, timeframe_minutes):
     b = validate_bars(bars)
     expected = timeframe_minutes * 60
-    gaps = []
+    gaps, scheduled_breaks = [], []
     for i in range(1, len(b)):
         seconds = (b[i]["_dt"]-b[i-1]["_dt"]).total_seconds()
-        # Do not classify weekend/market-closure gaps as missing intraday bars.
-        if seconds > expected*1.5 and seconds < 36*3600:
+        previous = b[i-1]["_dt"]
+        # XAUUSD spot commonly has a short daily maintenance break around 21-23 UTC.
+        daily_break = 45*60 <= seconds <= 90*60 and 21 <= previous.hour <= 23
+        if daily_break:
+            scheduled_breaks.append({"from": b[i-1]["time"], "to": b[i]["time"],
+                                     "duration_minutes": round(seconds/60)})
+        elif seconds > expected*1.5 and seconds < 36*3600:
             gaps.append({"from": b[i-1]["time"], "to": b[i]["time"],
                          "missing_intervals_estimate": max(0, round(seconds/expected)-1)})
     return {"candles": len(b), "first_close_utc": b[0]["time"],
             "last_close_utc": b[-1]["time"], "intraday_gaps": gaps,
+            "scheduled_daily_breaks": scheduled_breaks,
             "timeframe_minutes": timeframe_minutes}
 
 

@@ -482,8 +482,6 @@ def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
         j = _latest_index_at_or_before(m5, bar["time"]) + 1
         if j <= 0 or j >= len(m5):
             continue
-        if j == 0:
-            continue
         confirmed = bullish_engulfing(m5[j-1], m5[j]) if direction == "BUY" else bearish_engulfing(m5[j-1], m5[j])
         if not confirmed:
             continue
@@ -499,7 +497,7 @@ def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
                        level_is_eligible(lv,i,bar["close"],tolerance=0.10*(prior_range or 0.0)) and lv["price"] > entry_reference]
         else:
             targets = [lv["price"] for lv in levels if lv["kind"] == opposite_kind and
-                       level_is_eligible(lv,i,bar["close"]) and lv["price"] < entry_reference]
+                       level_is_eligible(lv,i,bar["close"],tolerance=0.10*(prior_range or 0.0)) and lv["price"] < entry_reference]
         if not targets:
             continue
         target = min(targets) if direction == "BUY" else max(targets)

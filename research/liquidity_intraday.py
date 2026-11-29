@@ -555,10 +555,30 @@ def run_ab_backtest(m5, m15, h1, h4, cost_per_side=0.0, min_net_rr=2.0):
             trades = _slice_simulation(m5,signals,m5[0]["time"],m5[-1]["time"],
                                        cost_per_side*multiplier,min_net_rr)
             outputs["cost_sensitivity"][str(multiplier)+"x"][variant] = performance_metrics(trades)
+    holdout_metrics=outputs["splits"].get("holdout",{}).get("B_liquidity_sweep",{}).get("metrics",{})
+    holdout_count=holdout_metrics.get("trades",0)
+    outputs["holdout_sample"]={"B_liquidity_sweep_trades":holdout_count,
+                               "target_trades":100,
+                               "status":"target_met" if holdout_count>=100 else "insufficient_sample"}
     outputs["settings"] = {"base_cost_per_side_price_units": cost_per_side,
                            "minimum_net_rr": min_net_rr,
                            "timestamp_semantics": "candle close UTC",
-                           "holdout_trade_target": 100}
+                           "holdout_trade_target": 100,
+                           "max_trades_per_utc_day": 2,
+                           "risk_assumption_per_trade_pct": 0.5,
+                           "daily_loss_limit_assumption_pct": 1.5,
+                           "daily_stop_r": 3.0,
+                           "risk_model": "R-normalized research simulation; no lot sizing or account-currency PnL",
+                           "h4_regime": "last two confirmed swing highs and lows",
+                           "h1_impulse_body_multiple": 1.5,
+                           "h1_impulse_median_lookback": 20,
+                           "h1_opposing_candle_search_bars": 6,
+                           "pivot_left_right_bars": 3,
+                           "liquidity_sweep_penetration_fraction": 0.05,
+                           "equal_pivot_tolerance_fraction": 0.10,
+                           "liquidity_level_expiry_trading_days": 5,
+                           "fundamental_news_filter": "disabled; no verified historical event calendar",
+                           "volume_usage": "none; spot feed has no consolidated global gold volume"}
     return outputs
 
 

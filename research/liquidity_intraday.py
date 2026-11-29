@@ -5,8 +5,8 @@ No network access, broker execution, AI scoring, or live-alert side effects.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from bisect import bisect_left
+from datetime import datetime, timezone, timedelta
+from bisect import bisect_left, bisect_right
 from statistics import median
 from typing import Iterable
 
@@ -426,87 +426,173 @@ def _m15_shift_fast(bars,index,direction,context):
     return bars[index]["close"]>level if direction=="BUY" else bars[index]["close"]<level
 
 
+def _pending_sweep_valid(pending,index,direction,zone_active,max_bars=4):
+    return bool(pending and direction==pending["direction"] and
+                0 < index-pending["index"] <= max_bars and zone_active)
+
+
+def _find_engulfing_index(m5,m5_times,start_time,deadline,direction):
+    start=bisect_right(m5_times,start_time)
+    end=bisect_left(m5_times,deadline)
+    for j in range(start,min(end,len(m5))):
+        valid=bullish_engulfing(m5[j-1],m5[j]) if direction=="BUY" else bearish_engulfing(m5[j-1],m5[j])
+        if valid:
+            return j
+    return None
+
+
 def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
                      cost_per_side=0.0, min_net_rr=2.0, execution_buffer_fraction=0.05,
-                     context=None):
-    """Create M5-indexed signals from fully closed, close-timestamped OHLC bars.
+                     context=None, diagnostics=None, sweep_to_mss_max_bars=4,
+                     m5_confirmation_window_minutes=60):
+    """Generate close-confirmed M5 entries from M15/H1/H4 context.
 
-    Input timestamps represent candle CLOSE times in UTC. Entry is the next M5
-    candle open. A/B differs only by the mandatory liquidity sweep requirement.
+    B model stores a reclaimed M15 liquidity sweep and waits up to four M15 bars
+    for a later structure-shift close. Both models then wait up to 60 minutes
+    for a completed M5 engulfing candle. Entry is the following M5 open.
     """
     m5, m15, h1, h4 = [validate_bars(x) for x in (m5_bars, m15_bars, h1_bars, h4_bars)]
     if any(b[i]["_dt"] <= b[i-1]["_dt"] for b in (m5,m15,h1,h4) for i in range(1,len(b))):
         raise ValueError("timeframes must be strictly chronological")
     context=context or prepare_strategy_context(m15,h1,h4)
     zones,levels=context["zones"],context["levels"]
-    signals = {}
-    swept_ids = set()
-    for i, bar in enumerate(m15):
-        h4_i = _latest_index_at_or_before(h4, bar["time"])
-        h1_i = _latest_index_at_or_before(h1, bar["time"])
-        if h4_i < 0 or h1_i < 0:
+    m5_times=[x["_dt"] for x in m5]
+    stats={"m15_bars":len(m15),"h4_bull_bars":0,"h4_bear_bars":0,
+           "zone_interactions":0,"m15_structure_shifts":0,"sweep_events":0,
+           "sequential_sweep_mss_confirmations":0,"m5_engulf_confirmations":0,
+           "eligible_target_candidates":0,"rr_qualified_setups":0,"signals":0}
+    signals={}
+    swept_ids=set()
+    pending=None
+    for i,bar in enumerate(m15):
+        h4_i=_latest_index_at_or_before(h4,bar["time"])
+        h1_i=_latest_index_at_or_before(h1,bar["time"])
+        if h4_i<0 or h1_i<0:
+            pending=None
             continue
         if h4_i not in context["h4_regime_cache"]:
             context["h4_regime_cache"][h4_i]=h4_regime(h4,h4_i)
-        regime = context["h4_regime_cache"][h4_i]
-        if regime not in ("bull", "bear"):
+        regime=context["h4_regime_cache"][h4_i]
+        if regime not in ("bull","bear"):
+            pending=None
             continue
-        direction = "BUY" if regime == "bull" else "SELL"
-        zone_direction = "bull" if direction == "BUY" else "bear"
-        eligible_zones = [z for z in zones if z["direction"] == zone_direction and
-                          z["available_index"] <= h1_i and
-                          zone_is_active(z, h1, h1_i) and
-                          (bar["low"] <= z["high"] and bar["high"] >= z["low"])]
-        if not eligible_zones:
-            continue
-        zone = eligible_zones[-1]
-        if not _m15_shift_fast(m15, i, direction, context):
-            continue
-        prior_range = median_range(m15, i, 20)
-        sweep = None
-        swept_level = None
+        direction="BUY" if regime=="bull" else "SELL"
+        stats["h4_bull_bars" if direction=="BUY" else "h4_bear_bars"]+=1
+        zone_direction="bull" if direction=="BUY" else "bear"
+        active_zones=[z for z in zones if z["direction"]==zone_direction and
+                      z["available_index"]<=h1_i and zone_is_active(z,h1,h1_i)]
+        current_touch=[z for z in active_zones if bar["low"]<=z["high"] and bar["high"]>=z["low"]]
+        if current_touch:
+            stats["zone_interactions"]+=1
+        prior_range=median_range(m15,i,20)
+        zone=None
+        sweep=None
+        swept_level=None
+        setup_index=i
+        sweep_range=prior_range
+        setup=False
+
         if require_sweep:
-            candidates = [lv for lv in levels if lv["available_index"] <= i and
-                          level_is_eligible(lv, i, bar["close"], tolerance=0.10*(prior_range or 0.0)) and
-                          lv["kind"] == ("SSL" if direction == "BUY" else "BSL")]
-            for lv in candidates:
-                candidate = detect_sweep(bar, lv, prior_range)
-                if candidate:
-                    level_id = (lv["kind"], lv["source"], lv.get("origin_index",lv["available_index"]), lv["price"])
-                    if record_sweep_once(level_id, swept_ids, candidate):
-                        sweep, swept_level = candidate, lv
-                        break
-            if sweep is None:
+            pending_zone_active=bool(pending and zone_is_active(pending["zone"],h1,h1_i))
+            if pending and not _pending_sweep_valid(pending,i,direction,pending_zone_active,sweep_to_mss_max_bars):
+                pending=None
+            if pending and _m15_shift_fast(m15,i,direction,context):
+                zone=pending["zone"]
+                sweep=pending["sweep"]
+                swept_level=pending["swept_level"]
+                sweep_range=pending["median_range"]
+                setup=True
+                stats["m15_structure_shifts"]+=1
+                stats["sequential_sweep_mss_confirmations"]+=1
+                pending=None
+            if not setup:
+                if pending is None and current_touch:
+                    wanted="SSL" if direction=="BUY" else "BSL"
+                    candidates=[lv for lv in levels if lv["kind"]==wanted and
+                                lv["available_index"]<=i<=lv["expires_index"] and
+                                level_is_eligible(lv,i,bar["close"],tolerance=0.10*(prior_range or 0.0))]
+                    for lv in candidates:
+                        candidate=detect_sweep(bar,lv,prior_range)
+                        if candidate:
+                            level_id=(lv["kind"],lv["source"],lv.get("origin_index",lv["available_index"]),lv["price"])
+                            if record_sweep_once(level_id,swept_ids,candidate):
+                                pending={"index":i,"direction":direction,"sweep":candidate,
+                                         "swept_level":lv,"zone":current_touch[-1],
+                                         "median_range":prior_range}
+                                stats["sweep_events"]+=1
+                                break
                 continue
-        # Require a completed M5 engulfing candle after the M15 confirmation.
-        j = _latest_index_at_or_before(m5, bar["time"]) + 1
-        if j <= 0 or j >= len(m5):
+        else:
+            if not current_touch or not _m15_shift_fast(m15,i,direction,context):
+                continue
+            zone=current_touch[-1]
+            setup=True
+            stats["m15_structure_shifts"]+=1
+
+        if not setup or zone is None:
             continue
-        confirmed = bullish_engulfing(m5[j-1], m5[j]) if direction == "BUY" else bearish_engulfing(m5[j-1], m5[j])
-        if not confirmed:
+        pivot_points=context["high_pivots"] if direction=="BUY" else context["low_pivots"]
+        pivot_available=context["high_available"] if direction=="BUY" else context["low_available"]
+        pivot_pos=bisect_left(pivot_available,i)-1
+        if pivot_pos<0:
             continue
-        entry_reference = m5[j]["close"]
-        buffer = (prior_range or 0.0) * execution_buffer_fraction
+        pivot_level=pivot_points[pivot_pos]["price"]
+        deadline=bar["_dt"]+timedelta(minutes=m5_confirmation_window_minutes)
+        j=_find_engulfing_index(m5,m5_times,bar["_dt"],deadline,direction)
+        if j is None:
+            continue
+        # The setup remains valid only while the higher-timeframe regime, H1 zone,
+        # and broken M15 structure remain intact at the M5 confirmation close.
+        confirm_time=m5[j]["time"]
+        confirm_h4_i=_latest_index_at_or_before(h4,confirm_time)
+        confirm_h1_i=_latest_index_at_or_before(h1,confirm_time)
+        if confirm_h4_i<0 or confirm_h1_i<0:
+            continue
+        if confirm_h4_i not in context["h4_regime_cache"]:
+            context["h4_regime_cache"][confirm_h4_i]=h4_regime(h4,confirm_h4_i)
+        confirm_regime=context["h4_regime_cache"][confirm_h4_i]
+        if confirm_regime!=regime or not zone_is_active(zone,h1,confirm_h1_i):
+            continue
+        confirm_m15_i=_latest_index_at_or_before(m15,confirm_time)
+        invalidated=False
+        for k in range(i+1,confirm_m15_i+1):
+            if (direction=="BUY" and m15[k]["close"]<=pivot_level) or (direction=="SELL" and m15[k]["close"]>=pivot_level):
+                invalidated=True
+                break
+        if invalidated:
+            continue
+        stats["m5_engulf_confirmations"]+=1
+        entry_reference=m5[j]["close"]
+        buffer=(sweep_range or prior_range or 0.0)*execution_buffer_fraction
         if sweep:
-            stop = sweep["extreme"]-buffer if direction == "BUY" else sweep["extreme"]+buffer
+            stop=sweep["extreme"]-buffer if direction=="BUY" else sweep["extreme"]+buffer
         else:
-            stop = zone["low"]-buffer if direction == "BUY" else zone["high"]+buffer
-        opposite_kind = "BSL" if direction == "BUY" else "SSL"
-        if direction == "BUY":
-            targets = [lv["price"] for lv in levels if lv["kind"] == opposite_kind and
-                       level_is_eligible(lv,i,bar["close"],tolerance=0.10*(prior_range or 0.0)) and lv["price"] > entry_reference]
-        else:
-            targets = [lv["price"] for lv in levels if lv["kind"] == opposite_kind and
-                       level_is_eligible(lv,i,bar["close"],tolerance=0.10*(prior_range or 0.0)) and lv["price"] < entry_reference]
-        if not targets:
+            stop=zone["low"]-buffer if direction=="BUY" else zone["high"]+buffer
+        opposite_kind="BSL" if direction=="BUY" else "SSL"
+        tolerance=0.10*(prior_range or 0.0)
+        targets=[lv["price"] for lv in levels if lv["kind"]==opposite_kind and
+                 level_is_eligible(lv,i,bar["close"],tolerance=tolerance) and
+                 (lv["price"]>entry_reference if direction=="BUY" else lv["price"]<entry_reference)]
+        targets=sorted(set(targets),reverse=(direction=="SELL"))
+        stats["eligible_target_candidates"]+=len(targets)
+        target=None
+        for candidate_target in targets:
+            if net_rr(entry_reference,stop,candidate_target,direction,cost_per_side)>=min_net_rr:
+                target=candidate_target
+                break
+        if target is None:
             continue
-        target = min(targets) if direction == "BUY" else max(targets)
-        if net_rr(entry_reference, stop, target, direction, cost_per_side) < min_net_rr:
+        stats["rr_qualified_setups"]+=1
+        if j in signals:
             continue
-        signals[j] = {"direction": direction, "stop": stop, "target": target,
-                      "require_sweep": require_sweep, "sweep": sweep,
-                      "swept_level": swept_level, "zone": zone,
-                      "m15_signal_time": bar["time"], "regime": regime}
+        signals[j]={"direction":direction,"stop":stop,"target":target,
+                    "require_sweep":require_sweep,"sweep":sweep,
+                    "swept_level":swept_level,"zone":zone,
+                    "m15_signal_time":bar["time"],"regime":regime,
+                    "m15_pivot_level":pivot_level,"confirmation_time":confirm_time}
+        stats["signals"]+=1
+    if diagnostics is not None:
+        diagnostics.update(stats)
     return signals
 
 

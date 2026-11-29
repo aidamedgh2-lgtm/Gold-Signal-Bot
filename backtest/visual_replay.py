@@ -28,9 +28,9 @@ from strategy_fidelity import (
 API = "https://api.twelvedata.com/time_series"
 KEY = os.environ.get("TWELVEDATA_API_KEY", "").strip()
 AI = os.environ.get("GEMINI_API_KEY", "").strip()
-GROQ_AI = os.environ.get("GROQ_API_KEY", "").strip()
+OPENROUTER_AI = os.environ.get("OPENROUTER_API_KEY", "").strip()
 MODEL = os.environ.get("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
-GROQ_MODEL = os.environ.get("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
+OPENROUTER_MODEL = os.environ.get("OPENROUTER_VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free")
 SYMBOL = "XAU/USD"
 # PDF hierarchy: largest to smallest. These are all required for the MTF audit.
 TFS = [
@@ -210,8 +210,8 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     if not KEY:
         raise SystemExit("Missing TWELVEDATA_API_KEY")
-    if not AI and not GROQ_AI:
-        raise SystemExit("Missing both free vision credentials: GEMINI_API_KEY and GROQ_API_KEY")
+    if not AI and not OPENROUTER_AI:
+        raise SystemExit("Missing both free vision credentials: GEMINI_API_KEY and OPENROUTER_API_KEY")
     days = int(os.getenv("REPLAY_DAYS") or "90")
     count = int(os.getenv("REPLAY_SNAPSHOTS") or "2")
     if not 7 <= days <= 90 or not 2 <= count <= 12:
@@ -264,7 +264,7 @@ def main():
             try:
                 zones = detect_visual_zones(
                     window, label, AI, MODEL,
-                    groq_api_key=GROQ_AI, groq_model=GROQ_MODEL,
+                    openrouter_api_key=OPENROUTER_AI, openrouter_model=OPENROUTER_MODEL,
                 )
                 time.sleep(4.5)
                 if not zones:
@@ -276,7 +276,7 @@ def main():
                     candidate = {**zone, "tf": label, "created": zone["origin_start"]}
                     review = assess_candidate(
                         window, candidate, AI, MODEL,
-                        groq_api_key=GROQ_AI, groq_model=GROQ_MODEL,
+                        openrouter_api_key=OPENROUTER_AI, openrouter_model=OPENROUTER_MODEL,
                     )
                     agreed = (
                         review["departure"] == zone["departure"]
@@ -362,7 +362,7 @@ def main():
                 if ("429" in message or "RESOURCE_EXHAUSTED" in message
                         or "QUOTA EXCEEDED" in message or "RATE LIMIT" in message
                         or "GEMINI_BUDGET_EXHAUSTED" in message
-                        or "GROQ_BUDGET_EXHAUSTED" in message
+                        or "OPENROUTER_BUDGET_EXHAUSTED" in message
                         or "VISION_TOTAL_BUDGET_EXHAUSTED" in message):
                     ai_quota_blocked = True
                     print("AI quota circuit breaker activated; remaining checkpoints will be recorded as blocked.")
@@ -452,18 +452,18 @@ def main():
     error_count = counts.get("ERROR", 0)
     summary = {
         "provider": "Twelve Data",
-        "vision_provider": "Gemini primary with Groq Qwen vision fallback (free-tier capped)",
+        "vision_provider": "Gemini primary with OpenRouter Nemotron Super VL vision fallback (free-tier capped)",
         "vision_provider_usage": provider_usage(),
         "gemini_request_usage": request_usage(),
         "configured_vision_providers": [
-            name for name, configured in (("gemini", bool(AI)), ("groq", bool(GROQ_AI)))
+            name for name, configured in (("gemini", bool(AI)), ("openrouter", bool(OPENROUTER_AI)))
             if configured
         ],
         "symbol": SYMBOL,
         "requested_replay_days": days,
         "checkpoints": count,
         "model": MODEL,
-        "groq_model": GROQ_MODEL,
+        "openrouter_model": OPENROUTER_MODEL,
         "timeframes": [label for _interval, label, _delta in TFS],
         "replay_start_utc": replay_start.isoformat(),
         "last_common_closed_checkpoint_utc": checkpoints[-1].isoformat(),

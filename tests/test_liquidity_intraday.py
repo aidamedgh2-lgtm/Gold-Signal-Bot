@@ -432,7 +432,7 @@ class CostStressInvariantTests(unittest.TestCase):
             0:{"direction":"BUY","stop":99,"target":110},
             3:{"direction":"BUY","stop":99,"target":102},
         }
-        low_cost=_slice_simulation(b,signals,b[0]["time"],b[-1]["time"],0.05,0.0,
+        low_cost=_slice_simulation(b,signals,(datetime.fromisoformat(b[0]["time"])-timedelta(microseconds=1)).isoformat(),b[-1]["time"],0.05,0.0,
                                    daily_stop_r=float("inf"))
         high_cost=_slice_simulation(b,signals,b[0]["time"],b[-1]["time"],0.20,0.0,
                                     daily_stop_r=float("inf"))

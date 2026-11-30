@@ -434,7 +434,7 @@ class CostStressInvariantTests(unittest.TestCase):
         }
         low_cost=_slice_simulation(b,signals,(datetime.fromisoformat(b[0]["time"])-timedelta(microseconds=1)).isoformat(),b[-1]["time"],0.05,0.0,
                                    daily_stop_r=float("inf"))
-        high_cost=_slice_simulation(b,signals,b[0]["time"],b[-1]["time"],0.20,0.0,
+        high_cost=_slice_simulation(b,signals,(datetime.fromisoformat(b[0]["time"])-timedelta(microseconds=1)).isoformat(),b[-1]["time"],0.20,0.0,
                                     daily_stop_r=float("inf"))
         self.assertEqual([t["entry_time"] for t in low_cost],
                          [t["entry_time"] for t in high_cost])

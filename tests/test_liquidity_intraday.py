@@ -421,13 +421,13 @@ class PipelineTests(unittest.TestCase):
 class CostStressInvariantTests(unittest.TestCase):
     def test_higher_cost_cannot_improve_fixed_trade_sample(self):
         from research.liquidity_intraday import _slice_simulation
-        b=bars_from([
+        b=validate_bars(bars_from([
             (100,101,99,100),   # signal 1
             (100,101,99,100),   # entry 1
             (97.2,98,96,97.5),  # stop gap: -2.8R gross
             (100,101,99,100),   # signal 2
             (100,103,99,102),   # entry 2 reaches target
-        ])
+        ]))
         signals={
             0:{"direction":"BUY","stop":99,"target":110},
             3:{"direction":"BUY","stop":99,"target":102},

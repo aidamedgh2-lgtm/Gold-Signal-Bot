@@ -2,7 +2,7 @@ name: A strategy refinement parameter stability
 
 on:
   push:
-    branches: [research/refine-a-parameter-stability-v1]
+    branches: [research/refine-a-parameter-stability-v1, audit/backtest-causality-v1]
     paths:
       - "research/liquidity_intraday.py"
       - "research/refine_a.py"

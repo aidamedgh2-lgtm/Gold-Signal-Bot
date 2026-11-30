@@ -695,7 +695,7 @@ def run_ab_backtest(m5, m15, h1, h4, cost_per_side=0.0, min_net_rr=2.0):
         a, z = split[name]
         if z <= a:
             continue
-        start_time = m5[max(0,a-1)]["time"]
+        start_time = (m5[a]["_dt"] - timedelta(microseconds=1)).isoformat() if a == 0 else m5[a-1]["time"]
         end_time = m5[z-1]["time"]
         windows[name] = (start_time, end_time)
     outputs = {"coverage": {
@@ -736,7 +736,7 @@ def run_ab_backtest(m5, m15, h1, h4, cost_per_side=0.0, min_net_rr=2.0):
     for multiplier in (1.0,1.5,2.0):
         outputs["cost_sensitivity"][str(multiplier)+"x"] = {}
         for variant,signals in fixed_eligible.items():
-            trades = _slice_simulation(m5,signals,m5[0]["time"],m5[-1]["time"],
+            trades = _slice_simulation(m5,signals,(m5[0]["_dt"]-timedelta(microseconds=1)).isoformat(),m5[-1]["time"],
                                        cost_per_side*multiplier,0.0,daily_stop_r=float("inf"))
             outputs["cost_sensitivity"][str(multiplier)+"x"][variant] = performance_metrics(trades)
 

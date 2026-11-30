@@ -483,6 +483,21 @@ def _find_engulfing_index(m5,m5_times,start_time,deadline,direction):
     return None
 
 
+def _select_target_level(context, direction, index, close, tolerance, entry_reference,
+                        stop, cost_per_side, min_net_rr):
+    """Select the nearest still-eligible opposing liquidity level at confirmation time."""
+    kind = "BSL" if direction == "BUY" else "SSL"
+    levels = _eligible_liquidity_levels(context, kind, index, close, tolerance)
+    prices = [lv["price"] for lv in levels
+              if (lv["price"] > entry_reference if direction == "BUY"
+                  else lv["price"] < entry_reference)]
+    prices = sorted(set(prices), reverse=(direction == "SELL"))
+    for price in prices:
+        if net_rr(entry_reference, stop, price, direction, cost_per_side) >= min_net_rr:
+            return price
+    return None
+
+
 def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
                      cost_per_side=0.0, min_net_rr=2.0, execution_buffer_fraction=0.05,
                      context=None, diagnostics=None, sweep_to_mss_max_bars=4,
@@ -607,18 +622,19 @@ def generate_signals(m5_bars, m15_bars, h1_bars, h4_bars, require_sweep=True,
             stop=sweep["extreme"]-buffer if direction=="BUY" else sweep["extreme"]+buffer
         else:
             stop=zone["low"]-buffer if direction=="BUY" else zone["high"]+buffer
+        # Revalidate opposing liquidity at the M15 bar containing the M5
+        # confirmation close. A target swept/broken while waiting for engulfing
+        # must not remain available merely because it existed at setup time.
+        confirm_bar=m15[confirm_m15_i]
+        confirm_range=median_range(m15,confirm_m15_i,20)
+        tolerance=0.10*(confirm_range or 0.0)
         opposite_kind="BSL" if direction=="BUY" else "SSL"
-        tolerance=0.10*(prior_range or 0.0)
-        target_levels=_eligible_liquidity_levels(context,opposite_kind,i,bar["close"],tolerance)
-        targets=[lv["price"] for lv in target_levels
-                 if (lv["price"]>entry_reference if direction=="BUY" else lv["price"]<entry_reference)]
-        targets=sorted(set(targets),reverse=(direction=="SELL"))
-        stats["eligible_target_candidates"]+=len(targets)
-        target=None
-        for candidate_target in targets:
-            if net_rr(entry_reference,stop,candidate_target,direction,cost_per_side)>=min_net_rr:
-                target=candidate_target
-                break
+        target_levels=_eligible_liquidity_levels(
+            context,opposite_kind,confirm_m15_i,confirm_bar["close"],tolerance)
+        stats["eligible_target_candidates"]+=len(target_levels)
+        target=_select_target_level(
+            context,direction,confirm_m15_i,confirm_bar["close"],tolerance,
+            entry_reference,stop,cost_per_side,min_net_rr)
         if target is None:
             continue
         stats["rr_qualified_setups"]+=1

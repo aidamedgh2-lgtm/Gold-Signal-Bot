@@ -45,3 +45,5 @@ jobs:
             research-data/XAUUSD_M15.csv
           if-no-files-found: error
           retention-days: 30
+
+# Trigger initial isolated tournament after workflow registration.

@@ -1,0 +1,59 @@
+name: A strategy refinement parameter stability
+
+on:
+  push:
+    branches: [research/refine-a-parameter-stability-v1]
+    paths:
+      - "research/liquidity_intraday.py"
+      - "research/refine_a.py"
+      - "research/download_twelvedata.py"
+      - "research/convert_dukascopy_cli.py"
+      - "tests/test_liquidity_intraday.py"
+      - ".github/workflows/refine-a.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: refine-a-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  refine-a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile and run deterministic regression tests
+        run: |
+          python -m py_compile research/liquidity_intraday.py research/refine_a.py research/run_backtest.py research/convert_dukascopy_cli.py research/download_twelvedata.py tests/test_liquidity_intraday.py
+          python -m unittest discover -s tests -p 'test_liquidity_intraday.py' -v
+      - name: Download paginated XAU/USD spot M5 history
+        env:
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+          BACKTEST_DAYS: "730"
+          BACKTEST_END_DATE: "2026-10-30 00:00:00"
+          DATA_OUTPUT: research-data
+          SPREAD_FALLBACK: "0.25"
+          SLIPPAGE_PER_SIDE: "0.05"
+        run: python research/download_twelvedata.py
+      - name: Run baseline and guarded A refinement search
+        run: |
+          COST=$(python -c "import json; print(json.load(open('research-data/costs.json'))['recommended_cost_per_side'])")
+          python research/run_backtest.py --m5 research-data/XAUUSD_M5.csv --m15 research-data/XAUUSD_M15.csv --h1 research-data/XAUUSD_H1.csv --h4 research-data/XAUUSD_H4.csv --cost-per-side "$COST" --min-net-rr 2.0 --out research-output/baseline
+          python research/refine_a.py --m5 research-data/XAUUSD_M5.csv --m15 research-data/XAUUSD_M15.csv --h1 research-data/XAUUSD_H1.csv --h4 research-data/XAUUSD_H4.csv --cost-per-side "$COST" --min-net-rr 2.0 --out research-output/a-refinement.json
+      - name: Upload baseline, refinement report and source data
+        uses: actions/upload-artifact@v4
+        with:
+          name: a-refinement-parameter-stability
+          path: |
+            research-output/
+            research-data/
+          if-no-files-found: error
+          retention-days: 30

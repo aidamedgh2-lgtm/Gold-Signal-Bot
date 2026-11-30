@@ -413,10 +413,12 @@ def _latest_index_at_or_before(bars, timestamp):
 
 
 
-def prepare_strategy_context(m15_bars,h1_bars,h4_bars):
-    """Precompute static pivots, zones and liquidity pools once for all A/B cost runs."""
+def prepare_strategy_context(m15_bars,h1_bars,h4_bars,h1_body_multiple=1.5):
+    """Precompute causal pivots, zones and liquidity pools for one parameter set."""
+    if h1_body_multiple <= 0:
+        raise ValueError("h1_body_multiple must be positive")
     m15,h1,h4=[validate_bars(x) for x in (m15_bars,h1_bars,h4_bars)]
-    zones=h1_demand_supply_zones(h1)
+    zones=h1_demand_supply_zones(h1,body_multiple=h1_body_multiple)
     levels=build_pivot_liquidity_levels(m15)
     levels+=completed_session_levels(m15,"day")
     levels+=completed_session_levels(m15,"week")

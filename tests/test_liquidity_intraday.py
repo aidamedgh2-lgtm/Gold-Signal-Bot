@@ -180,6 +180,28 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(trades[0]["exit_time"],b[1]["time"])
 
 
+class TargetRevalidationTests(unittest.TestCase):
+    def test_target_must_still_be_eligible_at_confirmation(self):
+        from research.liquidity_intraday import _select_target_level
+        consumed={"kind":"BSL","price":110,"available_index":1,"expires_index":20}
+        untouched={"kind":"BSL","price":115,"available_index":1,"expires_index":20}
+        context={"levels_by_kind":{"BSL":[consumed,untouched],"SSL":[]},
+                 "levels_available":{"BSL":[1,1],"SSL":[]},
+                 "levels_expiry":{"BSL":[20,20],"SSL":[]}}
+        # Confirmation close has already broken 110; only 115 remains a valid target.
+        target=_select_target_level(context,"BUY",5,111,0.1,105,100,0.0,2.0)
+        self.assertEqual(target,115)
+
+    def test_no_target_when_all_opposing_levels_were_consumed(self):
+        from research.liquidity_intraday import _select_target_level
+        consumed={"kind":"BSL","price":110,"available_index":1,"expires_index":20}
+        context={"levels_by_kind":{"BSL":[consumed],"SSL":[]},
+                 "levels_available":{"BSL":[1],"SSL":[]},
+                 "levels_expiry":{"BSL":[20],"SSL":[]}}
+        target=_select_target_level(context,"BUY",5,111,0.1,105,100,0.0,2.0)
+        self.assertIsNone(target)
+
+
 class LiquidityLevelIndexTests(unittest.TestCase):
     def test_level_index_returns_only_available_unexpired_levels(self):
         from research.liquidity_intraday import _eligible_liquidity_levels

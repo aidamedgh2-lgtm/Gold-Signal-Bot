@@ -1,0 +1,47 @@
+name: XAUUSD strategy discovery tournament
+on:
+  push:
+    branches: [research/strategy-discovery-v1]
+    paths: ["research/strategy_tournament.py", "research/download_twelvedata.py", "research/convert_dukascopy_cli.py", ".github/workflows/strategy-discovery.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: strategy-discovery-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tournament:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile research code
+        run: python -m py_compile research/strategy_tournament.py research/download_twelvedata.py research/convert_dukascopy_cli.py
+      - name: Download two years of spot gold M5 and resample
+        env:
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+          BACKTEST_DAYS: "730"
+          DATA_OUTPUT: research-data
+          SPREAD_FALLBACK: "0.25"
+          SLIPPAGE_PER_SIDE: "0.05"
+        run: python research/download_twelvedata.py
+      - name: Run predeclared strategy-family tournament
+        run: |
+          COST=$(python -c "import json; print(json.load(open('research-data/costs.json'))['recommended_cost_per_side'])")
+          python research/strategy_tournament.py --m15 research-data/XAUUSD_M15.csv --cost-per-side "$COST" --out research-output/strategy-tournament.json
+      - name: Upload reproducible report and input data
+        uses: actions/upload-artifact@v4
+        with:
+          name: xauusd-strategy-discovery
+          path: |
+            research-output/strategy-tournament.json
+            research-data/coverage.json
+            research-data/costs.json
+            research-data/XAUUSD_M15.csv
+          if-no-files-found: error
+          retention-days: 30

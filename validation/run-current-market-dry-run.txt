@@ -1,0 +1,1 @@
+One-off bounded current-market visual dry-run. No Telegram or broker execution.

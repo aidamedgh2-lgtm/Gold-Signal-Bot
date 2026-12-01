@@ -21,7 +21,7 @@ Source: user's original 143-page PDF, «المضغوط (1).pdf». See [STRATEGY_
 
 ## Fidelity constraints
 - Departure and approach are separate visual judgments.
-- The detector and second-pass visual reviewer must use different AI providers; otherwise the candidate remains unconfirmed.
+- Prefer a different AI provider for the second-pass review. If it fails, a second call to the detector provider may be used only as a disclosed fallback; record the actual provider/model and never label that fallback independent. If all review providers fail, the candidate remains unresolved.
 - The PDF's final approach examples mention a path resembling 7 or 8; its exact geometry is not formally defined, so AI must use uncertainty rather than inventing a numeric rule.
 - Consecutive candles in one continuous touch are one visit.
 - Fresh/unvisited and first return receive 2 visit points.

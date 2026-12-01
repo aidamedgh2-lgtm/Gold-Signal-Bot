@@ -27,7 +27,7 @@ Source: user's original 143-page PDF, «المضغوط (1).pdf». See [STRATEGY_
 - Duration counts zone-touching candles, not base-formation candles.
 - Do not substitute ATR/OHLC proxies for visual judgments.
 - Do not use arbitrary R-multiple targets; the target is the opposing destination reached by the first move.
-- Do not impose an M15 confirmation-candle rule absent from the PDF.
+- The PDF itself does not require M15 confirmation; the user has explicitly approved the separate M15 engulfing-and-close entry gate documented in `STRATEGY_REFERENCE.md`. It is mandatory before entry, but it is not a seventh scoring criterion and adds no points.
 - The PDF does not fully specify numerical zone thickness, a universal entry point within the zone, or how to reconcile conflicting D1/H4 duration counts. Mark these unknown.
 - No EMA/RSI/ICT rule may replace or veto the six criteria.
 

@@ -1,0 +1,57 @@
+import unittest
+
+from services.pdf_target_selection import choose_prior_opposing_destination
+
+
+class PdfTargetSelectionTests(unittest.TestCase):
+    def setUp(self):
+        self.zone = {
+            "tf": "H1", "direction": "DEMAND", "low": 100.0, "high": 101.0,
+            "origin_start": "2026-01-01 10:00:00",
+        }
+        self.bars = {
+            "H1": [
+                {"time": "2026-01-01 10:00:00", "low": 100.0, "high": 101.0},
+                {"time": "2026-01-01 11:00:00", "low": 101.5, "high": 103.0},
+                {"time": "2026-01-01 12:00:00", "low": 104.0, "high": 106.0},
+                {"time": "2026-01-01 13:00:00", "low": 103.0, "high": 105.0},
+                {"time": "2026-01-01 14:00:00", "low": 100.5, "high": 102.0},
+                {"time": "2026-01-01 15:00:00", "low": 99.0, "high": 101.0},
+            ]
+        }
+
+    def test_selects_first_opposing_zone_actually_reached_before_return(self):
+        first = {
+            "status": "VISUAL_REVIEW_AGREED", "direction": "SUPPLY",
+            "low": 104.0, "high": 105.0, "origin_start": "2026-01-01 11:00:00",
+        }
+        second = {
+            "status": "VISUAL_REVIEW_AGREED", "direction": "SUPPLY",
+            "low": 102.0, "high": 103.0, "origin_start": "2026-01-01 11:00:00",
+        }
+        # Both zones are touched, but the second is reached earlier in the path.
+        selected = choose_prior_opposing_destination(self.zone, [first, second], self.bars)
+        self.assertIs(selected, second)
+
+    def test_ignores_opposing_zone_never_reached(self):
+        unreachable = {
+            "status": "VISUAL_REVIEW_AGREED", "direction": "SUPPLY",
+            "low": 110.0, "high": 111.0, "origin_start": "2026-01-01 11:00:00",
+        }
+        self.assertIsNone(choose_prior_opposing_destination(self.zone, [unreachable], self.bars))
+
+    def test_ignores_zone_reached_only_after_source_zone_return(self):
+        late = {
+            "status": "VISUAL_REVIEW_AGREED", "direction": "SUPPLY",
+            "low": 99.0, "high": 100.0, "origin_start": "2026-01-01 11:00:00",
+        }
+        self.assertIsNone(choose_prior_opposing_destination(self.zone, [late], self.bars))
+
+    def test_requires_source_origin_in_timeframe_history(self):
+        self.assertIsNone(choose_prior_opposing_destination(
+            dict(self.zone, origin_start="2025-12-31 10:00:00"), [], self.bars
+        ))
+
+
+if __name__ == "__main__":
+    unittest.main()

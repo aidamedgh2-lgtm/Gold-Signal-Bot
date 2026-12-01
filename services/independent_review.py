@@ -34,6 +34,9 @@ def assess_candidate_independently(
                 "zone_readability": "unclear",
                 "vision_provider": "unavailable",
                 "provider_independent": False,
+                "confidence": 0.0,
+                "evidence": "",
+                "unknown_reason": "independent_vision_provider_unavailable",
                 "error": "independent_vision_provider_unavailable",
             }
     except Exception as exc:
@@ -43,6 +46,9 @@ def assess_candidate_independently(
             "zone_readability": "unclear",
             "vision_provider": "unavailable",
             "provider_independent": False,
+            "confidence": 0.0,
+            "evidence": "",
+            "unknown_reason": "independent_reviewer_failed",
             "error": str(exc)[:500],
         }
 

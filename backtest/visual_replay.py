@@ -30,6 +30,7 @@ KEY = os.environ.get("TWELVEDATA_API_KEY", "").strip()
 AI = os.environ.get("GEMINI_API_KEY", "").strip()
 OPENROUTER_AI = os.environ.get("OPENROUTER_API_KEY", "").strip()
 MODEL = os.environ.get("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
+REVIEW_MODEL = os.environ.get("GEMINI_VISION_REVIEW_MODEL", MODEL)
 OPENROUTER_MODEL = os.environ.get("OPENROUTER_VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free")
 SYMBOL = "XAU/USD"
 # PDF hierarchy: largest to smallest. These are all required for the MTF audit.
@@ -275,7 +276,7 @@ def main():
                 for zone in zones:
                     candidate = {**zone, "tf": label, "created": zone["origin_start"]}
                     review = assess_candidate(
-                        window, candidate, AI, MODEL,
+                        window, candidate, AI, REVIEW_MODEL,
                         openrouter_api_key=OPENROUTER_AI, openrouter_model=OPENROUTER_MODEL,
                     )
                     agreed = (
@@ -468,6 +469,8 @@ def main():
         "requested_replay_days": days,
         "checkpoints": count,
         "model": MODEL,
+        "review_model": REVIEW_MODEL,
+        "review_model_is_distinct": REVIEW_MODEL != MODEL,
         "openrouter_model": OPENROUTER_MODEL,
         "timeframes": [label for _interval, label, _delta in TFS],
         "replay_start_utc": replay_start.isoformat(),

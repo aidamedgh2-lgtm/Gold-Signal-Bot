@@ -17,6 +17,7 @@ from pathlib import Path
 from services.chart_detector import detect_visual_zones
 from services.vision_review import assess_candidate
 from services.pdf_strategy_engine import evaluate_pdf_candidate
+from services.m15_confirmation import evaluate_m15_engulfing_confirmation
 
 API = "https://api.twelvedata.com/time_series"
 SYMBOL = os.getenv("GOLD_SYMBOL", "XAU/USD")
@@ -132,6 +133,16 @@ def main() -> None:
             candidates_by_timeframe=candidates_by_tf,
             opposing_zone=opposing, tick_size=tick_size,
         )
+        # The user's M15 engulfing + close rule is a separate entry gate;
+        # it does not alter or inflate the PDF six-criterion zone score.
+        confirmation = evaluate_m15_engulfing_confirmation(bars_by_tf["M15"], item)
+        result["m15_confirmation"] = confirmation
+        result["entry_ready"] = bool(
+            result.get("status") == "eligible"
+            and result.get("score") is not None
+            and result["score"] >= 9
+            and confirmation.get("confirmed") is True
+        )
         results.append(result)
 
     OUT.mkdir(exist_ok=True)
@@ -147,7 +158,8 @@ def main() -> None:
             len(candidates_by_tf.get("W1", [])) + len(candidates_by_tf.get("D1", [])) +
             len(candidates_by_tf.get("H4", [])) + len(candidates_by_tf.get("H1", [])) +
             len(candidates_by_tf.get("M15", [])),
-        "pending_order_candidates": sum(1 for result in results if result.get("status") == "eligible"),
+        "scored_candidates_9_plus": sum(1 for result in results if result.get("status") == "eligible" and (result.get("score") or 0) >= 9),
+        "entry_ready_candidates": sum(1 for result in results if result.get("entry_ready") is True),
         "results": results,
         "mode": "DRY_RUN_NO_TELEGRAM_NO_BROKER_EXECUTION",
         "warning": "Current-market dry-run only; not a historical profitability backtest.",

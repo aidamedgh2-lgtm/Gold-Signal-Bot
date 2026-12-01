@@ -39,14 +39,14 @@ class M15EngulfingConfirmationTests(unittest.TestCase):
         self.assertFalse(result["confirmed"])
         self.assertEqual(result["reason"], "latest_m15_candle_did_not_touch_zone")
 
-    def test_no_confirmation_without_close_beyond_zone(self):
+    def test_closed_engulfing_inside_zone_is_not_given_an_extra_close_filter(self):
         bars = [
-            {"time": "2026-01-01 10:15:00", "open": 101.0, "high": 101.2, "low": 100.4, "close": 100.5},
-            {"time": "2026-01-01 10:30:00", "open": 100.4, "high": 101.0, "low": 100.2, "close": 101.0},
+            {"time": "2026-01-01 10:15:00", "open": 100.8, "high": 101.0, "low": 100.4, "close": 100.5},
+            {"time": "2026-01-01 10:30:00", "open": 100.4, "high": 101.0, "low": 100.2, "close": 100.9},
         ]
         result = evaluate_m15_engulfing_confirmation(bars, self.zone)
-        self.assertFalse(result["confirmed"])
-        self.assertEqual(result["reason"], "engulfing_candle_did_not_close_beyond_zone")
+        self.assertTrue(result["confirmed"])
+        self.assertEqual(result["reason"], "closed_m15_engulfing_rejection_confirmed")
 
     def test_no_confirmation_when_candle_is_before_zone_origin(self):
         zone = dict(self.zone, origin_start="2026-01-01 10:45:00")

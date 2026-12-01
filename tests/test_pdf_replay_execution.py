@@ -111,9 +111,36 @@ class PdfReplayExecutionTests(unittest.TestCase):
         ]
         selected = _target_for(
             demand, [earlier_created_but_later_reached, later_created_but_first_reached],
-            bars, "2026-01-03 23:00:00", "first_reached_opposing_zone",
+            bars, {"H4": [
+                {"time": "2026-01-01 00:00:00", "low": 100, "high": 101},
+                {"time": "2026-01-01 04:00:00", "low": 102, "high": 103},
+            ]}, "2026-01-03 23:00:00", "first_reached_opposing_zone",
         )
         self.assertEqual(selected["origin_start"], "2026-01-02 12:00:00")
+
+    def test_target_touched_only_after_source_zone_return_is_ignored(self):
+        demand = {
+            "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 101.0,
+            "origin_start": "2026-01-01 00:00:00",
+        }
+        supply = {
+            "direction": "SUPPLY", "low": 108.0, "high": 109.0,
+            "origin_start": "2026-01-01 04:00:00", "status": "VISUAL_REVIEW_AGREED",
+        }
+        source_bars = {"H4": [
+            {"time": "2026-01-01 00:00:00", "low": 100, "high": 101},
+            {"time": "2026-01-01 04:00:00", "low": 102, "high": 103},
+            {"time": "2026-01-01 08:00:00", "low": 100.5, "high": 102},
+        ]}
+        execution_bars = [
+            {"time": "2026-01-01 05:00:00", "low": 102, "high": 103},
+            {"time": "2026-01-01 09:00:00", "low": 108, "high": 109},
+        ]
+        selected = _target_for(
+            demand, [supply], execution_bars, source_bars,
+            "2026-01-01 10:00:00", "first_reached_opposing_zone",
+        )
+        self.assertIsNone(selected)
 
     def test_summary_keeps_empty_performance_metrics_undefined(self):
         summary = summarize_replay_execution([])

@@ -146,7 +146,7 @@ def generate_json_with_fallback(
     gemini_model="gemini-3.5-flash-lite", openrouter_api_key=None,
     openrouter_model=None, timeout=60,
 ):
-    """Use Gemini first; use OpenRouter only when Gemini is unavailable."""
+    """Use configured providers in Gemini-first order; callers can select OpenRouter-only by omitting Gemini credentials."""
     global _TOTAL_REQUESTS, _OPENROUTER_REQUESTS
     openrouter_model = (
         openrouter_model

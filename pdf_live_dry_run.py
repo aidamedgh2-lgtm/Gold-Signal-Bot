@@ -19,6 +19,7 @@ from services.chart_detector import detect_visual_zones
 from services.vision_review import assess_candidate
 from services.pdf_strategy_engine import evaluate_pdf_candidate
 from services.m15_confirmation import evaluate_m15_engulfing_confirmation
+from services.pdf_target_selection import choose_prior_opposing_destination
 
 API = "https://api.twelvedata.com/time_series"
 SYMBOL = os.getenv("GOLD_SYMBOL", "XAU/USD")
@@ -64,28 +65,6 @@ def fetch_closed(interval: str) -> list[dict]:
     return bars
 
 
-def choose_prior_opposing_destination(zone: dict, candidates: list[dict]) -> dict | None:
-    """Select the first opposing zone formed after the origin in the move direction."""
-    origin = zone["origin_start"]
-    if zone["direction"] == "DEMAND":
-        possible = [
-            item for item in candidates
-            if item["direction"] == "SUPPLY"
-            and item["origin_start"] > origin
-            and item["low"] > zone["high"]
-        ]
-        possible.sort(key=lambda item: (item["origin_start"], item["low"]))
-    else:
-        possible = [
-            item for item in candidates
-            if item["direction"] == "DEMAND"
-            and item["origin_start"] > origin
-            and item["high"] < zone["low"]
-        ]
-        possible.sort(key=lambda item: (item["origin_start"], -item["high"]))
-    return possible[0] if possible else None
-
-
 def main() -> None:
     if not AI_KEY:
         raise SystemExit("GEMINI_API_KEY is missing")
@@ -128,7 +107,9 @@ def main() -> None:
                 "timeframe": item["tf"], "zone": item,
             })
             continue
-        opposing = choose_prior_opposing_destination(item, [x for x in reviewed if x["status"] == "VISUAL_REVIEW_AGREED"])
+        opposing = choose_prior_opposing_destination(
+            item, [x for x in reviewed if x["status"] == "VISUAL_REVIEW_AGREED"], bars_by_tf
+        )
         result = evaluate_pdf_candidate(
             zone=item, visual_review=item["review"], timeframe=item["tf"],
             bars_by_timeframe=bars_by_tf,

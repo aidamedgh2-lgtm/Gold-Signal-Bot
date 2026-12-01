@@ -10,7 +10,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.checkpoint = "2026-01-03 00:00:00"
         self.records = [
             {
-                "tf": "H4", "status": "TWO_AI_AGREE", "direction": "DEMAND",
+                "tf": "H4", "status": "VISUAL_REVIEW_AGREED", "direction": "DEMAND",
                 "low": 100.0, "high": 101.0, "origin_start": "2026-01-01 00:00:00",
                 "planned_entry": 100.5, "planned_stop": 99.5,
                 "detector_departure": "sharp", "review_departure": "sharp",
@@ -19,7 +19,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
                 "unknown_reason": "",
             },
             {
-                "tf": "M15", "status": "TWO_AI_AGREE", "direction": "DEMAND",
+                "tf": "M15", "status": "VISUAL_REVIEW_AGREED", "direction": "DEMAND",
                 "low": 100.2, "high": 100.8, "origin_start": "2026-01-01 01:00:00",
                 "detector_departure": "sharp", "review_departure": "sharp",
                 "approach": "fast", "readability": "clear",
@@ -27,7 +27,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
                 "unknown_reason": "",
             },
             {
-                "tf": "H1", "status": "TWO_AI_AGREE", "direction": "SUPPLY",
+                "tf": "H1", "status": "VISUAL_REVIEW_AGREED", "direction": "SUPPLY",
                 "low": 108.0, "high": 109.0, "origin_start": "2026-01-02 00:00:00",
                 "detector_departure": "sharp", "review_departure": "sharp",
                 "approach": "fast", "readability": "clear",
@@ -99,11 +99,11 @@ class PdfReplayExecutionTests(unittest.TestCase):
         }
         earlier_created_but_later_reached = {
             "direction": "SUPPLY", "low": 105.0, "high": 106.0,
-            "origin_start": "2026-01-02 00:00:00", "status": "TWO_AI_AGREE",
+            "origin_start": "2026-01-02 00:00:00", "status": "VISUAL_REVIEW_AGREED",
         }
         later_created_but_first_reached = {
             "direction": "SUPPLY", "low": 103.0, "high": 104.0,
-            "origin_start": "2026-01-02 12:00:00", "status": "TWO_AI_AGREE",
+            "origin_start": "2026-01-02 12:00:00", "status": "VISUAL_REVIEW_AGREED",
         }
         bars = [
             {"time": "2026-01-03 09:00:00", "low": 103.2, "high": 103.8},

@@ -209,7 +209,11 @@ def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-l
         openrouter_api_key=openrouter_api_key, openrouter_model=openrouter_model,
         timeout=60,
     )
-    return validate_zone_result(payload, bars, calibration)
+    zones = validate_zone_result(payload, bars, calibration)
+    detector_provider = payload.get("_vision_provider", "unknown")
+    for zone in zones:
+        zone["detector_provider"] = detector_provider
+    return zones
 
 def _load_reference():
     from pathlib import Path

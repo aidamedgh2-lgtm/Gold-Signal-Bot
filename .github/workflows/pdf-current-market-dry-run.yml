@@ -1,6 +1,10 @@
 name: PDF strategy current-market dry run
 
 on:
+  push:
+    branches: [validation/pdf-current-market-smoke]
+    paths:
+      - .github/workflows/pdf-current-market-dry-run.yml
   workflow_dispatch:
 
 permissions:
@@ -41,7 +45,9 @@ jobs:
           GEMINI_VISION_MODEL: ${{ vars.GEMINI_VISION_MODEL || 'gemini-3.5-flash-lite' }}
           GEMINI_VISION_REVIEW_MODEL: ${{ vars.GEMINI_VISION_REVIEW_MODEL || 'gemini-3.5-flash-lite' }}
           OPENROUTER_VISION_MODEL: ${{ vars.OPENROUTER_VISION_MODEL || 'nvidia/nemotron-3.5-super-vl:free' }}
-          VISION_MAX_TOTAL_REQUESTS: '120'
+          GEMINI_MAX_REQUESTS: ${{ github.event_name == 'push' && '60' || '120' }}
+          OPENROUTER_MAX_REQUESTS: ${{ github.event_name == 'push' && '20' || '30' }}
+          VISION_MAX_TOTAL_REQUESTS: '80'
         run: python pdf_live_dry_run.py
 
       - name: Upload dry-run evidence

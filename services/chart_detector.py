@@ -213,6 +213,7 @@ def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-l
     detector_provider = payload.get("_vision_provider", "unknown")
     for zone in zones:
         zone["detector_provider"] = detector_provider
+        zone["detector_model"] = payload.get("_vision_model", model)
     return zones
 
 def _load_reference():

@@ -115,20 +115,20 @@ def main() -> None:
 
     candidates_by_tf = {}
     for item in reviewed:
-        if item["status"] == "TWO_AI_AGREE":
+        if item["status"] == "VISUAL_REVIEW_AGREED":
             candidates_by_tf.setdefault(item["tf"], []).append(item)
 
     tick_raw = os.getenv("GOLD_TICK_SIZE", "").strip()
     tick_size = float(tick_raw) if tick_raw else None
     results = []
     for item in reviewed:
-        if item["status"] != "TWO_AI_AGREE":
+        if item["status"] != "VISUAL_REVIEW_AGREED":
             results.append({
                 "status": "incomplete", "reason": "second_pass_visual_review_not_agreed",
                 "timeframe": item["tf"], "zone": item,
             })
             continue
-        opposing = choose_prior_opposing_destination(item, [x for x in reviewed if x["status"] == "TWO_AI_AGREE"])
+        opposing = choose_prior_opposing_destination(item, [x for x in reviewed if x["status"] == "VISUAL_REVIEW_AGREED"])
         result = evaluate_pdf_candidate(
             zone=item, visual_review=item["review"], timeframe=item["tf"],
             bars_by_timeframe=bars_by_tf,

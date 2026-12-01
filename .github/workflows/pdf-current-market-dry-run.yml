@@ -5,6 +5,7 @@ on:
     branches: [validation/pdf-current-market-smoke]
     paths:
       - .github/workflows/pdf-current-market-dry-run.yml
+      - validation/run-current-market-dry-run.txt
   workflow_dispatch:
 
 permissions:

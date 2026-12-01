@@ -42,7 +42,7 @@ class M15EngulfingConfirmationTests(unittest.TestCase):
     def test_no_confirmation_without_close_beyond_zone(self):
         bars = [
             {"time": "2026-01-01 10:15:00", "open": 101.0, "high": 101.2, "low": 100.4, "close": 100.5},
-            {"time": "2026-01-01 10:30:00", "open": 100.4, "high": 101.0, "low": 100.2, "close": 100.8},
+            {"time": "2026-01-01 10:30:00", "open": 100.4, "high": 101.0, "low": 100.2, "close": 101.0},
         ]
         result = evaluate_m15_engulfing_confirmation(bars, self.zone)
         self.assertFalse(result["confirmed"])

@@ -1,7 +1,8 @@
 """Current-market dry-run of the original PDF strategy.
 
-Fetches closed candles, obtains visual zone observations and an independent AI
-review, then delegates all scoring to pdf_strategy_engine. It never sends orders
+Fetches closed candles, obtains visual zone observations and a second-pass AI
+review, then delegates all scoring to pdf_strategy_engine. The review may use
+a distinct configured model; the report states whether it does. No orders
 or Telegram trade alerts.
 """
 from __future__ import annotations
@@ -22,6 +23,7 @@ from services.m15_confirmation import evaluate_m15_engulfing_confirmation
 API = "https://api.twelvedata.com/time_series"
 SYMBOL = os.getenv("GOLD_SYMBOL", "XAU/USD")
 MODEL = os.getenv("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
+REVIEW_MODEL = os.getenv("GEMINI_VISION_REVIEW_MODEL", MODEL).strip()
 TIMEFRAMES = [
     ("1month", "MN1"), ("1week", "W1"), ("1day", "D1"),
     ("4h", "H4"), ("1h", "H1"), ("15min", "M15"),
@@ -103,10 +105,10 @@ def main() -> None:
     for item in raw:
         tf = item["tf"]
         # Review the same closed-candle window used for detection.
-        review = assess_candidate(bars_by_tf[tf][-180:], item, AI_KEY, MODEL)
+        review = assess_candidate(bars_by_tf[tf][-180:], item, AI_KEY, REVIEW_MODEL)
         agrees = review["departure"] == item["departure"] and review["zone_readability"] == "clear"
         reviewed.append({
-            **item, "status": "TWO_AI_AGREE" if agrees else "REVIEW_DISAGREES",
+            **item, "status": "VISUAL_REVIEW_AGREED" if agrees else "REVIEW_DISAGREES",
             "review": review,
         })
         time.sleep(3)
@@ -122,7 +124,7 @@ def main() -> None:
     for item in reviewed:
         if item["status"] != "TWO_AI_AGREE":
             results.append({
-                "status": "incomplete", "reason": "independent_visual_review_not_agreed",
+                "status": "incomplete", "reason": "second_pass_visual_review_not_agreed",
                 "timeframe": item["tf"], "zone": item,
             })
             continue
@@ -150,11 +152,13 @@ def main() -> None:
         "symbol": SYMBOL,
         "provider": "Twelve Data closed candles",
         "vision_model": MODEL,
+        "review_model": REVIEW_MODEL,
+        "review_model_is_distinct": REVIEW_MODEL != MODEL,
         "timeframes": [tf for _, tf in TIMEFRAMES],
         "closed_bars_per_timeframe": {tf: len(bars) for tf, bars in bars_by_tf.items()},
         "tick_size_configured": tick_size is not None,
         "visual_candidates": len(raw),
-        "independently_agreed_candidates": len(candidates_by_tf.get("MN1", [])) +
+        "visual_review_agreements": len(candidates_by_tf.get("MN1", [])) +
             len(candidates_by_tf.get("W1", [])) + len(candidates_by_tf.get("D1", [])) +
             len(candidates_by_tf.get("H4", [])) + len(candidates_by_tf.get("H1", [])) +
             len(candidates_by_tf.get("M15", [])),

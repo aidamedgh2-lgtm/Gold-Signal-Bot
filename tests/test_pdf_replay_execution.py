@@ -12,6 +12,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
             {
                 "tf": "H4", "status": "TWO_AI_AGREE", "direction": "DEMAND",
                 "low": 100.0, "high": 101.0, "origin_start": "2026-01-01 00:00:00",
+                "planned_entry": 100.5, "planned_stop": 99.5,
                 "detector_departure": "sharp", "review_departure": "sharp",
                 "approach": "fast", "readability": "clear",
                 "review_confidence": 0.95, "review_evidence": "clear",

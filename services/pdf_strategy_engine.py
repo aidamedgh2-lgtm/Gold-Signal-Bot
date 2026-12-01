@@ -93,7 +93,8 @@ def evaluate_pdf_candidate(
             "visits": visits,
             "duration_d1": duration["d1_count"],
             "duration_h4": duration["h4_count"],
-            "tick_size": tick_size,
+            "planned_entry": zone.get("planned_entry"),
+            "planned_stop": zone.get("planned_stop"),
         }
         if duration["score"] is None:
             return {

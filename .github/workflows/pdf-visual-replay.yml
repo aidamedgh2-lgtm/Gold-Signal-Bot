@@ -2,7 +2,9 @@ name: PDF strategy visual historical replay
 
 on:
   push:
-    branches: [repair/pdf-visual-replay-v2]
+    branches: [repair/pdf-visual-replay-v2, validation/openrouter-vision-smoke]
+    paths:
+      - validation/run-openrouter-smoke.txt
   workflow_dispatch:
     inputs:
       run_mode:
@@ -72,7 +74,7 @@ jobs:
       - name: Run unit and regression tests
         run: python -m unittest discover -s tests -v
       - name: Run one-image OpenRouter smoke test
-        if: github.event_name == 'workflow_dispatch' && inputs.run_mode == 'smoke'
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'smoke')
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           OPENROUTER_VISION_MODEL: nvidia/nemotron-3.5-super-vl:free
@@ -81,7 +83,7 @@ jobs:
           GEMINI_CACHE_DIR: .cache/gemini-vision
         run: python -m scripts.openrouter_smoke_test
       - name: Run chronological visual replay
-        if: github.event_name == 'push' || inputs.run_mode == 'historical'
+        if: github.event_name == 'workflow_dispatch' && inputs.run_mode == 'historical'
         env:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -105,7 +107,7 @@ jobs:
           path: .cache/gemini-vision
           key: vision-cache-v3-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload replay evidence
-        if: always() && (github.event_name == 'push' || inputs.run_mode == 'historical')
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.run_mode == 'historical'
         uses: actions/upload-artifact@v4
         with:
           name: pdf-strategy-visual-replay

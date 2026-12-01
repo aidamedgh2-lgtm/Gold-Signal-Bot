@@ -31,7 +31,7 @@ AI = os.environ.get("GEMINI_API_KEY", "").strip()
 OPENROUTER_AI = os.environ.get("OPENROUTER_API_KEY", "").strip()
 MODEL = os.environ.get("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
 REVIEW_MODEL = os.environ.get("GEMINI_VISION_REVIEW_MODEL", MODEL)
-OPENROUTER_MODEL = os.environ.get("OPENROUTER_VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free")
+OPENROUTER_MODEL = os.environ.get("OPENROUTER_VISION_MODEL", "openrouter/free")
 SYMBOL = "XAU/USD"
 # PDF hierarchy: largest to smallest. These are all required for the MTF audit.
 TFS = [

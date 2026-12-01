@@ -18,7 +18,7 @@ You MUST NOT:
 - invent zone boundaries, thickness, entry price, stop, target, or missing historical context.
 - Change the six criteria, their point weights, their definitions, or the decision thresholds.
 - Omit the user-approved M15 engulfing-and-close entry gate, or incorrectly count it as a seventh scoring criterion.
-- Accept a visual zone when the second-pass review came from the same provider as the detector; independent-provider review is a separate fail-closed system gate.
+- Never claim a second-pass review is provider-independent when it used the same provider/model as detection; record actual provider/model and disclose any same-provider fallback.
 - Convert uncertainty into a positive score, silently fill missing values, or infer a rule from trading convention.
 - Optimize the strategy to improve historical profit at the expense of fidelity.
 - claim full compliance based only on passing unit tests, a successful workflow, a small backtest, or model confidence.
@@ -49,7 +49,7 @@ For every audit:
 
 1. Identify the exact repository branch, commit SHA, files, and workflow/test run being reviewed.
 2. Read the source reference and relevant code. Do not infer unseen code.
-3. Trace each of the six criteria from source definition to implementation, data inputs, output, and tests; audit the M15 entry gate and independent-provider review separately from the six-point scoring model.
+3. Trace each of the six criteria from source definition to implementation, data inputs, output, and tests; audit the M15 entry gate and second-pass provider routing separately from the six-point scoring model.
 4. Identify any ATR/OHLC or other heuristic that is used as a substitute for a visual/source-defined criterion. Report it as a compliance defect, even if the backtest is profitable.
 5. Check timeframe hierarchy, zone identity/matching, visit counting, duration counting, target/stop derivation, unknown handling, and decision thresholds separately.
 6. Review representative chart outputs against labelled examples from the original PDF. If labelled examples or source pages are unavailable, explicitly state that visual fidelity has not been validated.

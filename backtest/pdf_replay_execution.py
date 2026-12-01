@@ -17,10 +17,29 @@ def _touches(bar: Mapping, zone: Mapping) -> bool:
 
 
 def _target_for(zone: Mapping, candidates: Sequence[Mapping],
-                execution_bars: Sequence[Mapping], checkpoint_time: str,
-                policy: str) -> Mapping | None:
+                execution_bars: Sequence[Mapping],
+                closed_bars_by_tf: Mapping[str, Sequence[Mapping]],
+                checkpoint_time: str, policy: str) -> Mapping | None:
     if policy != "first_reached_opposing_zone":
         return None
+    source_bars = closed_bars_by_tf.get(str(zone.get("tf", "")), ())
+    origin_time = str(zone["origin_start"])
+    origin_indices = [
+        i for i, bar in enumerate(source_bars)
+        if str(bar.get("time", "")) == origin_time
+    ]
+    if len(origin_indices) != 1:
+        return None
+    origin_index = origin_indices[0]
+    first_return = next(
+        (bar for bar in source_bars[origin_index + 1:] if _touches(bar, zone)),
+        None,
+    )
+    # A destination reached on/after the first source-zone return is not the
+    # target of the original impulse. Exclude the whole return candle because
+    # its OHLC does not reveal the intrabar order of touches.
+    return_time = str(first_return["time"]) if first_return else str(checkpoint_time)
+
     opposite = "SUPPLY" if zone["direction"] == "DEMAND" else "DEMAND"
     possible = []
     for candidate in candidates:
@@ -41,6 +60,7 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
             str(bar["time"]) for bar in execution_bars
             if str(bar["time"]) > created
             and str(bar["time"]) <= checkpoint_time
+            and str(bar["time"]) < return_time
             and _touches(bar, candidate)
         ]
         if reached_times:
@@ -75,6 +95,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
     for row in all_candidates:
         zone = {
             "direction": row["direction"], "low": row["low"], "high": row["high"],
+            "tf": str(row["tf"]),
             "departure": row["detector_departure"],
             "origin_start": row["origin_start"],
             "planned_entry": row.get("planned_entry"),

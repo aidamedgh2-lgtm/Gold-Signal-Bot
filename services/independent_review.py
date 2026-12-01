@@ -10,7 +10,7 @@ def assess_candidate_independently(
     gemini_api_key=None,
     gemini_model="gemini-3.5-flash-lite",
     openrouter_api_key=None,
-    openrouter_model="nvidia/nemotron-3.5-super-vl:free",
+    openrouter_model="openrouter/free",
 ):
     detector_provider = zone.get("detector_provider")
     clean_zone = {key: value for key, value in zone.items() if key != "detector_provider"}

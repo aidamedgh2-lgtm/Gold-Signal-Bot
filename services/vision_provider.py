@@ -19,7 +19,7 @@ _TOTAL_BUDGET = max(1, int(os.environ.get("VISION_MAX_TOTAL_REQUESTS", "280")))
 _OPENROUTER_REQUESTS = 0
 _OPENROUTER_BUDGET = max(1, int(os.environ.get("OPENROUTER_MAX_REQUESTS", "30")))
 _DISABLED_PROVIDERS = set()
-_OPENROUTER_MODEL_DEFAULT = "nvidia/nemotron-3.5-super-vl:free"
+_OPENROUTER_MODEL_DEFAULT = "openrouter/free"
 
 
 def provider_usage():
@@ -137,6 +137,7 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
         raise RuntimeError("OpenRouter returned invalid JSON") from exc
     if not isinstance(result, dict):
         raise RuntimeError("OpenRouter JSON response must be an object")
+    result["_routed_model"] = payload.get("model", model)
     return result
 
 
@@ -145,7 +146,7 @@ def generate_json_with_fallback(
     gemini_model="gemini-3.5-flash-lite", openrouter_api_key=None,
     openrouter_model=None, timeout=60,
 ):
-    """Use Gemini first; use OpenRouter only when Gemini is unavailable."""
+    """Use configured providers in Gemini-first order; callers can select OpenRouter-only by omitting Gemini credentials."""
     global _TOTAL_REQUESTS, _OPENROUTER_REQUESTS
     openrouter_model = (
         openrouter_model
@@ -169,6 +170,8 @@ def generate_json_with_fallback(
         key = _cache_key(provider, model, prompt, image_bytes, schema)
         cached = _cache_get(key)
         if cached is not None:
+            cached.setdefault("_vision_provider", provider)
+            cached.setdefault("_vision_model", model)
             return cached
 
         if _TOTAL_REQUESTS >= _TOTAL_BUDGET:
@@ -193,6 +196,7 @@ def generate_json_with_fallback(
                 used = request_usage()["requests"] - before
                 _TOTAL_REQUESTS += max(0, used)
                 result["_vision_provider"] = "gemini"
+                result["_vision_model"] = gemini_model
                 _cache_put(key, result)
                 return result
             except Exception as exc:
@@ -214,6 +218,7 @@ def generate_json_with_fallback(
                     model, timeout=timeout,
                 )
                 result["_vision_provider"] = "openrouter"
+                result["_vision_model"] = result.pop("_routed_model", openrouter_model)
                 if errors:
                     result["_fallback_reason"] = errors[-1]
                 _cache_put(key, result)

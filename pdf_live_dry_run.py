@@ -16,7 +16,7 @@ import urllib.request
 from pathlib import Path
 
 from services.chart_detector import detect_visual_zones
-from services.vision_review import assess_candidate
+from services.second_pass_review import assess_candidate_second_pass
 from services.pdf_strategy_engine import evaluate_pdf_candidate
 from services.m15_confirmation import evaluate_m15_engulfing_confirmation
 from services.pdf_target_selection import choose_prior_opposing_destination
@@ -26,7 +26,7 @@ API = "https://api.twelvedata.com/time_series"
 SYMBOL = os.getenv("GOLD_SYMBOL", "XAU/USD")
 MODEL = os.getenv("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
 REVIEW_MODEL = os.getenv("GEMINI_VISION_REVIEW_MODEL", MODEL).strip()
-OPENROUTER_MODEL = os.getenv("OPENROUTER_VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free")
+OPENROUTER_MODEL = os.getenv("OPENROUTER_VISION_MODEL", "openrouter/free")
 TIMEFRAMES = [
     ("1month", "MN1"), ("1week", "W1"), ("1day", "D1"),
     ("4h", "H4"), ("1h", "H1"), ("15min", "M15"),
@@ -90,11 +90,16 @@ def main() -> None:
     for item in raw:
         tf = item["tf"]
         # Review the same closed-candle window used for detection.
-        review = assess_candidate(
-            bars_by_tf[tf][-180:], item, AI_KEY or None, REVIEW_MODEL,
-            openrouter_api_key=OPENROUTER_KEY or None, openrouter_model=OPENROUTER_MODEL,
+        review = assess_candidate_second_pass(
+            bars_by_tf[tf][-180:], item,
+            gemini_api_key=AI_KEY or None, gemini_model=REVIEW_MODEL,
+            openrouter_api_key=OPENROUTER_KEY or None,
+            openrouter_model=OPENROUTER_MODEL,
         )
-        agrees = review["departure"] == item["departure"] and review["zone_readability"] == "clear"
+        agrees = (
+            review["departure"] == item["departure"]
+            and review["zone_readability"] == "clear"
+        )
         reviewed.append({
             **item, "status": "VISUAL_REVIEW_AGREED" if agrees else "REVIEW_DISAGREES",
             "review": review,
@@ -143,7 +148,8 @@ def main() -> None:
         "provider": "Twelve Data closed candles",
         "vision_model": MODEL,
         "review_model": REVIEW_MODEL,
-        "review_model_is_distinct": REVIEW_MODEL != MODEL,
+        "review_policy": "alternate_provider_preferred_with_disclosed_fallback",
+        "gemini_review_fallback_model": REVIEW_MODEL,
         "openrouter_model": OPENROUTER_MODEL,
         "vision_provider_usage": provider_usage(),
         "timeframes": [tf for _, tf in TIMEFRAMES],

@@ -38,7 +38,7 @@ def main():
 
     model = os.environ.get(
         "OPENROUTER_VISION_MODEL",
-        "nvidia/nemotron-3.5-super-vl:free",
+        "openrouter/free",
     )
     image_bytes, _calibration = render_market_chart(sample_bars(), "SMOKE")
     schema = {

@@ -75,7 +75,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.run_mode == 'smoke'
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          OPENROUTER_VISION_MODEL: nvidia/nemotron-3.5-super-vl:free
+          OPENROUTER_VISION_MODEL: openrouter/free
           OPENROUTER_MAX_REQUESTS: "1"
           VISION_MAX_TOTAL_REQUESTS: "1"
           GEMINI_CACHE_DIR: .cache/gemini-vision
@@ -87,7 +87,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
-          OPENROUTER_VISION_MODEL: nvidia/nemotron-3.5-super-vl:free
+          OPENROUTER_VISION_MODEL: openrouter/free
           GEMINI_CACHE_DIR: .cache/gemini-vision
           GEMINI_MAX_REQUESTS: "250"
           OPENROUTER_MAX_REQUESTS: "30"

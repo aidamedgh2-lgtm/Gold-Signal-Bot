@@ -14,7 +14,7 @@ import urllib.request
 from pathlib import Path
 
 from services.chart_detector import detect_visual_zones
-from services.vision_review import assess_candidate
+from services.second_pass_review import assess_candidate_second_pass
 from services.gemini_http import request_usage
 from services.vision_provider import provider_usage
 from backtest.pdf_replay_execution import (
@@ -31,7 +31,7 @@ AI = os.environ.get("GEMINI_API_KEY", "").strip()
 OPENROUTER_AI = os.environ.get("OPENROUTER_API_KEY", "").strip()
 MODEL = os.environ.get("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
 REVIEW_MODEL = os.environ.get("GEMINI_VISION_REVIEW_MODEL", MODEL)
-OPENROUTER_MODEL = os.environ.get("OPENROUTER_VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free")
+OPENROUTER_MODEL = os.environ.get("OPENROUTER_VISION_MODEL", "openrouter/free")
 SYMBOL = "XAU/USD"
 # PDF hierarchy: largest to smallest. These are all required for the MTF audit.
 TFS = [
@@ -275,9 +275,11 @@ def main():
                     })
                 for zone in zones:
                     candidate = {**zone, "tf": label, "created": zone["origin_start"]}
-                    review = assess_candidate(
-                        window, candidate, AI, REVIEW_MODEL,
-                        openrouter_api_key=OPENROUTER_AI, openrouter_model=OPENROUTER_MODEL,
+                    review = assess_candidate_second_pass(
+                        window, candidate,
+                        gemini_api_key=AI, gemini_model=REVIEW_MODEL,
+                        openrouter_api_key=OPENROUTER_AI,
+                        openrouter_model=OPENROUTER_MODEL,
                     )
                     agreed = (
                         review["departure"] == zone["departure"]
@@ -334,10 +336,15 @@ def main():
                         "approach": review["approach"],
                         "readability": review["zone_readability"],
                         "detector_confidence": zone["confidence"],
-                        "detector_provider": zone.get("vision_provider", "unknown"),
+                        "detector_provider": zone.get("detector_provider", "unknown"),
+                        "detector_model": zone.get("detector_model", "unknown"),
                         "review_provider": review.get("vision_provider", "unknown"),
+                        "review_model": review.get("vision_model", "unknown"),
+                        "review_provider_independent": review.get("provider_independent", False),
+                        "review_model_distinct": review.get("review_model_distinct", False),
+                        "review_fallback_reason": review.get("review_fallback_reason", ""),
+                        "review_error": review.get("error", review.get("independence_error", "")),
                         "detector_fallback_reason": zone.get("fallback_reason", ""),
-                        "review_fallback_reason": review.get("fallback_reason", ""),
                         "review_confidence": review["confidence"],
                         "evidence": zone["evidence"],
                         "review_evidence": review["evidence"],
@@ -458,7 +465,7 @@ def main():
     error_count = counts.get("ERROR", 0)
     summary = {
         "provider": "Twelve Data",
-        "vision_provider": "Gemini primary with OpenRouter Nemotron Super VL vision fallback (free-tier capped)",
+        "vision_provider": "Gemini detector; OpenRouter Free router preferred for second-pass review with disclosed Gemini fallback",
         "vision_provider_usage": provider_usage(),
         "gemini_request_usage": request_usage(),
         "configured_vision_providers": [
@@ -470,13 +477,14 @@ def main():
         "checkpoints": count,
         "model": MODEL,
         "review_model": REVIEW_MODEL,
-        "review_model_is_distinct": REVIEW_MODEL != MODEL,
+        "review_policy": "alternate_provider_preferred_with_disclosed_fallback",
         "openrouter_model": OPENROUTER_MODEL,
         "timeframes": [label for _interval, label, _delta in TFS],
         "replay_start_utc": replay_start.isoformat(),
         "last_common_closed_checkpoint_utc": checkpoints[-1].isoformat(),
         "records": len(records),
         "status_counts": counts,
+        "independent_review_failures": sum(1 for record in records if record.get("review_error")),
         "errors": error_count,
         "execution_summary": execution_summary,
         "target_policy": target_policy,

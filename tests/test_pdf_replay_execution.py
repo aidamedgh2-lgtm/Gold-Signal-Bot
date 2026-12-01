@@ -54,9 +54,14 @@ class PdfReplayExecutionTests(unittest.TestCase):
             ],
         }
         self.m15 = [
+            # Prior impulse reached the opposing supply zone before checkpoint.
             {"time": "2026-01-02 01:00:00", "open": 108, "high": 109, "low": 107.5, "close": 108},
-            {"time": "2026-01-03 12:00:00", "open": 102, "high": 103, "low": 100.5, "close": 102},
-            {"time": "2026-01-03 12:15:00", "open": 102, "high": 109, "low": 100.5, "close": 108},
+            # After checkpoint: touch candle, then a completed bullish engulfing.
+            {"time": "2026-01-03 12:00:00", "open": 102, "high": 103, "low": 100.5, "close": 101},
+            {"time": "2026-01-03 12:15:00", "open": 100.9, "high": 103, "low": 100.5, "close": 102.5},
+            # Pending entry fills after confirmation; target is reached later.
+            {"time": "2026-01-03 12:30:00", "open": 102.5, "high": 103, "low": 100.4, "close": 101.5},
+            {"time": "2026-01-03 12:45:00", "open": 101.5, "high": 109, "low": 100.2, "close": 108.5},
         ]
 
     def test_target_policy_must_be_explicit(self):
@@ -91,6 +96,24 @@ class PdfReplayExecutionTests(unittest.TestCase):
         h4 = next(row for row in outcomes if row["timeframe"] == "H4")
         self.assertEqual(h4["evaluation"]["status"], "eligible")
         self.assertEqual(h4["simulation"]["status"], "BLOCKED_COST_MODEL_MISSING")
+
+    def test_missing_m15_engulfing_blocks_forward_simulation(self):
+        no_engulfing = [
+            self.m15[0],
+            {"time": "2026-01-03 12:00:00", "open": 102, "high": 103, "low": 100.5, "close": 102},
+            {"time": "2026-01-03 12:15:00", "open": 102, "high": 103, "low": 100.5, "close": 102.5},
+            self.m15[3], dict(self.m15[4], open=101.6),
+        ]
+        outcomes = evaluate_replay_checkpoint(
+            records=self.records, closed_bars_by_tf=self.closed,
+            future_m15_bars=no_engulfing, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertEqual(h4["evaluation"]["status"], "eligible")
+        self.assertFalse(h4["m15_confirmation"]["confirmed"])
+        self.assertEqual(h4["simulation"]["status"], "BLOCKED_M15_CONFIRMATION_MISSING")
 
     def test_target_is_selected_by_first_price_touch_not_creation_time(self):
         demand = {

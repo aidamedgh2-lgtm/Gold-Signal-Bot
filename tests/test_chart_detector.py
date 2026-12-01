@@ -1,9 +1,11 @@
 import unittest
+from unittest.mock import patch
 import io
 from PIL import Image
 
 from services.chart_detector import (
     map_normalized_bbox_to_market, validate_zone_result, render_market_chart,
+    detect_visual_zones,
 )
 
 
@@ -21,6 +23,16 @@ CAL = {
 
 
 class ChartDetectorTests(unittest.TestCase):
+    @patch("services.chart_detector.validate_zone_result")
+    @patch("services.chart_detector.generate_json_with_fallback")
+    @patch("services.chart_detector.render_market_chart")
+    def test_detected_zone_retains_actual_provider_metadata(self, render, generate, validate):
+        render.return_value = (b"image", CAL)
+        generate.return_value = {"zones": [], "_vision_provider": "gemini"}
+        validate.return_value = [{"direction": "DEMAND", "departure": "sharp"}]
+        result = detect_visual_zones(BARS, "H1", api_key="gemini-key")
+        self.assertEqual(result[0]["detector_provider"], "gemini")
+
     def test_rendered_image_is_cropped_to_plot_and_calibration_matches(self):
         image_bytes, calibration = render_market_chart(BARS, "H1")
         with Image.open(io.BytesIO(image_bytes)) as image:

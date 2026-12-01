@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Mapping, Sequence
 
 from services.pdf_strategy_engine import evaluate_pdf_candidate
+from services.m15_confirmation import find_first_m15_engulfing_confirmation
 from backtest.pdf_trade_simulator import simulate_pending_order, summarize_results
 
 
@@ -119,9 +120,14 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             candidates_by_timeframe=candidates_by_tf,
             opposing_zone=target, tick_size=tick_size,
         )
+        confirmation = find_first_m15_engulfing_confirmation(
+            future_m15_bars, zone, after_time=checkpoint_time
+        )
         simulation = None
         if evaluation.get("status") == "eligible":
-            if cost_per_side is None:
+            if not confirmation.get("confirmed"):
+                simulation = {"status": "BLOCKED_M15_CONFIRMATION_MISSING"}
+            elif cost_per_side is None:
                 simulation = {"status": "BLOCKED_COST_MODEL_MISSING"}
             else:
                 setup = {
@@ -130,7 +136,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
                     "stop": evaluation["stop"],
                     "target": evaluation["target"],
                     "score": evaluation["score"],
-                    "checkpoint_time": checkpoint_time,
+                    "checkpoint_time": confirmation["candle_time"],
                 }
                 simulation = simulate_pending_order(
                     setup=setup, bars=future_m15_bars, cost_per_side=cost_per_side
@@ -144,6 +150,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "target_policy": target_policy,
             "target_origin": target.get("origin_start") if target else None,
             "evaluation": evaluation,
+            "m15_confirmation": confirmation,
             "simulation": simulation,
         })
     return outcomes
@@ -158,6 +165,8 @@ def summarize_replay_execution(outcomes: Sequence[Mapping]) -> dict:
         "visual_candidates_agreed": len(outcomes),
         "complete_scores": sum(e.get("score") is not None for e in evaluations),
         "score_9_or_10": len(eligible),
+        "m15_confirmed_setups": sum(1 for row in outcomes if row.get("m15_confirmation", {}).get("confirmed")),
+        "m15_confirmation_missing": sum(1 for row in outcomes if not row.get("m15_confirmation", {}).get("confirmed")),
         "simulated_setups": len(simulations),
         "simulation_status_counts": {
             status: sum(1 for item in simulations if item.get("status") == status)

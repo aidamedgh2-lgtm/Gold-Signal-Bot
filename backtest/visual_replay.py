@@ -384,8 +384,13 @@ def main():
         record["mtf_matched_lower_timeframes"] = aligned["matched_lower_timeframes"]
         record["mtf_points"] = aligned["points"]
         record["partial_criteria"]["mtf"] = aligned["points"]
+        # A sharp parent zone is valid even without a lower-frame match;
+        # criterion 3 then contributes zero. Only a diagonal parent requires
+        # sharp lower-timeframe confirmation before it can be considered.
+        review_agreed = record.get("status") == "VISUAL_REVIEW_AGREED"
+        sharp_parent = record.get("detector_departure") == "sharp"
         record["mtf_eligible"] = bool(
-            aligned["eligible"] and record.get("status") == "VISUAL_REVIEW_AGREED"
+            review_agreed and (sharp_parent or aligned["eligible"])
         )
         record["mtf_rejection_reason"] = (
             "" if record["mtf_eligible"]

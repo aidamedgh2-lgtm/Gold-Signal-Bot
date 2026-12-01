@@ -322,7 +322,7 @@ def main():
                         "checkpoint": checkpoint_index,
                         "time_utc": point.isoformat(),
                         "tf": label,
-                        "status": "TWO_AI_AGREE" if agreed else "REVIEW_DISAGREES",
+                        "status": "VISUAL_REVIEW_AGREED" if agreed else "REVIEW_DISAGREES",
                         "direction": zone["direction"],
                         "low": zone["low"],
                         "high": zone["high"],
@@ -385,7 +385,7 @@ def main():
         record["mtf_points"] = aligned["points"]
         record["partial_criteria"]["mtf"] = aligned["points"]
         record["mtf_eligible"] = bool(
-            aligned["eligible"] and record.get("status") == "TWO_AI_AGREE"
+            aligned["eligible"] and record.get("status") == "VISUAL_REVIEW_AGREED"
         )
         record["mtf_rejection_reason"] = (
             "" if record["mtf_eligible"]

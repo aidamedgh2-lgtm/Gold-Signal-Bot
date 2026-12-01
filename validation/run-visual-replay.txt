@@ -1,0 +1,1 @@
+One-off bounded 7-day / 2-checkpoint visual replay smoke run. No live alerts or broker execution.

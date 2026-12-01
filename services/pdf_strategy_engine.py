@@ -48,8 +48,6 @@ def evaluate_pdf_candidate(
         return {"status": "incomplete", "reason": "approach_unresolved", "score": None}
     if not opposing_zone:
         return {"status": "incomplete", "reason": "prior_opposing_destination_missing", "score": None}
-    if tick_size is None:
-        return {"status": "incomplete", "reason": "instrument_tick_size_missing", "score": None}
 
     required_tfs = ("D1", "H4", timeframe)
     if any(tf not in bars_by_timeframe or not bars_by_timeframe[tf] for tf in required_tfs):

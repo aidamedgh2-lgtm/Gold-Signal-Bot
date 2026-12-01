@@ -24,7 +24,7 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
     opposite = "SUPPLY" if zone["direction"] == "DEMAND" else "DEMAND"
     possible = []
     for candidate in candidates:
-        if candidate.get("status") != "TWO_AI_AGREE" or candidate.get("direction") != opposite:
+        if candidate.get("status") != "VISUAL_REVIEW_AGREED" or candidate.get("direction") != opposite:
             continue
         created = str(candidate.get("origin_start", ""))
         if not created or created <= str(zone["origin_start"]) or created >= checkpoint_time:
@@ -67,7 +67,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
     """
     candidates_by_tf: dict[str, list[Mapping]] = {}
     for row in records:
-        if row.get("status") == "TWO_AI_AGREE" and row.get("direction") in ("DEMAND", "SUPPLY"):
+        if row.get("status") == "VISUAL_REVIEW_AGREED" and row.get("direction") in ("DEMAND", "SUPPLY"):
             candidates_by_tf.setdefault(str(row["tf"]), []).append(row)
 
     all_candidates = [row for rows in candidates_by_tf.values() for row in rows]

@@ -110,7 +110,8 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "unknown_reason": row.get("unknown_reason", ""),
         }
         target = _target_for(
-            zone, all_candidates, future_m15_bars, checkpoint_time, target_policy
+            zone, all_candidates, future_m15_bars, closed_bars_by_tf,
+            checkpoint_time, target_policy
         )
         evaluation = evaluate_pdf_candidate(
             zone=zone, visual_review=review, timeframe=str(row["tf"]),

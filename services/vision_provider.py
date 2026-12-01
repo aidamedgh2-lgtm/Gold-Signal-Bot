@@ -137,6 +137,7 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
         raise RuntimeError("OpenRouter returned invalid JSON") from exc
     if not isinstance(result, dict):
         raise RuntimeError("OpenRouter JSON response must be an object")
+    result["_routed_model"] = payload.get("model", model)
     return result
 
 
@@ -169,6 +170,8 @@ def generate_json_with_fallback(
         key = _cache_key(provider, model, prompt, image_bytes, schema)
         cached = _cache_get(key)
         if cached is not None:
+            cached.setdefault("_vision_provider", provider)
+            cached.setdefault("_vision_model", model)
             return cached
 
         if _TOTAL_REQUESTS >= _TOTAL_BUDGET:
@@ -215,7 +218,7 @@ def generate_json_with_fallback(
                     model, timeout=timeout,
                 )
                 result["_vision_provider"] = "openrouter"
-                result["_vision_model"] = openrouter_model
+                result["_vision_model"] = result.pop("_routed_model", openrouter_model)
                 if errors:
                     result["_fallback_reason"] = errors[-1]
                 _cache_put(key, result)

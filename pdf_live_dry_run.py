@@ -26,7 +26,7 @@ API = "https://api.twelvedata.com/time_series"
 SYMBOL = os.getenv("GOLD_SYMBOL", "XAU/USD")
 MODEL = os.getenv("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
 REVIEW_MODEL = os.getenv("GEMINI_VISION_REVIEW_MODEL", MODEL).strip()
-OPENROUTER_MODEL = os.getenv("OPENROUTER_VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free")
+OPENROUTER_MODEL = os.getenv("OPENROUTER_VISION_MODEL", "openrouter/free")
 TIMEFRAMES = [
     ("1month", "MN1"), ("1week", "W1"), ("1day", "D1"),
     ("4h", "H4"), ("1h", "H1"), ("15min", "M15"),

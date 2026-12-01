@@ -49,7 +49,7 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
           GEMINI_VISION_REVIEW_MODEL: ${{ vars.GEMINI_VISION_REVIEW_MODEL || 'gemini-3.5-flash-lite' }}
-          OPENROUTER_VISION_MODEL: ${{ vars.OPENROUTER_VISION_MODEL || 'nvidia/nemotron-3.5-super-vl:free' }}
+          OPENROUTER_VISION_MODEL: openrouter/free
           REPLAY_DAYS: ${{ inputs.replay_days || '30' }}
           REPLAY_SNAPSHOTS: ${{ inputs.replay_snapshots || '6' }}
         run: python -m backtest.visual_replay

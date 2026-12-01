@@ -94,7 +94,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
 
     def test_target_is_selected_by_first_price_touch_not_creation_time(self):
         demand = {
-            "direction": "DEMAND", "low": 100.0, "high": 101.0,
+            "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 101.0,
             "origin_start": "2026-01-01 00:00:00",
         }
         earlier_created_but_later_reached = {

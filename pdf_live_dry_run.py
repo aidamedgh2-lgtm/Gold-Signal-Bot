@@ -16,7 +16,7 @@ import urllib.request
 from pathlib import Path
 
 from services.chart_detector import detect_visual_zones
-from services.vision_review import assess_candidate
+from services.independent_review import assess_candidate_independently
 from services.pdf_strategy_engine import evaluate_pdf_candidate
 from services.m15_confirmation import evaluate_m15_engulfing_confirmation
 from services.pdf_target_selection import choose_prior_opposing_destination
@@ -90,11 +90,17 @@ def main() -> None:
     for item in raw:
         tf = item["tf"]
         # Review the same closed-candle window used for detection.
-        review = assess_candidate(
-            bars_by_tf[tf][-180:], item, AI_KEY or None, REVIEW_MODEL,
-            openrouter_api_key=OPENROUTER_KEY or None, openrouter_model=OPENROUTER_MODEL,
+        review = assess_candidate_independently(
+            bars_by_tf[tf][-180:], item,
+            gemini_api_key=AI_KEY or None, gemini_model=REVIEW_MODEL,
+            openrouter_api_key=OPENROUTER_KEY or None,
+            openrouter_model=OPENROUTER_MODEL,
         )
-        agrees = review["departure"] == item["departure"] and review["zone_readability"] == "clear"
+        agrees = (
+            review.get("provider_independent") is True
+            and review["departure"] == item["departure"]
+            and review["zone_readability"] == "clear"
+        )
         reviewed.append({
             **item, "status": "VISUAL_REVIEW_AGREED" if agrees else "REVIEW_DISAGREES",
             "review": review,
@@ -143,7 +149,8 @@ def main() -> None:
         "provider": "Twelve Data closed candles",
         "vision_model": MODEL,
         "review_model": REVIEW_MODEL,
-        "review_model_is_distinct": REVIEW_MODEL != MODEL,
+        "review_policy": "independent_provider_required",
+        "gemini_review_fallback_model": REVIEW_MODEL,
         "openrouter_model": OPENROUTER_MODEL,
         "vision_provider_usage": provider_usage(),
         "timeframes": [tf for _, tf in TIMEFRAMES],

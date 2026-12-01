@@ -1,1 +1,1 @@
-One-request OpenRouter image-vision smoke test using Gemma 4 26B A4B free.
+One-request OpenRouter image-vision smoke test using Gemma 4 31B free.

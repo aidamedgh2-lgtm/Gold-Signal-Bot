@@ -48,6 +48,16 @@ class M15EngulfingConfirmationTests(unittest.TestCase):
         self.assertTrue(result["confirmed"])
         self.assertEqual(result["direction"], "BUY")
 
+    def test_previous_pattern_candle_must_also_be_after_zone_origin(self):
+        zone = dict(self.zone, origin_start="2026-01-01 10:20:00")
+        bars = [
+            {"time": "2026-01-01 10:15:00", "open": 101.0, "high": 101.1, "low": 100.2, "close": 100.5},
+            {"time": "2026-01-01 10:30:00", "open": 100.4, "high": 102.0, "low": 100.2, "close": 101.5},
+        ]
+        result = evaluate_m15_engulfing_confirmation(bars, zone)
+        self.assertFalse(result["confirmed"])
+        self.assertEqual(result["reason"], "pattern_candles_not_after_zone_origin")
+
     def test_closed_engulfing_inside_zone_is_not_given_an_extra_close_filter(self):
         bars = [
             {"time": "2026-01-01 10:15:00", "open": 100.8, "high": 101.0, "low": 100.4, "close": 100.5},
@@ -65,7 +75,7 @@ class M15EngulfingConfirmationTests(unittest.TestCase):
         ]
         result = evaluate_m15_engulfing_confirmation(bars, zone)
         self.assertFalse(result["confirmed"])
-        self.assertEqual(result["reason"], "no_m15_candle_after_zone_origin")
+        self.assertEqual(result["reason"], "pattern_candles_not_after_zone_origin")
 
 
 if __name__ == "__main__":

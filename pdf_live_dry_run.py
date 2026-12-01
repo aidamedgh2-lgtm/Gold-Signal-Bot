@@ -20,11 +20,13 @@ from services.vision_review import assess_candidate
 from services.pdf_strategy_engine import evaluate_pdf_candidate
 from services.m15_confirmation import evaluate_m15_engulfing_confirmation
 from services.pdf_target_selection import choose_prior_opposing_destination
+from services.vision_provider import provider_usage
 
 API = "https://api.twelvedata.com/time_series"
 SYMBOL = os.getenv("GOLD_SYMBOL", "XAU/USD")
 MODEL = os.getenv("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
 REVIEW_MODEL = os.getenv("GEMINI_VISION_REVIEW_MODEL", MODEL).strip()
+OPENROUTER_MODEL = os.getenv("OPENROUTER_VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free")
 TIMEFRAMES = [
     ("1month", "MN1"), ("1week", "W1"), ("1day", "D1"),
     ("4h", "H4"), ("1h", "H1"), ("15min", "M15"),
@@ -33,6 +35,7 @@ OUTPUTSIZE = 260
 OUT = Path("pdf_live_dry_run")
 API_KEY = os.getenv("TWELVEDATA_API_KEY", "").strip()
 AI_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+OPENROUTER_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
 
 
 def fetch_closed(interval: str) -> list[dict]:
@@ -66,8 +69,8 @@ def fetch_closed(interval: str) -> list[dict]:
 
 
 def main() -> None:
-    if not AI_KEY:
-        raise SystemExit("GEMINI_API_KEY is missing")
+    if not AI_KEY and not OPENROUTER_KEY:
+        raise SystemExit("Configure GEMINI_API_KEY or OPENROUTER_API_KEY")
     bars_by_tf = {}
     for interval, tf in TIMEFRAMES:
         bars_by_tf[tf] = fetch_closed(interval)
@@ -75,7 +78,10 @@ def main() -> None:
 
     raw = []
     for _interval, tf in TIMEFRAMES:
-        zones = detect_visual_zones(bars_by_tf[tf][-180:], tf, AI_KEY, MODEL)
+        zones = detect_visual_zones(
+            bars_by_tf[tf][-180:], tf, AI_KEY or None, MODEL,
+            openrouter_api_key=OPENROUTER_KEY or None, openrouter_model=OPENROUTER_MODEL,
+        )
         for zone in zones:
             raw.append({**zone, "tf": tf, "created": zone["origin_start"], "status": "DETECTED"})
         time.sleep(3)
@@ -84,7 +90,10 @@ def main() -> None:
     for item in raw:
         tf = item["tf"]
         # Review the same closed-candle window used for detection.
-        review = assess_candidate(bars_by_tf[tf][-180:], item, AI_KEY, REVIEW_MODEL)
+        review = assess_candidate(
+            bars_by_tf[tf][-180:], item, AI_KEY or None, REVIEW_MODEL,
+            openrouter_api_key=OPENROUTER_KEY or None, openrouter_model=OPENROUTER_MODEL,
+        )
         agrees = review["departure"] == item["departure"] and review["zone_readability"] == "clear"
         reviewed.append({
             **item, "status": "VISUAL_REVIEW_AGREED" if agrees else "REVIEW_DISAGREES",
@@ -135,6 +144,8 @@ def main() -> None:
         "vision_model": MODEL,
         "review_model": REVIEW_MODEL,
         "review_model_is_distinct": REVIEW_MODEL != MODEL,
+        "openrouter_model": OPENROUTER_MODEL,
+        "vision_provider_usage": provider_usage(),
         "timeframes": [tf for _, tf in TIMEFRAMES],
         "closed_bars_per_timeframe": {tf: len(bars) for tf, bars in bars_by_tf.items()},
         "tick_size_configured": tick_size is not None,

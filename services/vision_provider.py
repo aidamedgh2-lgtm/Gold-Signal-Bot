@@ -19,7 +19,7 @@ _TOTAL_BUDGET = max(1, int(os.environ.get("VISION_MAX_TOTAL_REQUESTS", "280")))
 _OPENROUTER_REQUESTS = 0
 _OPENROUTER_BUDGET = max(1, int(os.environ.get("OPENROUTER_MAX_REQUESTS", "30")))
 _DISABLED_PROVIDERS = set()
-_OPENROUTER_MODEL_DEFAULT = "nvidia/nemotron-3.5-super-vl:free"
+_OPENROUTER_MODEL_DEFAULT = "openrouter/free"
 
 
 def provider_usage():

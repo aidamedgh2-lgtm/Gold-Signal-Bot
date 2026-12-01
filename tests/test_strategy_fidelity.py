@@ -56,7 +56,7 @@ class FidelityTests(unittest.TestCase):
         self.assertEqual(result["points"], 2)
 
     def test_lower_timeframe_direction_or_zone_mismatch_does_not_confirm(self):
-        parent = {"direction": "DEMAND", "low": 2300.0, "high": 2310.0}
+        parent = {"direction": "DEMAND", "low": 2300.0, "high": 2310.0, "departure": "sharp"}
         candidates = {
             "H1": [{"direction": "SUPPLY", "low": 2305.0, "high": 2308.0}],
             "M15": [{"direction": "DEMAND", "low": 2311.0, "high": 2315.0}],
@@ -89,7 +89,7 @@ class FidelityTests(unittest.TestCase):
         self.assertFalse(matching_lower_timeframes("H4", parent, candidates)["eligible"])
 
     def test_two_timeframes_get_one_point_three_get_two(self):
-        parent = {"direction": "SUPPLY", "low": 2400.0, "high": 2410.0}
+        parent = {"direction": "SUPPLY", "low": 2400.0, "high": 2410.0, "departure": "sharp"}
         one_match = {"H1": [{"direction": "SUPPLY", "low": 2405.0, "high": 2415.0, "departure": "sharp"}]}
         two_matches = {
             **one_match,

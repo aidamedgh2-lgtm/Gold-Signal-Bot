@@ -77,7 +77,7 @@ jobs:
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'smoke')
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          OPENROUTER_VISION_MODEL: google/gemma-4-31b-it:free
+          OPENROUTER_VISION_MODEL: openrouter/free
           OPENROUTER_MAX_REQUESTS: "1"
           VISION_MAX_TOTAL_REQUESTS: "1"
           GEMINI_CACHE_DIR: .cache/gemini-vision

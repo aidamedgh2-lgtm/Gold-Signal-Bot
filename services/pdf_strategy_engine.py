@@ -48,8 +48,6 @@ def evaluate_pdf_candidate(
         return {"status": "incomplete", "reason": "approach_unresolved", "score": None}
     if not opposing_zone:
         return {"status": "incomplete", "reason": "prior_opposing_destination_missing", "score": None}
-    if tick_size is None:
-        return {"status": "incomplete", "reason": "instrument_tick_size_missing", "score": None}
 
     required_tfs = ("D1", "H4", timeframe)
     if any(tf not in bars_by_timeframe or not bars_by_timeframe[tf] for tf in required_tfs):
@@ -93,7 +91,8 @@ def evaluate_pdf_candidate(
             "visits": visits,
             "duration_d1": duration["d1_count"],
             "duration_h4": duration["h4_count"],
-            "tick_size": tick_size,
+            "planned_entry": zone.get("planned_entry"),
+            "planned_stop": zone.get("planned_stop"),
         }
         if duration["score"] is None:
             return {

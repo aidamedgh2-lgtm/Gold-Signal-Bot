@@ -8,6 +8,7 @@ class PdfStrategyEngineTests(unittest.TestCase):
         self.zone = {
             "direction": "DEMAND", "low": 100.0, "high": 101.0,
             "departure": "sharp", "origin_start": "2026-01-01 00:00:00",
+            "planned_entry": 100.5, "planned_stop": 99.5,
         }
         self.review = {
             "departure": "sharp", "approach": "fast",
@@ -29,30 +30,27 @@ class PdfStrategyEngineTests(unittest.TestCase):
                 {"time": "2026-01-01 00:15:00", "low": 102, "high": 103},
             ],
         }
-        self.mtf = {
-            "M15": [
-                {"direction": "DEMAND", "low": 100.2, "high": 100.8,
-                 "departure": "sharp", "status": "TWO_AI_AGREE"},
-            ]
-        }
+        self.mtf = {"M15": [
+            {"direction": "DEMAND", "low": 100.2, "high": 100.8,
+             "departure": "sharp", "status": "TWO_AI_AGREE"},
+        ]}
         self.opposing = {"direction": "SUPPLY", "low": 107.0, "high": 108.0}
 
     def evaluate(self, **overrides):
         args = dict(
             zone=self.zone, visual_review=self.review, timeframe="H4",
-            bars_by_timeframe=self.bars,
-            candidates_by_timeframe=self.mtf,
-            opposing_zone=self.opposing, tick_size=0.01,
+            bars_by_timeframe=self.bars, candidates_by_timeframe=self.mtf,
+            opposing_zone=self.opposing, tick_size=None,
         )
         args.update(overrides)
         return evaluate_pdf_candidate(**args)
 
-    def test_visual_review_and_deterministic_pipeline_connect(self):
+    def test_visual_review_pipeline_scores_only_explicit_risk_levels(self):
         result = self.evaluate()
         self.assertEqual(result["status"], "eligible")
         self.assertEqual(result["order_type"], "BUY_LIMIT")
-        self.assertEqual(result["entry"], 101.0)
-        self.assertEqual(result["stop"], 99.99)
+        self.assertEqual(result["entry"], 100.5)
+        self.assertEqual(result["stop"], 99.5)
         self.assertEqual(result["target"], 107.0)
         self.assertEqual(result["score"], 9)
 
@@ -67,9 +65,11 @@ class PdfStrategyEngineTests(unittest.TestCase):
         result = self.evaluate(opposing_zone=None)
         self.assertEqual(result["reason"], "prior_opposing_destination_missing")
 
-    def test_missing_tick_size_fails_closed(self):
-        result = self.evaluate(tick_size=None)
-        self.assertEqual(result["reason"], "instrument_tick_size_missing")
+    def test_missing_entry_or_stop_fails_closed(self):
+        zone = dict(self.zone, planned_entry=None)
+        result = self.evaluate(zone=zone)
+        self.assertEqual(result["status"], "incomplete")
+        self.assertIn("planned_entry", result["unknown"])
 
     def test_diagonal_parent_needs_sharp_lower_timeframe(self):
         zone = dict(self.zone, departure="diagonal")

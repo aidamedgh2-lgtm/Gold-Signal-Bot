@@ -77,6 +77,8 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "direction": row["direction"], "low": row["low"], "high": row["high"],
             "departure": row["detector_departure"],
             "origin_start": row["origin_start"],
+            "planned_entry": row.get("planned_entry"),
+            "planned_stop": row.get("planned_stop"),
         }
         review = {
             "departure": row["review_departure"],

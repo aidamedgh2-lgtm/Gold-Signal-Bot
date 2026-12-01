@@ -71,7 +71,11 @@ def evaluate_pdf_candidate(
         mtf = matching_lower_timeframes(
             timeframe, zone, candidates_by_timeframe
         )
-        if not mtf["eligible"]:
+        # A diagonal parent zone is provisional and must be confirmed by
+        # a sharp, same-direction overlapping lower-timeframe zone. A sharp
+        # parent with no lower-timeframe match is still scoreable: criterion 3
+        # simply receives zero points rather than making the whole score unknown.
+        if zone.get("departure") == "diagonal" and not mtf["eligible"]:
             return {
                 "status": "incomplete",
                 "reason": mtf["rejection_reason"],

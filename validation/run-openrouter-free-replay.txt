@@ -1,1 +1,1 @@
-One-off 7-day / 2-checkpoint replay using Gemini detection and OpenRouter free router for independent review.
+One-off 7-day / 2-checkpoint replay using OpenRouter free router for independent review.

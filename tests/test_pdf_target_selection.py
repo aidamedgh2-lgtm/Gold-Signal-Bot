@@ -13,10 +13,11 @@ class PdfTargetSelectionTests(unittest.TestCase):
             "H1": [
                 {"time": "2026-01-01 10:00:00", "low": 100.0, "high": 101.0},
                 {"time": "2026-01-01 11:00:00", "low": 101.5, "high": 103.0},
-                {"time": "2026-01-01 12:00:00", "low": 104.0, "high": 106.0},
-                {"time": "2026-01-01 13:00:00", "low": 103.0, "high": 105.0},
+                {"time": "2026-01-01 12:00:00", "low": 102.5, "high": 103.5},
+                {"time": "2026-01-01 13:00:00", "low": 104.0, "high": 106.0},
                 {"time": "2026-01-01 14:00:00", "low": 100.5, "high": 102.0},
                 {"time": "2026-01-01 15:00:00", "low": 99.0, "high": 101.0},
+                {"time": "2026-01-01 16:00:00", "low": 110.0, "high": 112.0},
             ]
         }
 
@@ -43,7 +44,7 @@ class PdfTargetSelectionTests(unittest.TestCase):
     def test_ignores_zone_reached_only_after_source_zone_return(self):
         late = {
             "status": "VISUAL_REVIEW_AGREED", "direction": "SUPPLY",
-            "low": 99.0, "high": 100.0, "origin_start": "2026-01-01 11:00:00",
+            "low": 110.0, "high": 111.0, "origin_start": "2026-01-01 11:00:00",
         }
         self.assertIsNone(choose_prior_opposing_destination(self.zone, [late], self.bars))
 

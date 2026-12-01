@@ -1,0 +1,1 @@
+One-request OpenRouter image-vision connectivity test only. No trading logic.

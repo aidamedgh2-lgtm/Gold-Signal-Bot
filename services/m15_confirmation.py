@@ -24,6 +24,7 @@ def evaluate_m15_engulfing_confirmation(
     try:
         low, high = float(zone["low"]), float(zone["high"])
         previous, current = bars[-2], bars[-1]
+        previous_time = str(previous["time"])
         po, pc = float(previous["open"]), float(previous["close"])
         ph, pl = float(previous["high"]), float(previous["low"])
         co, cc = float(current["open"]), float(current["close"])
@@ -35,8 +36,8 @@ def evaluate_m15_engulfing_confirmation(
 
     if direction not in ("DEMAND", "SUPPLY") or not low < high:
         return {"confirmed": False, "reason": "invalid_zone_direction_or_bounds"}
-    if current_time <= origin_time:
-        return {"confirmed": False, "reason": "no_m15_candle_after_zone_origin"}
+    if previous_time <= origin_time or current_time <= origin_time:
+        return {"confirmed": False, "reason": "pattern_candles_not_after_zone_origin"}
 
     previous_touched = pl <= high and ph >= low
     current_touched = cl <= high and ch >= low
@@ -68,4 +69,21 @@ def evaluate_m15_engulfing_confirmation(
         "candle_time": current_time,
         "confirmation_close": cc,
         "direction": "BUY" if direction == "DEMAND" else "SELL",
+    }
+
+
+def find_first_m15_engulfing_confirmation(
+    bars: Sequence[Mapping], zone: Mapping, after_time: str | None = None
+) -> dict:
+    """Find the first completed M15 engulfing confirmation after a checkpoint."""
+    for index in range(1, len(bars)):
+        pair = bars[index - 1:index + 1]
+        if after_time is not None and str(pair[-1].get("time", "")) <= str(after_time):
+            continue
+        result = evaluate_m15_engulfing_confirmation(pair, zone)
+        if result.get("confirmed"):
+            return result
+    return {
+        "confirmed": False,
+        "reason": "no_closed_m15_engulfing_confirmation_after_checkpoint",
     }

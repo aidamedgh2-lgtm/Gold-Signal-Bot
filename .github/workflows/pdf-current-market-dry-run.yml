@@ -37,8 +37,10 @@ jobs:
         env:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GEMINI_VISION_MODEL: ${{ vars.GEMINI_VISION_MODEL || 'gemini-3.5-flash-lite' }}
           GEMINI_VISION_REVIEW_MODEL: ${{ vars.GEMINI_VISION_REVIEW_MODEL || 'gemini-3.5-flash-lite' }}
+          OPENROUTER_VISION_MODEL: ${{ vars.OPENROUTER_VISION_MODEL || 'nvidia/nemotron-3.5-super-vl:free' }}
           VISION_MAX_TOTAL_REQUESTS: '120'
         run: python pdf_live_dry_run.py
 

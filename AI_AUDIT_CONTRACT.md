@@ -12,11 +12,12 @@ Do not change, extend, simplify, reinterpret, or optimize the strategy. Do not i
 
 You MUST NOT:
 
-- Add indicators, filters, confirmations, timeframes, thresholds, or entry rules absent from the PDF.
+- Add indicators, filters, confirmations, timeframes, thresholds, or entry rules absent from the PDF and not explicitly approved in the user-extension section of `STRATEGY_REFERENCE.md`.
 - Substitute ATR, EMA, RSI, ICT, generic candle patterns, volatility thresholds, or arbitrary OHLC heuristics for a criterion the PDF defines visually.
 - Treat an OHLC/ATR-generated candidate zone as a PDF-validated supply/demand zone.
 - invent zone boundaries, thickness, entry price, stop, target, or missing historical context.
 - Change the six criteria, their point weights, their definitions, or the decision thresholds.
+- Omit the user-approved M15 engulfing-and-close entry gate, or incorrectly count it as a seventh scoring criterion.
 - Convert uncertainty into a positive score, silently fill missing values, or infer a rule from trading convention.
 - Optimize the strategy to improve historical profit at the expense of fidelity.
 - claim full compliance based only on passing unit tests, a successful workflow, a small backtest, or model confidence.
@@ -39,7 +40,7 @@ Decision thresholds:
 - 9–10: pending-order candidate only when all six criteria and zone boundaries, entry, stop, and target are established.
 - 7–8: monitor/wait; 8 is not a pending-order threshold.
 - 0–6: no entry under this strategy.
-- Any unresolved criterion means no final total and no trade recommendation.
+- Any unresolved criterion means no final total and no trade recommendation. The separate user-approved M15 engulfing gate must also pass before entry; it contributes no score points.
 
 ## 4. Required audit procedure
 

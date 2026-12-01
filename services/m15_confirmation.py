@@ -14,9 +14,9 @@ def evaluate_m15_engulfing_confirmation(
     """Confirm only when the latest two closed M15 candles form a zone rejection.
 
     DEMAND: prior bearish body, latest bullish body engulfs it, latest candle
-    trades into the demand zone and closes above its proximal (upper) boundary.
-    SUPPLY: exact inverse; latest candle trades into supply and closes below
-    its proximal (lower) boundary.
+    trades into the demand zone and closes bullish. The engulfing body itself
+    must be complete; the candle must be closed before this function is called.
+    SUPPLY: exact inverse.
     """
     if len(bars) < 2:
         return {"confirmed": False, "reason": "insufficient_m15_closed_candles"}
@@ -46,12 +46,13 @@ def evaluate_m15_engulfing_confirmation(
         previous_bearish = pc < po
         current_bullish = cc > co
         engulfed = co <= pc and cc >= po
-        closed_beyond_zone = cc > high
+        # A completed bullish engulfing body is the confirmation; no extra
+        # close-beyond-zone rule is added because the user did not specify it.
     else:
         previous_bearish = pc > po
         current_bullish = cc < co
         engulfed = co >= pc and cc <= po
-        closed_beyond_zone = cc < low
+        # A completed bearish engulfing body is the confirmation.
 
     if not previous_bearish:
         return {"confirmed": False, "reason": "previous_candle_not_opposite_color"}
@@ -59,8 +60,6 @@ def evaluate_m15_engulfing_confirmation(
         return {"confirmed": False, "reason": "engulfing_candle_wrong_direction"}
     if not engulfed:
         return {"confirmed": False, "reason": "body_did_not_engulf_previous_body"}
-    if not closed_beyond_zone:
-        return {"confirmed": False, "reason": "engulfing_candle_did_not_close_beyond_zone"}
 
     return {
         "confirmed": True,

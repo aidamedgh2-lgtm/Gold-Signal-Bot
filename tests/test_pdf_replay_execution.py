@@ -10,7 +10,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.checkpoint = "2026-01-03 00:00:00"
         self.records = [
             {
-                "tf": "H4", "status": "TWO_AI_AGREE", "direction": "DEMAND",
+                "tf": "H4", "status": "VISUAL_REVIEW_AGREED", "direction": "DEMAND",
                 "low": 100.0, "high": 101.0, "origin_start": "2026-01-01 00:00:00",
                 "planned_entry": 100.5, "planned_stop": 99.5,
                 "detector_departure": "sharp", "review_departure": "sharp",
@@ -19,7 +19,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
                 "unknown_reason": "",
             },
             {
-                "tf": "M15", "status": "TWO_AI_AGREE", "direction": "DEMAND",
+                "tf": "M15", "status": "VISUAL_REVIEW_AGREED", "direction": "DEMAND",
                 "low": 100.2, "high": 100.8, "origin_start": "2026-01-01 01:00:00",
                 "detector_departure": "sharp", "review_departure": "sharp",
                 "approach": "fast", "readability": "clear",
@@ -27,7 +27,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
                 "unknown_reason": "",
             },
             {
-                "tf": "H1", "status": "TWO_AI_AGREE", "direction": "SUPPLY",
+                "tf": "H1", "status": "VISUAL_REVIEW_AGREED", "direction": "SUPPLY",
                 "low": 108.0, "high": 109.0, "origin_start": "2026-01-02 00:00:00",
                 "detector_departure": "sharp", "review_departure": "sharp",
                 "approach": "fast", "readability": "clear",
@@ -94,16 +94,16 @@ class PdfReplayExecutionTests(unittest.TestCase):
 
     def test_target_is_selected_by_first_price_touch_not_creation_time(self):
         demand = {
-            "direction": "DEMAND", "low": 100.0, "high": 101.0,
+            "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 101.0,
             "origin_start": "2026-01-01 00:00:00",
         }
         earlier_created_but_later_reached = {
             "direction": "SUPPLY", "low": 105.0, "high": 106.0,
-            "origin_start": "2026-01-02 00:00:00", "status": "TWO_AI_AGREE",
+            "origin_start": "2026-01-02 00:00:00", "status": "VISUAL_REVIEW_AGREED",
         }
         later_created_but_first_reached = {
             "direction": "SUPPLY", "low": 103.0, "high": 104.0,
-            "origin_start": "2026-01-02 12:00:00", "status": "TWO_AI_AGREE",
+            "origin_start": "2026-01-02 12:00:00", "status": "VISUAL_REVIEW_AGREED",
         }
         bars = [
             {"time": "2026-01-03 09:00:00", "low": 103.2, "high": 103.8},
@@ -111,9 +111,36 @@ class PdfReplayExecutionTests(unittest.TestCase):
         ]
         selected = _target_for(
             demand, [earlier_created_but_later_reached, later_created_but_first_reached],
-            bars, "2026-01-03 23:00:00", "first_reached_opposing_zone",
+            bars, {"H4": [
+                {"time": "2026-01-01 00:00:00", "low": 100, "high": 101},
+                {"time": "2026-01-01 04:00:00", "low": 102, "high": 103},
+            ]}, "2026-01-03 23:00:00", "first_reached_opposing_zone",
         )
         self.assertEqual(selected["origin_start"], "2026-01-02 12:00:00")
+
+    def test_target_touched_only_after_source_zone_return_is_ignored(self):
+        demand = {
+            "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 101.0,
+            "origin_start": "2026-01-01 00:00:00",
+        }
+        supply = {
+            "direction": "SUPPLY", "low": 108.0, "high": 109.0,
+            "origin_start": "2026-01-01 04:00:00", "status": "VISUAL_REVIEW_AGREED",
+        }
+        source_bars = {"H4": [
+            {"time": "2026-01-01 00:00:00", "low": 100, "high": 101},
+            {"time": "2026-01-01 04:00:00", "low": 102, "high": 103},
+            {"time": "2026-01-01 08:00:00", "low": 100.5, "high": 102},
+        ]}
+        execution_bars = [
+            {"time": "2026-01-01 05:00:00", "low": 102, "high": 103},
+            {"time": "2026-01-01 09:00:00", "low": 108, "high": 109},
+        ]
+        selected = _target_for(
+            demand, [supply], execution_bars, source_bars,
+            "2026-01-01 10:00:00", "first_reached_opposing_zone",
+        )
+        self.assertIsNone(selected)
 
     def test_summary_keeps_empty_performance_metrics_undefined(self):
         summary = summarize_replay_execution([])

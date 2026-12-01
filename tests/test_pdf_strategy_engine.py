@@ -32,7 +32,7 @@ class PdfStrategyEngineTests(unittest.TestCase):
         }
         self.mtf = {"M15": [
             {"direction": "DEMAND", "low": 100.2, "high": 100.8,
-             "departure": "sharp", "status": "TWO_AI_AGREE"},
+             "departure": "sharp", "status": "VISUAL_REVIEW_AGREED"},
         ]}
         self.opposing = {"direction": "SUPPLY", "low": 107.0, "high": 108.0}
 
@@ -82,7 +82,7 @@ class PdfStrategyEngineTests(unittest.TestCase):
         review = dict(self.review, departure="diagonal")
         mtf = {"M15": [
             {"direction": "DEMAND", "low": 100.2, "high": 100.8,
-             "departure": "diagonal", "status": "TWO_AI_AGREE"}
+             "departure": "diagonal", "status": "VISUAL_REVIEW_AGREED"}
         ]}
         result = self.evaluate(zone=zone, visual_review=review,
                                candidates_by_timeframe=mtf)

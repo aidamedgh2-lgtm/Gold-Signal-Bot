@@ -30,6 +30,7 @@ KEY = os.environ.get("TWELVEDATA_API_KEY", "").strip()
 AI = os.environ.get("GEMINI_API_KEY", "").strip()
 OPENROUTER_AI = os.environ.get("OPENROUTER_API_KEY", "").strip()
 MODEL = os.environ.get("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
+REVIEW_MODEL = os.environ.get("GEMINI_VISION_REVIEW_MODEL", MODEL)
 OPENROUTER_MODEL = os.environ.get("OPENROUTER_VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free")
 SYMBOL = "XAU/USD"
 # PDF hierarchy: largest to smallest. These are all required for the MTF audit.
@@ -275,7 +276,7 @@ def main():
                 for zone in zones:
                     candidate = {**zone, "tf": label, "created": zone["origin_start"]}
                     review = assess_candidate(
-                        window, candidate, AI, MODEL,
+                        window, candidate, AI, REVIEW_MODEL,
                         openrouter_api_key=OPENROUTER_AI, openrouter_model=OPENROUTER_MODEL,
                     )
                     agreed = (
@@ -322,7 +323,7 @@ def main():
                         "checkpoint": checkpoint_index,
                         "time_utc": point.isoformat(),
                         "tf": label,
-                        "status": "TWO_AI_AGREE" if agreed else "REVIEW_DISAGREES",
+                        "status": "VISUAL_REVIEW_AGREED" if agreed else "REVIEW_DISAGREES",
                         "direction": zone["direction"],
                         "low": zone["low"],
                         "high": zone["high"],
@@ -384,8 +385,13 @@ def main():
         record["mtf_matched_lower_timeframes"] = aligned["matched_lower_timeframes"]
         record["mtf_points"] = aligned["points"]
         record["partial_criteria"]["mtf"] = aligned["points"]
+        # A sharp parent zone is valid even without a lower-frame match;
+        # criterion 3 then contributes zero. Only a diagonal parent requires
+        # sharp lower-timeframe confirmation before it can be considered.
+        review_agreed = record.get("status") == "VISUAL_REVIEW_AGREED"
+        sharp_parent = record.get("detector_departure") == "sharp"
         record["mtf_eligible"] = bool(
-            aligned["eligible"] and record.get("status") == "TWO_AI_AGREE"
+            review_agreed and (sharp_parent or aligned["eligible"])
         )
         record["mtf_rejection_reason"] = (
             "" if record["mtf_eligible"]
@@ -463,6 +469,8 @@ def main():
         "requested_replay_days": days,
         "checkpoints": count,
         "model": MODEL,
+        "review_model": REVIEW_MODEL,
+        "review_model_is_distinct": REVIEW_MODEL != MODEL,
         "openrouter_model": OPENROUTER_MODEL,
         "timeframes": [label for _interval, label, _delta in TFS],
         "replay_start_utc": replay_start.isoformat(),

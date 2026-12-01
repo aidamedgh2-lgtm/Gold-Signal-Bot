@@ -17,14 +17,33 @@ def _touches(bar: Mapping, zone: Mapping) -> bool:
 
 
 def _target_for(zone: Mapping, candidates: Sequence[Mapping],
-                execution_bars: Sequence[Mapping], checkpoint_time: str,
-                policy: str) -> Mapping | None:
+                execution_bars: Sequence[Mapping],
+                closed_bars_by_tf: Mapping[str, Sequence[Mapping]],
+                checkpoint_time: str, policy: str) -> Mapping | None:
     if policy != "first_reached_opposing_zone":
         return None
+    source_bars = closed_bars_by_tf.get(str(zone.get("tf", "")), ())
+    origin_time = str(zone["origin_start"])
+    origin_indices = [
+        i for i, bar in enumerate(source_bars)
+        if str(bar.get("time", "")) == origin_time
+    ]
+    if len(origin_indices) != 1:
+        return None
+    origin_index = origin_indices[0]
+    first_return = next(
+        (bar for bar in source_bars[origin_index + 1:] if _touches(bar, zone)),
+        None,
+    )
+    # A destination reached on/after the first source-zone return is not the
+    # target of the original impulse. Exclude the whole return candle because
+    # its OHLC does not reveal the intrabar order of touches.
+    return_time = str(first_return["time"]) if first_return else str(checkpoint_time)
+
     opposite = "SUPPLY" if zone["direction"] == "DEMAND" else "DEMAND"
     possible = []
     for candidate in candidates:
-        if candidate.get("status") != "TWO_AI_AGREE" or candidate.get("direction") != opposite:
+        if candidate.get("status") != "VISUAL_REVIEW_AGREED" or candidate.get("direction") != opposite:
             continue
         created = str(candidate.get("origin_start", ""))
         if not created or created <= str(zone["origin_start"]) or created >= checkpoint_time:
@@ -41,6 +60,7 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
             str(bar["time"]) for bar in execution_bars
             if str(bar["time"]) > created
             and str(bar["time"]) <= checkpoint_time
+            and str(bar["time"]) < return_time
             and _touches(bar, candidate)
         ]
         if reached_times:
@@ -67,7 +87,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
     """
     candidates_by_tf: dict[str, list[Mapping]] = {}
     for row in records:
-        if row.get("status") == "TWO_AI_AGREE" and row.get("direction") in ("DEMAND", "SUPPLY"):
+        if row.get("status") == "VISUAL_REVIEW_AGREED" and row.get("direction") in ("DEMAND", "SUPPLY"):
             candidates_by_tf.setdefault(str(row["tf"]), []).append(row)
 
     all_candidates = [row for rows in candidates_by_tf.values() for row in rows]
@@ -75,6 +95,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
     for row in all_candidates:
         zone = {
             "direction": row["direction"], "low": row["low"], "high": row["high"],
+            "tf": str(row["tf"]),
             "departure": row["detector_departure"],
             "origin_start": row["origin_start"],
             "planned_entry": row.get("planned_entry"),
@@ -89,7 +110,8 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "unknown_reason": row.get("unknown_reason", ""),
         }
         target = _target_for(
-            zone, all_candidates, future_m15_bars, checkpoint_time, target_policy
+            zone, all_candidates, future_m15_bars, closed_bars_by_tf,
+            checkpoint_time, target_policy
         )
         evaluation = evaluate_pdf_candidate(
             zone=zone, visual_review=review, timeframe=str(row["tf"]),

@@ -73,7 +73,7 @@ def matching_lower_timeframes(parent_tf: str, parent_zone: Mapping,
         raise ValueError(f"unknown parent timeframe: {parent_tf}")
     low, high = _finite_number(parent_zone["low"], "zone low"), _finite_number(parent_zone["high"], "zone high")
     direction = parent_zone.get("direction")
-    parent_departure = parent_zone.get("departure", parent_zone.get("detector_departure", "sharp"))
+    parent_departure = parent_zone.get("departure", parent_zone.get("detector_departure"))
     if direction not in ("DEMAND", "SUPPLY") or low >= high:
         raise ValueError("invalid parent zone")
     if parent_departure not in ("sharp", "diagonal", "sideways", "uncertain"):
@@ -96,7 +96,7 @@ def matching_lower_timeframes(parent_tf: str, parent_zone: Mapping,
             departure = candidate.get("departure", candidate.get("detector_departure"))
             if departure != "sharp":
                 continue
-            if candidate.get("status") not in (None, "TWO_AI_AGREE"):
+            if candidate.get("status") not in (None, "VISUAL_REVIEW_AGREED"):
                 continue
             c_low = _finite_number(candidate["low"], "candidate low")
             c_high = _finite_number(candidate["high"], "candidate high")

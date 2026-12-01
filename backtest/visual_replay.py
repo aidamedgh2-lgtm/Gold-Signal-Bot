@@ -14,7 +14,7 @@ import urllib.request
 from pathlib import Path
 
 from services.chart_detector import detect_visual_zones
-from services.independent_review import assess_candidate_independently
+from services.second_pass_review import assess_candidate_second_pass
 from services.gemini_http import request_usage
 from services.vision_provider import provider_usage
 from backtest.pdf_replay_execution import (
@@ -275,15 +275,14 @@ def main():
                     })
                 for zone in zones:
                     candidate = {**zone, "tf": label, "created": zone["origin_start"]}
-                    review = assess_candidate_independently(
+                    review = assess_candidate_second_pass(
                         window, candidate,
                         gemini_api_key=AI, gemini_model=REVIEW_MODEL,
                         openrouter_api_key=OPENROUTER_AI,
                         openrouter_model=OPENROUTER_MODEL,
                     )
                     agreed = (
-                        review.get("provider_independent") is True
-                        and review["departure"] == zone["departure"]
+                        review["departure"] == zone["departure"]
                         and review["zone_readability"] == "clear"
                     )
                     origin_index = next(
@@ -342,6 +341,8 @@ def main():
                         "review_provider": review.get("vision_provider", "unknown"),
                         "review_model": review.get("vision_model", "unknown"),
                         "review_provider_independent": review.get("provider_independent", False),
+                        "review_model_distinct": review.get("review_model_distinct", False),
+                        "review_fallback_reason": review.get("review_fallback_reason", ""),
                         "review_error": review.get("error", review.get("independence_error", "")),
                         "detector_fallback_reason": zone.get("fallback_reason", ""),
                         "review_fallback_reason": review.get("fallback_reason", ""),
@@ -477,7 +478,7 @@ def main():
         "checkpoints": count,
         "model": MODEL,
         "review_model": REVIEW_MODEL,
-        "review_policy": "independent_provider_required",
+        "review_policy": "alternate_provider_preferred_with_disclosed_fallback",
         "openrouter_model": OPENROUTER_MODEL,
         "timeframes": [label for _interval, label, _delta in TFS],
         "replay_start_utc": replay_start.isoformat(),

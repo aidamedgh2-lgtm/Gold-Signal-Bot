@@ -71,6 +71,12 @@ class PdfStrategyEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "incomplete")
         self.assertIn("planned_entry", result["unknown"])
 
+    def test_sharp_parent_without_lower_match_scores_mtf_zero(self):
+        result = self.evaluate(candidates_by_timeframe={})
+        self.assertEqual(result["status"], "monitor")
+        self.assertEqual(result["score"], 8)
+        self.assertEqual(result["criteria"]["multi_timeframe"], 0)
+
     def test_diagonal_parent_needs_sharp_lower_timeframe(self):
         zone = dict(self.zone, departure="diagonal")
         review = dict(self.review, departure="diagonal")

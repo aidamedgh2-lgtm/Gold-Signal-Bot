@@ -35,8 +35,13 @@ class FidelityTests(unittest.TestCase):
         self.assertEqual(hierarchical_mtf_points(["H4", "H1"]), 1)
         self.assertEqual(hierarchical_mtf_points(["MN1", "D1", "H1"]), 2)
 
-    def test_lower_timeframe_confirmation_requires_same_direction_and_overlap(self):
+    def test_missing_parent_departure_is_not_assumed_sharp(self):
         parent = {"direction": "DEMAND", "low": 2300.0, "high": 2310.0}
+        with self.assertRaises(ValueError):
+            matching_lower_timeframes("H4", parent, {})
+
+    def test_lower_timeframe_confirmation_requires_same_direction_and_overlap(self):
+        parent = {"direction": "DEMAND", "low": 2300.0, "high": 2310.0, "departure": "sharp"}
         candidates = {
             "H1": [
                 {"direction": "DEMAND", "low": 2305.0, "high": 2315.0, "departure": "sharp"},

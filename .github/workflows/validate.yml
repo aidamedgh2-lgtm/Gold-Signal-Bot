@@ -2,7 +2,7 @@ name: Validate bot code
 
 on:
   push:
-    branches: [main, repair/pdf-visual-replay-v2]
+    branches: [main, repair/pdf-visual-replay-v2, repair/strict-pdf-risk-validation]
   pull_request:
     branches: [main]
   workflow_dispatch:

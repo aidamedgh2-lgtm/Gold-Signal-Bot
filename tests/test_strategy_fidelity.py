@@ -79,7 +79,7 @@ class FidelityTests(unittest.TestCase):
         parent = {"direction": "DEMAND", "low": 2300, "high": 2310, "departure": "diagonal"}
         candidates = {"H1": [
             {"direction": "DEMAND", "low": 2302, "high": 2308, "departure": "sharp", "status": "REVIEW_DISAGREES"},
-            {"direction": "DEMAND", "low": 2302, "high": 2308, "departure": "sideways", "status": "TWO_AI_AGREE"},
+            {"direction": "DEMAND", "low": 2302, "high": 2308, "departure": "sideways", "status": "VISUAL_REVIEW_AGREED"},
         ]}
         self.assertFalse(matching_lower_timeframes("H4", parent, candidates)["eligible"])
 

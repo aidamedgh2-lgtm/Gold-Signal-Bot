@@ -345,7 +345,6 @@ def main():
                         "review_fallback_reason": review.get("review_fallback_reason", ""),
                         "review_error": review.get("error", review.get("independence_error", "")),
                         "detector_fallback_reason": zone.get("fallback_reason", ""),
-                        "review_fallback_reason": review.get("fallback_reason", ""),
                         "review_confidence": review["confidence"],
                         "evidence": zone["evidence"],
                         "review_evidence": review["evidence"],
@@ -466,7 +465,7 @@ def main():
     error_count = counts.get("ERROR", 0)
     summary = {
         "provider": "Twelve Data",
-        "vision_provider": "Gemini primary with OpenRouter Nemotron Super VL vision fallback (free-tier capped)",
+        "vision_provider": "Gemini detector; OpenRouter Free router preferred for second-pass review with disclosed Gemini fallback",
         "vision_provider_usage": provider_usage(),
         "gemini_request_usage": request_usage(),
         "configured_vision_providers": [

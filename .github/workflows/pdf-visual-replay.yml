@@ -2,7 +2,9 @@ name: PDF strategy visual historical replay
 
 on:
   push:
-    branches: [repair/pdf-visual-replay-v2]
+    branches: [repair/pdf-visual-replay-v2, validation/pdf-visual-replay-second-pass]
+    paths:
+      - validation/run-second-pass-replay.txt
   workflow_dispatch:
     inputs:
       run_mode:
@@ -40,7 +42,7 @@ on:
 
 concurrency:
   group: pdf-visual-replay-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -87,12 +89,13 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
+          GEMINI_VISION_REVIEW_MODEL: ${{ vars.GEMINI_VISION_REVIEW_MODEL || 'gemini-3.5-flash-lite' }}
           OPENROUTER_VISION_MODEL: openrouter/free
           GEMINI_CACHE_DIR: .cache/gemini-vision
-          GEMINI_MAX_REQUESTS: "250"
-          OPENROUTER_MAX_REQUESTS: "30"
-          VISION_MAX_TOTAL_REQUESTS: "280"
-          REPLAY_DAYS: ${{ inputs.replay_days || '90' }}
+          GEMINI_MAX_REQUESTS: ${{ github.event_name == 'push' && '60' || '250' }}
+          OPENROUTER_MAX_REQUESTS: ${{ github.event_name == 'push' && '20' || '30' }}
+          VISION_MAX_TOTAL_REQUESTS: ${{ github.event_name == 'push' && '80' || '280' }}
+          REPLAY_DAYS: ${{ inputs.replay_days || '7' }}
           REPLAY_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.replay_snapshots || '2' }}
           PDF_TARGET_POLICY: ${{ inputs.target_policy || 'first_reached_opposing_zone' }}
           GOLD_TICK_SIZE: ${{ inputs.gold_tick_size || '' }}

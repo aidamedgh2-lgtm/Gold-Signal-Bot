@@ -133,6 +133,16 @@ def main() -> None:
             candidates_by_timeframe=candidates_by_tf,
             opposing_zone=opposing, tick_size=tick_size,
         )
+        # The user's M15 engulfing + close rule is a separate entry gate;
+        # it does not alter or inflate the PDF six-criterion zone score.
+        confirmation = evaluate_m15_engulfing_confirmation(bars_by_tf["M15"], item)
+        result["m15_confirmation"] = confirmation
+        result["entry_ready"] = bool(
+            result.get("status") == "eligible"
+            and result.get("score") is not None
+            and result["score"] >= 9
+            and confirmation.get("confirmed") is True
+        )
         results.append(result)
 
     OUT.mkdir(exist_ok=True)

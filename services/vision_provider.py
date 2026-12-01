@@ -193,6 +193,7 @@ def generate_json_with_fallback(
                 used = request_usage()["requests"] - before
                 _TOTAL_REQUESTS += max(0, used)
                 result["_vision_provider"] = "gemini"
+                result["_vision_model"] = gemini_model
                 _cache_put(key, result)
                 return result
             except Exception as exc:
@@ -214,6 +215,7 @@ def generate_json_with_fallback(
                     model, timeout=timeout,
                 )
                 result["_vision_provider"] = "openrouter"
+                result["_vision_model"] = openrouter_model
                 if errors:
                     result["_fallback_reason"] = errors[-1]
                 _cache_put(key, result)

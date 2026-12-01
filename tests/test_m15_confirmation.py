@@ -1,6 +1,9 @@
 import unittest
 
-from services.m15_confirmation import evaluate_m15_engulfing_confirmation
+from services.m15_confirmation import (
+    evaluate_m15_engulfing_confirmation,
+    find_first_m15_engulfing_confirmation,
+)
 
 
 class M15EngulfingConfirmationTests(unittest.TestCase):
@@ -47,6 +50,19 @@ class M15EngulfingConfirmationTests(unittest.TestCase):
         result = evaluate_m15_engulfing_confirmation(bars, self.zone)
         self.assertTrue(result["confirmed"])
         self.assertEqual(result["direction"], "BUY")
+
+    def test_chronological_scan_returns_first_confirmation_after_checkpoint(self):
+        bars = [
+            {"time": "2026-01-01 10:15:00", "open": 101.0, "high": 101.2, "low": 100.4, "close": 100.5},
+            {"time": "2026-01-01 10:30:00", "open": 100.4, "high": 102.0, "low": 100.2, "close": 101.5},
+            {"time": "2026-01-01 10:45:00", "open": 102.0, "high": 102.2, "low": 100.4, "close": 101.0},
+            {"time": "2026-01-01 11:00:00", "open": 100.9, "high": 102.5, "low": 100.2, "close": 102.2},
+        ]
+        result = find_first_m15_engulfing_confirmation(
+            bars, self.zone, after_time="2026-01-01 10:30:00"
+        )
+        self.assertTrue(result["confirmed"])
+        self.assertEqual(result["candle_time"], "2026-01-01 11:00:00")
 
     def test_previous_pattern_candle_must_also_be_after_zone_origin(self):
         zone = dict(self.zone, origin_start="2026-01-01 10:20:00")

@@ -96,7 +96,7 @@ def matching_lower_timeframes(parent_tf: str, parent_zone: Mapping,
             departure = candidate.get("departure", candidate.get("detector_departure"))
             if departure != "sharp":
                 continue
-            if candidate.get("status") not in (None, "TWO_AI_AGREE"):
+            if candidate.get("status") not in (None, "VISUAL_REVIEW_AGREED"):
                 continue
             c_low = _finite_number(candidate["low"], "candidate low")
             c_high = _finite_number(candidate["high"], "candidate high")

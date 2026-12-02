@@ -1,0 +1,77 @@
+name: PDF strategy validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'STRATEGY_REFERENCE.md'
+      - 'strategy_fidelity.py'
+      - 'services/**'
+      - 'backtest/**'
+      - 'pdf_live_dry_run.py'
+      - '.github/workflows/pdf-visual-replay.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Compile and run regression suite
+        run: |
+          python -m compileall -q bot.py backtest backtest.py services forward_test.py strategy_fidelity.py supply_demand_live.py pdf_live_dry_run.py
+          python -m unittest discover -s tests -v
+
+  historical-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Restore vision cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/gemini-vision
+          key: pdf-strategy-validation-${{ github.event.pull_request.head.sha }}-${{ github.run_id }}
+          restore-keys: |
+            pdf-strategy-validation-${{ github.event.pull_request.head.sha }}-
+      - name: Run 30-day chronological visual and execution replay
+        env:
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GEMINI_VISION_MODEL: gemini-3.5-flash-lite
+          OPENROUTER_VISION_MODEL: openrouter/free
+          GEMINI_MAX_REQUESTS: "250"
+          OPENROUTER_MAX_REQUESTS: "30"
+          VISION_MAX_TOTAL_REQUESTS: "280"
+          GEMINI_CACHE_DIR: .cache/gemini-vision
+          REPLAY_DAYS: "30"
+          REPLAY_SNAPSHOTS: "4"
+          PDF_TARGET_POLICY: first_reached_opposing_zone
+          GOLD_TICK_SIZE: ""
+          PDF_COST_PER_SIDE: ""
+        run: python -m backtest.visual_replay
+      - name: Upload historical evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdf-strategy-pr-historical-evidence
+          path: visual_replay_results/
+          if-no-files-found: warn
+          retention-days: 30

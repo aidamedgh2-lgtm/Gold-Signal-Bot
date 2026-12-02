@@ -43,5 +43,5 @@ def score_pdf_zone(zone: dict[str,Any], opposing_zone: dict[str,Any]|None) -> di
     return {"status":"eligible" if score>=9 else "monitor" if score>=7 else "reject","score":score,
       "criteria":{"departure":departure,"risk_reward":rr_points,"multi_timeframe":mtf,"visits":vp,"duration":duration_points,"approach":approach},
       "entry":entry,"stop":stop,"target":target,"risk_reward":rr,
-      "order_type":"BUY_LIMIT" if direction=="DEMAND" else "SELL_LIMIT","direction":"BUY" if direction=="DEMAND" else "SELL",
+      "order_type":"MARKET_BUY" if direction=="DEMAND" else "MARKET_SELL","direction":"BUY" if direction=="DEMAND" else "SELL",
       "target_rule":"first_opposing_zone_proximal_edge","unknown":[]}

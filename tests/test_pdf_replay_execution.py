@@ -165,6 +165,21 @@ class PdfReplayExecutionTests(unittest.TestCase):
         )
         self.assertIs(selected, prior_supply)
 
+    def test_same_candle_touch_of_distinct_targets_is_ambiguous(self):
+        demand = {
+            "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 101.0,
+            "origin_start": "2026-01-01 00:00:00",
+        }
+        first = {"direction":"SUPPLY","low":102.0,"high":103.0,"origin_start":"2025-12-31 00:00:00","status":"VISUAL_REVIEW_AGREED"}
+        second = {"direction":"SUPPLY","low":104.0,"high":105.0,"origin_start":"2025-12-31 00:00:00","status":"VISUAL_REVIEW_AGREED"}
+        source_bars = {"H4":[
+            {"time":"2026-01-01 00:00:00","low":100,"high":101},
+            {"time":"2026-01-01 04:00:00","low":102,"high":103}]}
+        execution_bars = [{"time":"2026-01-01 05:00:00","low":102,"high":105}]
+        self.assertIsNone(_target_for(
+            demand,[first,second],execution_bars,source_bars,
+            "2026-01-01 10:00:00","first_reached_opposing_zone"))
+
     def test_target_touched_only_after_source_zone_return_is_ignored(self):
         demand = {
             "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 101.0,

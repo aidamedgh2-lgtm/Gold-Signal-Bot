@@ -22,6 +22,23 @@ class ConfirmationTests(unittest.TestCase):
         self.assertTrue(r["confirmed"])
         self.assertIn("BULLISH_REJECTION_WICK",r["confirmation_types"])
 
+    def test_doji_follow_through_is_supported(self):
+        bars=[
+          {"time":"2026-01-01 10:15:00","open":100.5,"high":101.0,"low":100.0,"close":100.52},
+          {"time":"2026-01-01 10:30:00","open":100.6,"high":101.4,"low":100.2,"close":101.2}]
+        r=evaluate_m15_confirmation(bars,self.zone)
+        self.assertTrue(r["confirmed"])
+        self.assertIn("DOJI_OR_STAR_BULLISH_FOLLOW_THROUGH",r["confirmation_types"])
+
+    def test_structure_break_is_supported(self):
+        bars=[
+          {"time":"2026-01-01 10:15:00","open":100.7,"high":101.0,"low":100.0,"close":100.8},
+          {"time":"2026-01-01 10:30:00","open":100.8,"high":101.2,"low":100.4,"close":100.9},
+          {"time":"2026-01-01 10:45:00","open":100.9,"high":102.0,"low":100.7,"close":101.8}]
+        r=evaluate_m15_confirmation(bars,self.zone)
+        self.assertTrue(r["confirmed"])
+        self.assertIn("BULLISH_STRUCTURE_BREAK",r["confirmation_types"])
+
     def test_no_confirmation_without_zone_return(self):
         bars=[
           {"time":"2026-01-01 10:15:00","open":102,"high":103,"low":101.5,"close":102.5},

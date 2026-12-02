@@ -102,7 +102,8 @@ class PdfReplayExecutionTests(unittest.TestCase):
             self.m15[0],
             {"time": "2026-01-03 12:00:00", "open": 102, "high": 103, "low": 100.5, "close": 102},
             {"time": "2026-01-03 12:15:00", "open": 102, "high": 103, "low": 100.5, "close": 101.5},
-            dict(self.m15[3], high=110), dict(self.m15[4], open=101.6),
+            # No subsequent confirmation candle is supplied in this negative case.
+
         ]
         outcomes = evaluate_replay_checkpoint(
             records=self.records, closed_bars_by_tf=self.closed,

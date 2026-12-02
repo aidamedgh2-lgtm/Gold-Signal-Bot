@@ -35,4 +35,9 @@ class EngineTests(unittest.TestCase):
         r=self.evaluate(stop_buffer=None)
         self.assertEqual(r["reason"],"positive_stop_buffer_missing")
 
+    def test_wrong_direction_confirmation_blocks_plan(self):
+        bad=dict(self.confirm, direction="SELL")
+        r=self.evaluate(confirmation=bad)
+        self.assertEqual(r["reason"], "confirmation_direction_mismatch")
+
 if __name__=="__main__": unittest.main()

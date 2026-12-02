@@ -14,7 +14,7 @@ Source: user's original 143-page PDF, «المضغوط (1).pdf». See [STRATEGY_
 | Approach shape | 1 | Rocket-like impulsive return with the source's 7/8 path analogy=1; diagonal or sideways=0 |
 
 ## Decision thresholds
-- 9–10: suitable for a pending order only when all six criteria and required price levels are established.
+- 9–10: the PDF calls this a pending-order candidate when all six criteria and price levels are established. For this bot, the user's later M15 confirmation override changes execution timing: enter at the first valid confirmation candle close, not with a pre-confirmation limit order.
 - 7–8: monitor; wait for price action, correction, or retest. 8 is not a pending-order threshold.
 - 0–6: no entry under this method.
 - Any unknown criterion means no final total or trade recommendation.

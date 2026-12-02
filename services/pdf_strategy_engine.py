@@ -18,7 +18,18 @@ def evaluate_pdf_candidate(*,zone:Mapping,visual_review:Mapping,timeframe:str,
     if visual_review.get("approach") not in ("fast","diagonal","sideways"): return {"status":"incomplete","reason":"approach_unresolved","score":None}
     if not opposing_zone: return {"status":"incomplete","reason":"prior_opposing_destination_missing","score":None}
     if not confirmation or not confirmation.get("confirmed"): return {"status":"incomplete","reason":"confirmation_missing","score":None}
-    if stop_buffer is None or float(stop_buffer)<=0: return {"status":"incomplete","reason":"positive_stop_buffer_missing","score":None}
+    expected_direction = "BUY" if zone.get("direction") == "DEMAND" else "SELL"
+    if confirmation.get("direction") != expected_direction:
+        return {"status":"incomplete","reason":"confirmation_direction_mismatch","score":None}
+    try:
+        confirmation_close = float(confirmation["confirmation_close"])
+        buffer_value = float(stop_buffer)
+        if not (confirmation_close == confirmation_close and abs(confirmation_close) != float("inf")):
+            raise ValueError("confirmation close must be finite")
+        if not (buffer_value > 0 and buffer_value == buffer_value and abs(buffer_value) != float("inf")):
+            raise ValueError("stop buffer must be finite and positive")
+    except (KeyError, TypeError, ValueError):
+        return {"status":"incomplete","reason":"invalid_confirmation_or_stop_buffer","score":None}
     required=("D1","H4",timeframe)
     if any(tf not in bars_by_timeframe or not bars_by_timeframe[tf] for tf in required):
         return {"status":"incomplete","reason":"required_timeframe_history_missing","score":None}
@@ -34,9 +45,9 @@ def evaluate_pdf_candidate(*,zone:Mapping,visual_review:Mapping,timeframe:str,
             return {"status":"incomplete","reason":mtf["rejection_reason"],"score":None,"visits":visits,"duration":duration}
         if duration["score"] is None:
             return {"status":"incomplete","reason":"d1_h4_duration_disagreement_or_missing_bars","score":None,"visits":visits,"duration":duration,"mtf":mtf}
-        entry=float(confirmation["confirmation_close"])
+        entry=confirmation_close
         low,high=float(zone["low"]),float(zone["high"])
-        stop=low-float(stop_buffer) if zone["direction"]=="DEMAND" else high+float(stop_buffer)
+        stop=low-buffer_value if zone["direction"]=="DEMAND" else high+buffer_value
         inputs={"direction":zone["direction"],"low":low,"high":high,
           "departure_points":2 if visual_review["departure"]=="sharp" else 1,
           "mtf_points":mtf["points"],"visit_points":visit_points(visits),
@@ -45,7 +56,7 @@ def evaluate_pdf_candidate(*,zone:Mapping,visual_review:Mapping,timeframe:str,
           "planned_entry":entry,"planned_stop":stop}
         plan=score_pdf_zone(inputs,opposing_zone)
         return {**plan,"timeframe":timeframe,"zone":{"low":low,"high":high,"direction":zone["direction"],"origin_start":zone["origin_start"]},
-          "visual_review":dict(visual_review),"confirmation":dict(confirmation),"stop_buffer":float(stop_buffer),
+          "visual_review":dict(visual_review),"confirmation":dict(confirmation),"stop_buffer":buffer_value,
           "mtf":mtf,"visits":visits,"duration":duration,"criteria_source":"unchanged six-criterion PDF rubric"}
     except (KeyError,TypeError,ValueError) as exc:
         return {"status":"incomplete","reason":f"invalid_or_missing_input: {exc}","score":None}

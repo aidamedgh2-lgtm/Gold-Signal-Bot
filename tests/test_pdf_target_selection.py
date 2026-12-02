@@ -34,6 +34,13 @@ class PdfTargetSelectionTests(unittest.TestCase):
         selected = choose_prior_opposing_destination(self.zone, [first, second], self.bars)
         self.assertIs(selected, second)
 
+    def test_accepts_preexisting_opposing_zone_reached_after_source_origin(self):
+        prior = {
+            "status": "VISUAL_REVIEW_AGREED", "direction": "SUPPLY",
+            "low": 104.0, "high": 105.0, "origin_start": "2025-12-31 09:00:00",
+        }
+        self.assertIs(choose_prior_opposing_destination(self.zone, [prior], self.bars), prior)
+
     def test_ignores_opposing_zone_never_reached(self):
         unreachable = {
             "status": "VISUAL_REVIEW_AGREED", "direction": "SUPPLY",

@@ -30,6 +30,12 @@ def evaluate_pdf_candidate(*,zone:Mapping,visual_review:Mapping,timeframe:str,
             raise ValueError("confirmation close must be finite")
         if not (buffer_value > 0 and buffer_value == buffer_value and abs(buffer_value) != float("inf")):
             raise ValueError("stop buffer must be finite and positive")
+        if tick_size is not None:
+            tick_value = float(tick_size)
+            if not (tick_value > 0 and tick_value == tick_value and abs(tick_value) != float("inf")):
+                raise ValueError("tick size must be finite and positive")
+            if buffer_value < tick_value:
+                raise ValueError("stop buffer cannot be smaller than one verified tick")
     except (KeyError, TypeError, ValueError):
         return {"status":"incomplete","reason":"invalid_confirmation_or_stop_buffer","score":None}
     required=("D1","H4",timeframe)

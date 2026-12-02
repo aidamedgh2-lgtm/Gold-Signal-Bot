@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import os
 import time
 import urllib.parse
@@ -55,6 +56,8 @@ def fetch_closed(interval: str) -> list[dict]:
         bar = {"time": row["datetime"]}
         for key in ("open", "high", "low", "close"):
             bar[key] = float(row[key])
+        if not all(math.isfinite(bar[key]) for key in ("open","high","low","close")):
+            raise ValueError(f"Non-finite OHLC in {interval} at {bar['time']}")
         if not (bar["low"] <= min(bar["open"], bar["close"]) <=
                 max(bar["open"], bar["close"]) <= bar["high"]):
             raise ValueError(f"Invalid OHLC in {interval} at {bar['time']}")
@@ -129,10 +132,10 @@ def main() -> None:
     tick_size = float(tick_raw) if tick_raw else None
     cost_raw = os.getenv("PDF_COST_PER_SIDE", "").strip()
     cost_per_side = float(cost_raw) if cost_raw else None
-    if tick_size is not None and tick_size <= 0:
-        raise SystemExit("GOLD_TICK_SIZE must be positive")
-    if cost_per_side is not None and cost_per_side < 0:
-        raise SystemExit("PDF_COST_PER_SIDE cannot be negative")
+    if tick_size is not None and (not math.isfinite(tick_size) or tick_size <= 0):
+        raise SystemExit("GOLD_TICK_SIZE must be finite and positive")
+    if cost_per_side is not None and (not math.isfinite(cost_per_side) or cost_per_side < 0):
+        raise SystemExit("PDF_COST_PER_SIDE must be finite and non-negative")
     results = []
     for item in reviewed:
         if item["status"] != "VISUAL_REVIEW_AGREED":

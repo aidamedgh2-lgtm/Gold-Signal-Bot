@@ -1,36 +1,41 @@
-# Historical backtest gate — 2026-11-27
+# Historical backtest gate — 2026-12-02
 
-## Status: BLOCKED — no strategy-valid performance result
+## Status: BLOCKED — historical replay ran, but no complete strategy-qualified trade was established
 
-The chart-first AI detector is now wired into the live observation path, but it is
-not yet validated as a zone-boundary detector. The current PDF golden set contains
-manual pixel annotations and qualitative labels; it does not contain independently
-verified price/time boundaries for all examples. A successful unit test of JSON
-validation is not evidence that the vision model reads zones correctly.
+### Completed 30-day chronological replay
 
-A historical P/L backtest is deliberately not run from the former ATR/OHLC proxy.
-That proxy was previously shown to deviate from the PDF strategy, and its prior
-negative result is not a valid test of this visual method.
+- Window: 2026-11-02 through 2026-12-02 UTC.
+- Checkpoints: 4.
+- Timeframes: MN1, W1, D1, H4, H1, M15.
+- Records: 24.
+- Visual review agreements: 7.
+- No-clear-zone records: 17.
+- M15 confirmations: 5; missing confirmations: 2.
+- Complete six-criterion scores: 0.
+- Scores 9–10: 0.
+- Simulated setups: 0.
+- API/processing errors: 0.
+- Vision requests: 34; quota not blocked.
 
-## Required evidence before a valid replay
+The workflow succeeded technically, but that is **not** evidence that the strategy passed. Every agreed candidate remained incomplete because the replay could not establish a source-defined prior opposing destination zone for its reward/risk calculation. Some candidates also had unresolved D1/H4 duration classifications where the two frames fell on opposite sides of the PDF's four-candle threshold.
 
-1. Commit actual chart-image crops for the PDF cases and have a second reviewer
-   verify each zone polygon, timeframe, departure label, and approach label.
-2. Add historical chart-image fixtures with calibrated axes and human-verified
-   zone price/time bounds. Ambiguous PDF pages remain excluded from scoring.
-3. Run the exact pinned vision model against those fixtures; report per-label
-   precision/recall and boundary error. Model confidence is not accuracy.
-4. Establish a no-lookahead chronological replay: each decision may see only
-   candles available at that timestamp. Freeze model/version and prompt.
-5. Resolve from the PDF (or leave explicitly unresolved) the entry price within
-   the zone and any missing target/stop details. Do not choose a convenient
-   midpoint or synthetic R multiple.
-6. Use broker-matched XAU/USD history, spread and slippage; report sample size,
-   win rate, profit factor, expectancy in R, max drawdown, and out-of-sample
-   results. Twelve Data spot OHLC is not HFM execution data.
+### Why no performance claim is possible
+
+- No complete six-criterion score means no candidate qualified for entry.
+- No opposing destination means no source-grounded target or reward/risk score.
+- GOLD_TICK_SIZE and PDF_COST_PER_SIDE were not configured; no execution-cost-adjusted P/L was computed.
+- Prices came from Twelve Data XAU/USD, not HFM XAUUSDc quotes.
+- Therefore win rate, profit factor, expectancy, drawdown and net R are **not measured**; they must not be reported as zero-performance results or inferred from the workflow's green status.
+
+## Required evidence before promotion to live alerts
+
+1. Run a longer chronological replay with more checkpoints and verify whether opposing destination zones are found without look-ahead.
+2. Inspect every agreed candidate's chart, especially unusually wide monthly zones, against the original PDF examples.
+3. Confirm the D1/H4 duration rule at threshold boundaries; only matching point classifications resolve the criterion.
+4. Establish the intended HFM XAUUSDc point size, spread/commission and slippage before net execution simulation.
+5. Keep ambiguous target ordering unresolved when one OHLC candle touches multiple distinct opposing zones.
+6. Run all regression tests and a final historical replay after any source-fidelity correction.
 
 ## Current runtime safety
 
-The bot sends only preliminary visual observations. It does not calculate a
-complete /10 score, issue a pending-order recommendation, or execute broker
-orders. Any unclear zone boundary or failed AI call produces no candidate.
+The new PDF engine is not yet enabled in the scheduled live Telegram workflow. No broker order execution is present. Keep the existing production workflow unchanged until the historical gate and the separate live-alert integration are validated.

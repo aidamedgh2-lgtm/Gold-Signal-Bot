@@ -50,19 +50,19 @@ jobs:
           key: pdf-strategy-validation-${{ github.event.pull_request.head.sha }}-${{ github.run_id }}
           restore-keys: |
             pdf-strategy-validation-${{ github.event.pull_request.head.sha }}-
-      - name: Run 30-day chronological visual and execution replay
+      - name: Run 60-day chronological visual and execution replay
         env:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
           OPENROUTER_VISION_MODEL: openrouter/free
-          GEMINI_MAX_REQUESTS: "250"
-          OPENROUTER_MAX_REQUESTS: "30"
-          VISION_MAX_TOTAL_REQUESTS: "280"
+          GEMINI_MAX_REQUESTS: "400"
+          OPENROUTER_MAX_REQUESTS: "60"
+          VISION_MAX_TOTAL_REQUESTS: "460"
           GEMINI_CACHE_DIR: .cache/gemini-vision
-          REPLAY_DAYS: "30"
-          REPLAY_SNAPSHOTS: "4"
+          REPLAY_DAYS: "60"
+          REPLAY_SNAPSHOTS: "8"
           PDF_TARGET_POLICY: first_reached_opposing_zone
           GOLD_TICK_SIZE: ""
           PDF_COST_PER_SIDE: ""
@@ -71,7 +71,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: pdf-strategy-pr-historical-evidence
+          name: pdf-strategy-60d-historical-evidence
           path: visual_replay_results/
           if-no-files-found: warn
           retention-days: 30

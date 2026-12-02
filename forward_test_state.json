@@ -4,19 +4,11 @@
   "strategy_version": "live-ict-proxy-v1__fib-classic-v1__next-open__2R__48bars",
   "feed": "XAU/USD Spot - Twelve Data",
   "timeframe": "M15",
-  "last_processed_candle": "2026-12-01 05:00:00",
-  "processed_candles": 424,
+  "last_processed_candle": "2026-12-01 23:45:00",
+  "processed_candles": 499,
   "books": {
     "ICT": {
-      "active": {
-        "signal_time": "2026-12-01 03:45:00",
-        "entry_time": "2026-12-01 04:00:00",
-        "entry_index": 254,
-        "entry": 3638.17616,
-        "direction": "BUY",
-        "stop": 3611.9861082226707,
-        "risk": 26.190051777329245
-      },
+      "active": null,
       "trades": [
         {
           "signal_time": "2026-11-27 18:45:00",
@@ -45,6 +37,16 @@
           "direction": "SELL",
           "entry": 3607.04461,
           "stop": 3638.1529462741996,
+          "r": -1.0,
+          "exit_reason": "stop"
+        },
+        {
+          "signal_time": "2026-12-01 03:45:00",
+          "entry_time": "2026-12-01 04:00:00",
+          "exit_time": "2026-12-01 15:15:00",
+          "direction": "BUY",
+          "entry": 3638.17616,
+          "stop": 3611.9861082226707,
           "r": -1.0,
           "exit_reason": "stop"
         }

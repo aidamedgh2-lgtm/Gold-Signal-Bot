@@ -1,0 +1,208 @@
+"""Connect PDF-qualified visual replay candidates to conservative trade simulation.
+
+Target selection is deliberately opt-in: the replay must be configured to use
+the first subsequently formed, price-reached opposing zone. Missing target,
+tick size, or transaction-cost data blocks execution/performance claims.
+"""
+from __future__ import annotations
+
+from typing import Mapping, Sequence
+
+from services.pdf_strategy_engine import evaluate_pdf_candidate
+from services.m15_confirmation import find_first_m15_confirmation
+from backtest.pdf_trade_simulator import simulate_pending_order, summarize_results
+
+
+def _touches(bar: Mapping, zone: Mapping) -> bool:
+    return float(bar["low"]) <= float(zone["high"]) and float(bar["high"]) >= float(zone["low"])
+
+
+def _target_for(zone: Mapping, candidates: Sequence[Mapping],
+                execution_bars: Sequence[Mapping],
+                closed_bars_by_tf: Mapping[str, Sequence[Mapping]],
+                checkpoint_time: str, policy: str) -> Mapping | None:
+    if policy != "first_reached_opposing_zone":
+        return None
+    source_bars = closed_bars_by_tf.get(str(zone.get("tf", "")), ())
+    origin_time = str(zone["origin_start"])
+    origin_indices = [
+        i for i, bar in enumerate(source_bars)
+        if str(bar.get("time", "")) == origin_time
+    ]
+    if len(origin_indices) != 1:
+        return None
+    origin_index = origin_indices[0]
+    first_return = next(
+        (bar for bar in source_bars[origin_index + 1:] if _touches(bar, zone)),
+        None,
+    )
+    # A destination reached on/after the first source-zone return is not the
+    # target of the original impulse. Exclude the whole return candle because
+    # its OHLC does not reveal the intrabar order of touches.
+    return_time = str(first_return["time"]) if first_return else str(checkpoint_time)
+
+    opposite = "SUPPLY" if zone["direction"] == "DEMAND" else "DEMAND"
+    possible = []
+    for candidate in candidates:
+        if candidate.get("status") != "VISUAL_REVIEW_AGREED" or candidate.get("direction") != opposite:
+            continue
+        created = str(candidate.get("origin_start", ""))
+        if not created or created >= checkpoint_time:
+            continue
+        if zone["direction"] == "DEMAND":
+            if float(candidate["low"]) <= float(zone["high"]):
+                continue
+        else:
+            if float(candidate["high"]) >= float(zone["low"]):
+                continue
+        # The opposing zone must have been reached by price before this
+        # checkpoint; otherwise it is not a previously reached destination.
+        reached_times = [
+            str(bar["time"]) for bar in execution_bars
+            if str(bar["time"]) > created
+            and str(bar["time"]) <= checkpoint_time
+            and str(bar["time"]) < return_time
+            and _touches(bar, candidate)
+        ]
+        if reached_times:
+            possible.append((min(reached_times), candidate))
+    if not possible:
+        return None
+    # "First reached" means earliest actual price touch, not earliest zone creation.
+    possible.sort(key=lambda item: (item[0], str(item[1]["origin_start"]), float(item[1]["low"])))
+    first_time = possible[0][0]
+    first_group = [item for item in possible if item[0] == first_time]
+    unique_bounds = {(float(item[1]["low"]), float(item[1]["high"])) for item in first_group}
+    # If one OHLC candle spans multiple distinct target zones, their intrabar
+    # order is unknowable; do not select a target arbitrarily.
+    if len(unique_bounds) > 1:
+        return None
+    return first_group[0][1]
+
+
+def _atr14(bars: Sequence[Mapping], end_time: str) -> float | None:
+    prior = [b for b in bars if str(b.get("time", "")) < str(end_time)][-15:]
+    if len(prior) < 15:
+        return None
+    ranges = []
+    previous_close = None
+    for bar in prior:
+        high, low, close = float(bar["high"]), float(bar["low"]), float(bar["close"])
+        tr = high - low if previous_close is None else max(high-low, abs(high-previous_close), abs(low-previous_close))
+        ranges.append(tr)
+        previous_close = close
+    return sum(ranges[-14:]) / 14
+
+
+def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
+                               closed_bars_by_tf: Mapping[str, Sequence[Mapping]],
+                               future_m15_bars: Sequence[Mapping],
+                               checkpoint_time: str,
+                               tick_size: float | None,
+                               cost_per_side: float | None,
+                               target_policy: str = "unresolved") -> list[dict]:
+    """Score each agreed candidate and simulate only fully qualified score 9/10.
+
+    closed_bars_by_tf must contain only candles closed by checkpoint_time.
+    future_m15_bars is execution data; the simulator filters to bars strictly
+    after checkpoint_time, preventing look-ahead.
+    """
+    candidates_by_tf: dict[str, list[Mapping]] = {}
+    for row in records:
+        if row.get("status") == "VISUAL_REVIEW_AGREED" and row.get("direction") in ("DEMAND", "SUPPLY"):
+            candidates_by_tf.setdefault(str(row["tf"]), []).append(row)
+
+    all_candidates = [row for rows in candidates_by_tf.values() for row in rows]
+    outcomes = []
+    for row in all_candidates:
+        zone = {
+            "direction": row["direction"], "low": row["low"], "high": row["high"],
+            "tf": str(row["tf"]),
+            "departure": row["detector_departure"],
+            "origin_start": row["origin_start"],
+            "planned_entry": None,
+            "planned_stop": None,
+        }
+        review = {
+            "departure": row["review_departure"],
+            "approach": row["approach"],
+            "zone_readability": row["readability"],
+            "confidence": row.get("review_confidence"),
+            "evidence": row.get("review_evidence", ""),
+            "unknown_reason": row.get("unknown_reason", ""),
+        }
+        target = _target_for(
+            zone, all_candidates, future_m15_bars, closed_bars_by_tf,
+            checkpoint_time, target_policy
+        )
+        confirmation = find_first_m15_confirmation(
+            future_m15_bars, zone, after_time=checkpoint_time
+        )
+        atr = _atr14(future_m15_bars, confirmation.get("candle_time", "")) if confirmation.get("confirmed") else None
+        # Volatility-aware buffer: 0.1 x M15 ATR, floored by verified tick/cost.
+        buffer_inputs = [float(x) for x in (tick_size, cost_per_side, (atr * 0.1 if atr else None)) if x is not None and float(x) > 0]
+        stop_buffer = max(buffer_inputs) if buffer_inputs else None
+        evaluation = evaluate_pdf_candidate(
+            zone=zone, visual_review=review, timeframe=str(row["tf"]),
+            bars_by_timeframe=closed_bars_by_tf,
+            candidates_by_timeframe=candidates_by_tf,
+            opposing_zone=target, tick_size=tick_size,
+            confirmation=confirmation, stop_buffer=stop_buffer,
+        )
+        simulation = None
+        if evaluation.get("status") == "eligible":
+            if not confirmation.get("confirmed"):
+                simulation = {"status": "BLOCKED_M15_CONFIRMATION_MISSING"}
+            elif cost_per_side is None:
+                simulation = {"status": "BLOCKED_COST_MODEL_MISSING"}
+            else:
+                setup = {
+                    "order_type": "MARKET_BUY" if evaluation["direction"] == "BUY" else "MARKET_SELL",
+                    "entry": evaluation["entry"],
+                    "stop": evaluation["stop"],
+                    "target": evaluation["target"],
+                    "score": evaluation["score"],
+                    "checkpoint_time": confirmation["candle_time"],
+                }
+                simulation = simulate_pending_order(
+                    setup=setup, bars=future_m15_bars, cost_per_side=cost_per_side
+                )
+        outcomes.append({
+            "timeframe": row["tf"],
+            "origin_start": row["origin_start"],
+            "direction": row["direction"],
+            "zone_low": row["low"],
+            "zone_high": row["high"],
+            "target_policy": target_policy,
+            "target_origin": target.get("origin_start") if target else None,
+            "evaluation": evaluation,
+            "m15_confirmation": confirmation,
+            "stop_buffer": stop_buffer,
+            "simulation": simulation,
+        })
+    return outcomes
+
+
+def summarize_replay_execution(outcomes: Sequence[Mapping]) -> dict:
+    evaluations = [row["evaluation"] for row in outcomes]
+    eligible = [row for row in outcomes if row["evaluation"].get("status") == "eligible"]
+    simulations = [row["simulation"] for row in eligible if row.get("simulation") is not None]
+    metrics = summarize_results(simulations) if simulations else summarize_results([])
+    return {
+        "visual_candidates_agreed": len(outcomes),
+        "complete_scores": sum(e.get("score") is not None for e in evaluations),
+        "score_9_or_10": len(eligible),
+        "m15_confirmed_setups": sum(1 for row in outcomes if row.get("m15_confirmation", {}).get("confirmed")),
+        "m15_confirmation_missing": sum(1 for row in outcomes if not row.get("m15_confirmation", {}).get("confirmed")),
+        "simulated_setups": len(simulations),
+        "simulation_status_counts": {
+            status: sum(1 for item in simulations if item.get("status") == status)
+            for status in sorted({item.get("status", "UNKNOWN") for item in simulations})
+        },
+        "performance": metrics,
+        "warning": (
+            "Reference-feed OHLC simulation only. Not HFM execution results; "
+            "no profitability claim is valid unless target policy, tick size, "
+            "and transaction costs are verified for the intended instrument."
+        ),
+    }

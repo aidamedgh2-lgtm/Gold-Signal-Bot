@@ -48,6 +48,18 @@ class PdfTargetSelectionTests(unittest.TestCase):
         }
         self.assertIsNone(choose_prior_opposing_destination(self.zone, [late], self.bars))
 
+    def test_same_candle_touch_of_distinct_targets_is_ambiguous(self):
+        bars = dict(self.bars)
+        bars["H1"] = [
+            self.bars["H1"][0],
+            self.bars["H1"][1],
+            {"time":"2026-01-01 12:00:00","low":102.0,"high":105.0},
+            *self.bars["H1"][3:],
+        ]
+        first = {"status":"VISUAL_REVIEW_AGREED","direction":"SUPPLY","low":102.0,"high":103.0,"origin_start":"2026-01-01 11:00:00"}
+        second = {"status":"VISUAL_REVIEW_AGREED","direction":"SUPPLY","low":104.0,"high":105.0,"origin_start":"2026-01-01 11:00:00"}
+        self.assertIsNone(choose_prior_opposing_destination(self.zone,[first,second],bars))
+
     def test_requires_source_origin_in_timeframe_history(self):
         self.assertIsNone(choose_prior_opposing_destination(
             dict(self.zone, origin_start="2025-12-31 10:00:00"), [], self.bars

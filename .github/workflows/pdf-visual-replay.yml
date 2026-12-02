@@ -3,6 +3,8 @@ name: PDF strategy visual historical replay
 on:
   push:
     branches: [repair/pdf-visual-replay-v2]
+  pull_request:
+    branches: [repair/pdf-visual-replay-v2]
   workflow_dispatch:
     inputs:
       run_mode:
@@ -81,7 +83,7 @@ jobs:
           GEMINI_CACHE_DIR: .cache/gemini-vision
         run: python -m scripts.openrouter_smoke_test
       - name: Run chronological visual replay
-        if: github.event_name == 'push' || inputs.run_mode == 'historical'
+        if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.run_mode == 'historical'
         env:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -105,7 +107,7 @@ jobs:
           path: .cache/gemini-vision
           key: vision-cache-v3-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload replay evidence
-        if: always() && (github.event_name == 'push' || inputs.run_mode == 'historical')
+        if: always() && (github.event_name == 'push' || github.event_name == 'pull_request' || inputs.run_mode == 'historical')
         uses: actions/upload-artifact@v4
         with:
           name: pdf-strategy-visual-replay

@@ -54,6 +54,7 @@ class PdfTradeSimulatorTests(unittest.TestCase):
         ])
         self.assertEqual(result["status"], "WIN")
         self.assertEqual(result["entry"], 100.5)
+        self.assertEqual(result["entry_time"], "2026-01-01T00:00:00Z")
 
     def test_rejects_score_below_pdf_threshold(self):
         setup = self.setup()

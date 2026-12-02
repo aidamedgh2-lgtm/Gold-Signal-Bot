@@ -101,7 +101,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
         no_engulfing = [
             self.m15[0],
             {"time": "2026-01-03 12:00:00", "open": 102, "high": 103, "low": 100.5, "close": 102},
-            {"time": "2026-01-03 12:15:00", "open": 102, "high": 103, "low": 100.5, "close": 102.5},
+            {"time": "2026-01-03 12:15:00", "open": 102, "high": 103, "low": 100.5, "close": 101.5},
             self.m15[3], dict(self.m15[4], open=101.6),
         ]
         outcomes = evaluate_replay_checkpoint(
@@ -111,9 +111,10 @@ class PdfReplayExecutionTests(unittest.TestCase):
             target_policy="first_reached_opposing_zone",
         )
         h4 = next(row for row in outcomes if row["timeframe"] == "H4")
-        self.assertEqual(h4["evaluation"]["status"], "eligible")
+        self.assertEqual(h4["evaluation"]["status"], "incomplete")
+        self.assertEqual(h4["evaluation"]["reason"], "confirmation_missing")
         self.assertFalse(h4["m15_confirmation"]["confirmed"])
-        self.assertEqual(h4["simulation"]["status"], "BLOCKED_M15_CONFIRMATION_MISSING")
+        self.assertIsNone(h4["simulation"])
 
     def test_target_is_selected_by_first_price_touch_not_creation_time(self):
         demand = {

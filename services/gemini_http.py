@@ -20,6 +20,18 @@ _RESPONSE_CACHE_MAX = 128
 _DISK_CACHE_MAX = 1000
 _REQUEST_COUNT = 0
 _REQUEST_BUDGET = max(1, int(os.environ.get("GEMINI_MAX_REQUESTS", "350")))
+_MIN_REQUEST_INTERVAL_SECONDS = max(0.0, float(os.environ.get("GEMINI_MIN_REQUEST_INTERVAL_SECONDS", "5.2")))
+_LAST_REQUEST_AT = 0.0
+
+
+def _throttle_request():
+    """Stay below the free-tier per-minute quota across detector and review calls."""
+    global _LAST_REQUEST_AT
+    now = time.monotonic()
+    wait = _MIN_REQUEST_INTERVAL_SECONDS - (now - _LAST_REQUEST_AT)
+    if _LAST_REQUEST_AT and wait > 0:
+        time.sleep(wait)
+    _LAST_REQUEST_AT = time.monotonic()
 
 
 def request_usage():
@@ -126,6 +138,7 @@ def generate_json(prompt, image_bytes, schema, api_key, model, timeout=60, max_o
     )
     payload = None
     for attempt in range(3):
+        _throttle_request()
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 payload = json.loads(response.read().decode("utf-8"))
@@ -138,8 +151,17 @@ def generate_json(prompt, image_bytes, schema, api_key, model, timeout=60, max_o
                 status = error.get("status") or ""
             except (ValueError, AttributeError):
                 message, status = detail[:400] or str(exc), ""
-            # Retry only transient server unavailability. Never retry 429/quota
-            # failures automatically; retries cannot restore exhausted quota.
+            # A per-minute 429 is transient: wait for the provider window and
+            # retry once. Daily/project quota exhaustion remains fail-closed.
+            minute_limited = "per minute" in message.lower() or "per-minute" in message.lower()
+            if exc.code == 429 and minute_limited and attempt < 2:
+                retry_after = exc.headers.get("Retry-After")
+                try:
+                    delay = float(retry_after) if retry_after else 60.0
+                except (TypeError, ValueError):
+                    delay = 60.0
+                time.sleep(min(max(delay, 30.0), 90.0))
+                continue
             if exc.code in {500, 502, 503, 504} and attempt < 2:
                 retry_after = exc.headers.get("Retry-After")
                 try:

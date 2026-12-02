@@ -123,8 +123,8 @@ class FidelityTests(unittest.TestCase):
         long = duration_points_by_timeframe([bar(9, 10)] * 5, [bar(9, 10)] * 7, 9, 10)
         self.assertEqual(short["score"], 1)
         self.assertEqual(long["score"], 0)
-        self.assertTrue(short["counts_agree"])
-        self.assertTrue(long["counts_agree"])
+        self.assertTrue(short["scores_agree"])
+        self.assertTrue(long["scores_agree"])
 
     def test_total_withheld_until_all_criteria_verified(self):
         incomplete = score_six_criteria(

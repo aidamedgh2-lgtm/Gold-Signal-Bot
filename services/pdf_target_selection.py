@@ -49,7 +49,7 @@ def choose_prior_opposing_destination(
         if candidate.get("direction") != opposite:
             continue
         created = str(candidate.get("origin_start", ""))
-        if not created or created <= origin_time:
+        if not created:
             continue
         if direction == "DEMAND" and float(candidate["low"]) <= float(zone["high"]):
             continue

@@ -6,6 +6,7 @@ Unknown criteria remain unknown; this program never emits trade orders.
 import csv
 import datetime as dt
 import json
+import math
 import os
 import time
 import urllib.error
@@ -410,10 +411,10 @@ def main():
     cost_raw = os.getenv("PDF_COST_PER_SIDE", "").strip()
     tick_size = float(tick_raw) if tick_raw else None
     cost_per_side = float(cost_raw) if cost_raw else None
-    if tick_size is not None and tick_size <= 0:
-        raise SystemExit("GOLD_TICK_SIZE must be positive")
-    if cost_per_side is not None and cost_per_side < 0:
-        raise SystemExit("PDF_COST_PER_SIDE cannot be negative")
+    if tick_size is not None and (not math.isfinite(tick_size) or tick_size <= 0):
+        raise SystemExit("GOLD_TICK_SIZE must be finite and positive")
+    if cost_per_side is not None and (not math.isfinite(cost_per_side) or cost_per_side < 0):
+        raise SystemExit("PDF_COST_PER_SIDE must be finite and non-negative")
     target_policy = os.getenv("PDF_TARGET_POLICY", "unresolved").strip()
     if target_policy not in ("unresolved", "first_reached_opposing_zone"):
         raise SystemExit("Unsupported PDF_TARGET_POLICY")

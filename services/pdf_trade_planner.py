@@ -37,8 +37,7 @@ def score_pdf_zone(zone: dict[str,Any], opposing_zone: dict[str,Any]|None) -> di
     reward=target-entry if direction=="DEMAND" else entry-target
     if risk<=0 or reward<=0: return {"status":"ineligible","reason":"entry_stop_or_target_wrong_side","score":None}
     rr=reward/risk
-    if rr<2: return {"status":"ineligible","reason":"risk_reward_below_1_to_2","entry":entry,"stop":stop,"target":target,"risk_reward":rr,"score":None}
-    rr_points=2 if rr>=3 else 1
+    rr_points=2 if rr>=3 else 1 if rr>=2 else 0
     score=departure+rr_points+mtf+vp+duration_points+approach
     return {"status":"eligible" if score>=9 else "monitor" if score>=7 else "reject","score":score,
       "criteria":{"departure":departure,"risk_reward":rr_points,"multi_timeframe":mtf,"visits":vp,"duration":duration_points,"approach":approach},

@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Mapping, Sequence
 
 from services.pdf_strategy_engine import evaluate_pdf_candidate
-from services.m15_confirmation import find_first_m15_engulfing_confirmation
+from services.m15_confirmation import find_first_m15_confirmation
 from backtest.pdf_trade_simulator import simulate_pending_order, summarize_results
 
 
@@ -73,6 +73,20 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
     return possible[0][1]
 
 
+def _atr14(bars: Sequence[Mapping], end_time: str) -> float | None:
+    prior = [b for b in bars if str(b.get("time", "")) < str(end_time)][-15:]
+    if len(prior) < 15:
+        return None
+    ranges = []
+    previous_close = None
+    for bar in prior:
+        high, low, close = float(bar["high"]), float(bar["low"]), float(bar["close"])
+        tr = high - low if previous_close is None else max(high-low, abs(high-previous_close), abs(low-previous_close))
+        ranges.append(tr)
+        previous_close = close
+    return sum(ranges[-14:]) / 14
+
+
 def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
                                closed_bars_by_tf: Mapping[str, Sequence[Mapping]],
                                future_m15_bars: Sequence[Mapping],
@@ -99,8 +113,8 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "tf": str(row["tf"]),
             "departure": row["detector_departure"],
             "origin_start": row["origin_start"],
-            "planned_entry": row.get("planned_entry"),
-            "planned_stop": row.get("planned_stop"),
+            "planned_entry": None,
+            "planned_stop": None,
         }
         review = {
             "departure": row["review_departure"],
@@ -114,14 +128,19 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             zone, all_candidates, future_m15_bars, closed_bars_by_tf,
             checkpoint_time, target_policy
         )
+        confirmation = find_first_m15_confirmation(
+            future_m15_bars, zone, after_time=checkpoint_time
+        )
+        atr = _atr14(future_m15_bars, confirmation.get("candle_time", "")) if confirmation.get("confirmed") else None
+        # Volatility-aware buffer: 0.1 x M15 ATR, floored by verified tick/cost.
+        buffer_inputs = [float(x) for x in (tick_size, cost_per_side, (atr * 0.1 if atr else None)) if x is not None and float(x) > 0]
+        stop_buffer = max(buffer_inputs) if buffer_inputs else None
         evaluation = evaluate_pdf_candidate(
             zone=zone, visual_review=review, timeframe=str(row["tf"]),
             bars_by_timeframe=closed_bars_by_tf,
             candidates_by_timeframe=candidates_by_tf,
             opposing_zone=target, tick_size=tick_size,
-        )
-        confirmation = find_first_m15_engulfing_confirmation(
-            future_m15_bars, zone, after_time=checkpoint_time
+            confirmation=confirmation, stop_buffer=stop_buffer,
         )
         simulation = None
         if evaluation.get("status") == "eligible":
@@ -131,7 +150,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
                 simulation = {"status": "BLOCKED_COST_MODEL_MISSING"}
             else:
                 setup = {
-                    "order_type": evaluation["order_type"],
+                    "order_type": "MARKET_BUY" if evaluation["direction"] == "BUY" else "MARKET_SELL",
                     "entry": evaluation["entry"],
                     "stop": evaluation["stop"],
                     "target": evaluation["target"],
@@ -151,6 +170,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "target_origin": target.get("origin_start") if target else None,
             "evaluation": evaluation,
             "m15_confirmation": confirmation,
+            "stop_buffer": stop_buffer,
             "simulation": simulation,
         })
     return outcomes

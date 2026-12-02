@@ -53,8 +53,8 @@ def simulate_pending_order(
     if missing:
         raise ValueError(f"missing setup fields: {', '.join(missing)}")
     order_type = setup["order_type"]
-    if order_type not in ("BUY_LIMIT", "SELL_LIMIT"):
-        raise ValueError("order_type must be BUY_LIMIT or SELL_LIMIT")
+    if order_type not in ("BUY_LIMIT", "SELL_LIMIT", "MARKET_BUY", "MARKET_SELL"):
+        raise ValueError("unsupported order_type")
     entry = _price(setup["entry"], "entry")
     stop = _price(setup["stop"], "stop")
     target = _price(setup["target"], "target")
@@ -65,7 +65,8 @@ def simulate_pending_order(
     if cost < 0:
         raise ValueError("cost_per_side cannot be negative")
 
-    is_buy = order_type == "BUY_LIMIT"
+    is_market = order_type in ("MARKET_BUY", "MARKET_SELL")
+    is_buy = order_type in ("BUY_LIMIT", "MARKET_BUY")
     if (is_buy and not stop < entry < target) or (not is_buy and not target < entry < stop):
         raise ValueError("entry, stop and target are not ordered for this direction")
 
@@ -78,7 +79,11 @@ def simulate_pending_order(
     filled = False
     entry_time = None
     raw_entry = None
-    for bar in candles:
+    if is_market:
+        # The confirmation candle has closed; use its close as the market entry.
+        # Only subsequent candles are used to resolve stop/target.
+        filled, entry_time, raw_entry = True, candles[0]["time"], entry
+    for bar in ([] if is_market else candles):
         # If price invalidates the distal edge before the limit is touched,
         # do not count a fill.
         # A candle opening beyond the distal stop means the zone was already

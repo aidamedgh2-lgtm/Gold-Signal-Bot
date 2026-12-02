@@ -1,4 +1,4 @@
-"""Conservative OHLC execution simulator for PDF-qualified pending orders.
+"""Conservative OHLC execution simulator for PDF-qualified market or pending entries.
 
 This module does not discover zones or score the strategy. It only simulates
 orders that have already passed the complete PDF rubric. No broker execution.
@@ -37,7 +37,7 @@ def simulate_pending_order(
     bars: Iterable[Mapping[str, Any]],
     cost_per_side: float,
 ) -> dict:
-    """Simulate one already-qualified BUY_LIMIT/SELL_LIMIT in chronological bars.
+    """Simulate one already-qualified market or limit setup in chronological bars.
 
     cost_per_side is an explicit adverse price cost (spread/commission/slippage
     converted to quote-price units) charged on both entry and exit. It must be

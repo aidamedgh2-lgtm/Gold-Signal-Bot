@@ -18,6 +18,8 @@ def evaluate_pdf_candidate(*,zone:Mapping,visual_review:Mapping,timeframe:str,
     if visual_review.get("approach") not in ("fast","diagonal","sideways"): return {"status":"incomplete","reason":"approach_unresolved","score":None}
     if not opposing_zone: return {"status":"incomplete","reason":"prior_opposing_destination_missing","score":None}
     if not confirmation or not confirmation.get("confirmed"): return {"status":"incomplete","reason":"confirmation_missing","score":None}
+    if stop_buffer is None:
+        return {"status":"incomplete","reason":"positive_stop_buffer_missing","score":None}
     expected_direction = "BUY" if zone.get("direction") == "DEMAND" else "SELL"
     if confirmation.get("direction") != expected_direction:
         return {"status":"incomplete","reason":"confirmation_direction_mismatch","score":None}

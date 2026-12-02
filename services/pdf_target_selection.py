@@ -66,4 +66,11 @@ def choose_prior_opposing_destination(
     if not reached:
         return None
     reached.sort(key=lambda item: (item[0], item[1], item[2]))
-    return reached[0][3]
+    first_touch_time = reached[0][0]
+    first_touch_group = [item for item in reached if item[0] == first_touch_time]
+    # OHLC cannot reveal the intrabar order when one candle reaches distinct
+    # opposing zones. Never choose an arbitrary target in that case.
+    unique_bounds = {(float(item[3]["low"]), float(item[3]["high"])) for item in first_touch_group}
+    if len(unique_bounds) > 1:
+        return None
+    return first_touch_group[0][3]

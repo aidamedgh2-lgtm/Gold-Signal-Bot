@@ -158,8 +158,13 @@ def duration_points_by_timeframe(d1_bars: Sequence[Mapping[str, float]],
         return {"score": None, "d1_count": None, "h4_count": None}
     d1_score, d1_count = duration_points(d1_bars, zone_low, zone_high)
     h4_score, h4_count = duration_points(h4_bars, zone_low, zone_high)
-    return {"score": d1_score if d1_score == h4_score else None,
-            "d1_count": d1_count, "h4_count": h4_count}
+    # The PDF leaves the governing timeframe unresolved when the two raw
+    # touch counts differ. Do not collapse distinct counts merely because
+    # they happen to fall on the same side of the four-candle threshold.
+    same_count = d1_count == h4_count
+    return {"score": d1_score if same_count else None,
+            "d1_count": d1_count, "h4_count": h4_count,
+            "counts_agree": same_count}
 
 
 def score_six_criteria(*, departure_visual: str | None, approach_visual: str | None,

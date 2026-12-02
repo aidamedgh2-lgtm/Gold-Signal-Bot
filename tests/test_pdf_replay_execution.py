@@ -58,9 +58,9 @@ class PdfReplayExecutionTests(unittest.TestCase):
             {"time": "2026-01-02 01:00:00", "open": 108, "high": 109, "low": 107.5, "close": 108},
             # After checkpoint: touch candle, then a completed bullish engulfing.
             {"time": "2026-01-03 12:00:00", "open": 102, "high": 103, "low": 100.5, "close": 101},
-            {"time": "2026-01-03 12:15:00", "open": 100.9, "high": 103, "low": 100.5, "close": 102.5},
+            {"time": "2026-01-03 12:15:00", "open": 100.7, "high": 101.5, "low": 99.6, "close": 101.2},
             # Pending entry fills after confirmation; target is reached later.
-            {"time": "2026-01-03 12:30:00", "open": 102.5, "high": 103, "low": 100.4, "close": 101.5},
+            {"time": "2026-01-03 12:30:00", "open": 101.2, "high": 103, "low": 100.4, "close": 101.5},
             {"time": "2026-01-03 12:45:00", "open": 101.5, "high": 109, "low": 100.2, "close": 108.5},
         ]
 

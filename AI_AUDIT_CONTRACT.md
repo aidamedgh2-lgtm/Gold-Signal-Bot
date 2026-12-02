@@ -12,12 +12,13 @@ Do not change, extend, simplify, reinterpret, or optimize the strategy. Do not i
 
 You MUST NOT:
 
-- Add indicators, filters, confirmations, timeframes, thresholds, or entry rules absent from the PDF and not explicitly approved in the user-extension section of `STRATEGY_REFERENCE.md`.
-- Substitute ATR, EMA, RSI, ICT, generic candle patterns, volatility thresholds, or arbitrary OHLC heuristics for a criterion the PDF defines visually.
+- Add indicators, filters, timeframes, thresholds, or entry rules absent from the PDF and not explicitly approved in the user-extension section of `STRATEGY_REFERENCE.md`.
+- Treat the user-approved M15 confirmation gate as part of the six PDF criteria or add points for it.
+- Substitute ATR, EMA, RSI, ICT, volatility thresholds, or arbitrary OHLC heuristics for a criterion the PDF defines visually. The user's separately approved M15 gate may use the objectively defined confirmation patterns listed in `STRATEGY_REFERENCE.md`, but these must not replace any PDF criterion.
 - Treat an OHLC/ATR-generated candidate zone as a PDF-validated supply/demand zone.
 - invent zone boundaries, thickness, entry price, stop, target, or missing historical context.
 - Change the six criteria, their point weights, their definitions, or the decision thresholds.
-- Omit the user-approved M15 engulfing-and-close entry gate, or incorrectly count it as a seventh scoring criterion.
+- Omit the user-approved generalized closed-M15 confirmation gate, make Engulfing mandatory, or count confirmation as a seventh scoring criterion.
 - Never claim a second-pass review is provider-independent when it used the same provider/model as detection; record actual provider/model and disclose any same-provider fallback.
 - Convert uncertainty into a positive score, silently fill missing values, or infer a rule from trading convention.
 - Optimize the strategy to improve historical profit at the expense of fidelity.
@@ -35,13 +36,13 @@ Total: 10 points across six criteria.
 3. **Higher-timeframe alignment (0–2):** analyse from the largest available timeframe downward (MN1, W1, D1, H4, H1, M15); seek the same approximate zone and characteristics on lower timeframes. Three or more hierarchically ordered, approximately matching timeframes = 2; two = 1; one or non-matching zones = 0. An intermediate timeframe may be skipped when it has no suitable matching zone. Random overlap is not alignment.
 4. **Zone visits (0–2):** fresh/unvisited or first return visit = 2; second visit = 1; third or later = 0. Consecutive candles during one continuous arrival count as one visit. Do not count the original departure candles as return visits. Assess on the zone's defining timeframe and respect higher-timeframe context.
 5. **Time spent in/touching the zone (0–1):** count candles that touch/enter the zone, not base-formation candles. The source refers to D1 and H4. Four or fewer = 1; five or more = 0. This is separate from visit count. If D1 and H4 disagree and the source does not resolve which controls, report both and mark unresolved.
-6. **Approach path (0–1):** evaluate the return toward the zone, not the departure. Fast/impulsive return = 1; diagonal or sideways/choppy return = 0. The source's pages 139–141 provide a visual analogy (including a path resembling 7 or 8), but no precise geometric formula. Treat it as visual guidance only. Do not replace it with ATR. If the full return path is unavailable or classification is ambiguous, mark unresolved.
+6. **Approach path (0–1):** evaluate the return toward the zone, not the departure. Rocket-like impulsive return with the source's 7/8 path analogy = 1; diagonal or sideways/choppy return = 0. Pages 139–141 do not define a precise geometric formula. Treat the shape as visual guidance; do not replace it with ATR. If the full return path is unavailable or ambiguous, mark unresolved. The big-picture section also describes a 100-instrument-point single-candle reaction on touch as contextual evidence, not a seventh score item; do not convert it into a gold-price threshold without verified point size.
 
 Decision thresholds:
 - 9–10: pending-order candidate only when all six criteria and zone boundaries, entry, stop, and target are established.
 - 7–8: monitor/wait; 8 is not a pending-order threshold.
 - 0–6: no entry under this strategy.
-- Any unresolved criterion means no final total and no trade recommendation. The separate user-approved M15 engulfing gate must also pass before entry; it contributes no score points.
+- Any unresolved criterion means no final total and no trade recommendation. The separate user-approved closed-M15 confirmation gate (multiple objective price-action confirmation types; Engulfing is not mandatory) must also pass before entry; it contributes no score points.
 
 ## 4. Required audit procedure
 

@@ -10,6 +10,7 @@ def bar(low, high):
     return {"low": low, "high": high}
 
 class FidelityTests(unittest.TestCase):
+    # Regression tests for the exact PDF scoring and unresolved-data rules.
     def test_visual_unknowns_are_not_scored(self):
         self.assertIsNone(departure_strength_points(None))
         self.assertIsNone(departure_strength_points("uncertain"))

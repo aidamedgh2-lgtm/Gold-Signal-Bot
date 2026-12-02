@@ -47,7 +47,7 @@ def reward_risk_points(entry: float, stop: float, target: float, direction: str)
 
 
 def hierarchical_mtf_points(aligned_timeframes: Iterable[str]) -> int:
-    """3+ successive frames=2; 2 successive frames=1; otherwise 0."""
+    """3+ hierarchically ordered frames=2; 2 ordered frames=1; otherwise 0."""
     aligned = set(aligned_timeframes)
     unknown = aligned.difference(VALID_TIMEFRAMES)
     if unknown:
@@ -155,7 +155,7 @@ def duration_points_by_timeframe(d1_bars: Sequence[Mapping[str, float]],
                                  zone_low: float, zone_high: float) -> dict:
     """Return a score only when D1 and H4 agree; expose both counts."""
     if not d1_bars or not h4_bars:
-        return {"score": None, "d1_count": None, "h4_count": None}
+        return {"score": None, "d1_count": None, "h4_count": None, "scores_agree": None}
     d1_score, d1_count = duration_points(d1_bars, zone_low, zone_high)
     h4_score, h4_count = duration_points(h4_bars, zone_low, zone_high)
     # The PDF awards points by the <=4 / >=5 threshold. If D1 and H4
@@ -164,7 +164,7 @@ def duration_points_by_timeframe(d1_bars: Sequence[Mapping[str, float]],
     scores_agree = d1_score == h4_score
     return {"score": d1_score if scores_agree else None,
             "d1_count": d1_count, "h4_count": h4_count,
-            "counts_agree": scores_agree}
+            "scores_agree": scores_agree}
 
 
 def score_six_criteria(*, departure_visual: str | None, approach_visual: str | None,

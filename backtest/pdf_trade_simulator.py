@@ -110,8 +110,22 @@ def simulate_pending_order(
     for bar in candles:
         if bar["time"] < entry_time:
             continue
+        # A gap through the stop fills at the adverse opening price, not at
+        # the stop level. This prevents OHLC replay from understating losses.
+        gap_stop = bar["open"] <= stop if is_buy else bar["open"] >= stop
         stop_hit = bar["low"] <= stop if is_buy else bar["high"] >= stop
         target_hit = bar["high"] >= target if is_buy else bar["low"] <= target
+        if gap_stop:
+            raw_exit = bar["open"]
+            exit_price = raw_exit - cost if is_buy else raw_exit + cost
+            gross_r = (raw_exit - raw_entry) / (raw_entry - stop) if is_buy else (raw_entry - raw_exit) / (stop - raw_entry)
+            net_r = (exit_price - effective_entry) / risk if is_buy else (effective_entry - exit_price) / risk
+            return {
+                "status": "LOSS", "score": score, "entry_time": entry_time,
+                "exit_time": bar["time"], "entry": effective_entry,
+                "exit": exit_price, "gross_r": gross_r, "net_r": net_r,
+                "resolution": "stop_gap_adverse_open",
+            }
         if stop_hit:  # conservative tie-break, including entry candle
             exit_price = effective_stop
             gross_r = -1.0

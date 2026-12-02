@@ -45,6 +45,16 @@ class PdfTradeSimulatorTests(unittest.TestCase):
         ])
         self.assertEqual(result["status"], "PENDING_UNFILLED")
 
+    def test_market_entry_uses_confirmation_close_without_retest(self):
+        setup = self.setup()
+        setup["order_type"] = "MARKET_BUY"
+        setup["entry"] = 100.5
+        result = simulate_pending_order(setup=setup, cost_per_side=0, bars=[
+            {"time":"2026-01-01T01:00:00Z","open":101,"high":107,"low":100,"close":106},
+        ])
+        self.assertEqual(result["status"], "WIN")
+        self.assertEqual(result["entry"], 100.5)
+
     def test_rejects_score_below_pdf_threshold(self):
         setup = self.setup()
         setup["score"] = 8

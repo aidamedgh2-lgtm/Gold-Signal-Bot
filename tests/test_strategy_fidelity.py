@@ -118,6 +118,14 @@ class FidelityTests(unittest.TestCase):
         self.assertEqual(result["d1_count"], 3)
         self.assertEqual(result["h4_count"], 5)
 
+    def test_duration_mismatch_within_same_threshold_is_still_unknown(self):
+        short = duration_points_by_timeframe([bar(9, 10)] * 2, [bar(9, 10)] * 4, 9, 10)
+        long = duration_points_by_timeframe([bar(9, 10)] * 5, [bar(9, 10)] * 7, 9, 10)
+        self.assertIsNone(short["score"])
+        self.assertIsNone(long["score"])
+        self.assertFalse(short["counts_agree"])
+        self.assertFalse(long["counts_agree"])
+
     def test_total_withheld_until_all_criteria_verified(self):
         incomplete = score_six_criteria(
             departure_visual="uncertain", approach_visual=None,

@@ -44,7 +44,7 @@ def render_candidate_chart(bars, zone):
     panels = [
         (axes[0], bars[max(0, origin - 5):min(len(bars), origin + 13)],
          "Origin and departure (candidate zone shaded)"),
-        (axes[1], bars[max(0, len(bars) - 35):], "Latest approach to candidate zone"),
+        (axes[1], bars[max(0, len(bars) - 80):], "Latest approach to candidate zone"),
     ]
     for ax, subset, title in panels:
         if not subset:
@@ -127,9 +127,15 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
         "visually that this is truly the last pre-impulse candle and that the "
         "impulse is steep/near-vertical. Reject it as unclear if ambiguous. "
         "Sharp means steep/near-vertical visual shape, "
-        "not merely high ATR or a large candle. Fast means a visibly impulsive "
-        "return toward the zone. If the chart does not show enough context, use "
-        "uncertain/unclear and explain why. Confidence is model confidence only, "
+        "not merely high ATR or a large candle. Fast approach earns the PDF's "
+        "one point only when the return path visibly resembles the 7-or-8 shape "
+        "shown on pages 139-141 and is rocket-like/impulsive into the zone; do not "
+        "award it merely for one large candle or ATR. If the full return path is "
+        "not visible, use uncertain. The big-picture section describes a 100 "
+        "instrument-point one-candle reaction on touch as supporting context; "
+        "mention it in evidence only if visible, never turn it into a seventh "
+        "score or assume its price conversion. If the chart does not show enough "
+        "context, use uncertain/unclear and explain why. Confidence is model confidence only, "
         "not strategy points. Do not output score, direction, entry, stop, target, "
         "pending order, or trading advice. "
         "A strong but slanted directional move is diagonal, not sideways. "

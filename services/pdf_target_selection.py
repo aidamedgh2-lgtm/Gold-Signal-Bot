@@ -1,0 +1,69 @@
+"""Select only an opposing zone actually reached during the origin impulse."""
+from __future__ import annotations
+
+from typing import Mapping, Sequence
+
+
+def _touches(bar: Mapping, zone: Mapping) -> bool:
+    return float(bar["low"]) <= float(zone["high"]) and float(bar["high"]) >= float(zone["low"])
+
+
+def choose_prior_opposing_destination(
+    zone: Mapping,
+    candidates: Sequence[Mapping],
+    bars_by_timeframe: Mapping[str, Sequence[Mapping]],
+) -> Mapping | None:
+    """Return the first opposing zone price reached before the source-zone return.
+
+    The path is measured on the source zone's own timeframe. The source origin
+    candle is excluded, as is the first candle that returns to the source zone.
+    Candidate zones must have formed before their first actual touch.
+    """
+    timeframe = str(zone.get("tf", ""))
+    bars = bars_by_timeframe.get(timeframe, ())
+    origin_time = str(zone.get("origin_start", ""))
+    direction = zone.get("direction")
+    if not bars or not origin_time or direction not in ("DEMAND", "SUPPLY"):
+        return None
+
+    origin_indices = [i for i, bar in enumerate(bars) if str(bar.get("time", "")) == origin_time]
+    if len(origin_indices) != 1:
+        return None
+    origin_index = origin_indices[0]
+
+    # Find the first return to the source zone. The destination must be reached
+    # before that return, not at some later point in unrelated price history.
+    return_index = next(
+        (i for i in range(origin_index + 1, len(bars)) if _touches(bars[i], zone)),
+        len(bars),
+    )
+    path = bars[origin_index + 1:return_index]
+    if not path:
+        return None
+
+    opposite = "SUPPLY" if direction == "DEMAND" else "DEMAND"
+    reached = []
+    for candidate in candidates:
+        if candidate.get("status") not in (None, "VISUAL_REVIEW_AGREED"):
+            continue
+        if candidate.get("direction") != opposite:
+            continue
+        created = str(candidate.get("origin_start", ""))
+        if not created or created <= origin_time:
+            continue
+        if direction == "DEMAND" and float(candidate["low"]) <= float(zone["high"]):
+            continue
+        if direction == "SUPPLY" and float(candidate["high"]) >= float(zone["low"]):
+            continue
+
+        touch_times = [
+            str(bar["time"]) for bar in path
+            if str(bar["time"]) > created and _touches(bar, candidate)
+        ]
+        if touch_times:
+            reached.append((min(touch_times), created, float(candidate["low"]), candidate))
+
+    if not reached:
+        return None
+    reached.sort(key=lambda item: (item[0], item[1], item[2]))
+    return reached[0][3]

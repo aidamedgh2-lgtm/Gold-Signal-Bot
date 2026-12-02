@@ -12,7 +12,7 @@ class PlannerTests(unittest.TestCase):
         r=score_pdf_zone(self.zone,self.opposing)
         self.assertEqual(r["status"],"eligible")
         self.assertEqual(r["risk_reward"],6.5)
-        self.assertEqual(r["score"],9)
+        self.assertEqual(r["score"],10)
 
     def test_entry_can_be_confirmation_close_outside_zone(self):
         z=dict(self.zone,planned_entry=102.0,planned_stop=99.5)

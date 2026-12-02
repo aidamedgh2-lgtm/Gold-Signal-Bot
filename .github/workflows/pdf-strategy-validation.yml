@@ -58,12 +58,10 @@ jobs:
         env:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
-          OPENROUTER_VISION_MODEL: openrouter/free
           GEMINI_MAX_REQUESTS: "400"
-          OPENROUTER_MAX_REQUESTS: "60"
-          VISION_MAX_TOTAL_REQUESTS: "460"
+          VISION_MAX_TOTAL_REQUESTS: "400"
+          GEMINI_MIN_REQUEST_INTERVAL_SECONDS: "5.2"
           GEMINI_CACHE_DIR: .cache/gemini-vision
           REPLAY_DAYS: "60"
           REPLAY_SNAPSHOTS: "8"

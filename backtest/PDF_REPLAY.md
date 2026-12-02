@@ -1,7 +1,7 @@
 # PDF historical replay
 
-The visual replay now connects independently agreed candidate zones to the
-six-criterion PDF scorer and the conservative pending-order simulator.
+The visual replay connects independently agreed candidate zones to the
+six-criterion PDF scorer and a conservative confirmation-close market-entry simulator.
 
 ## Explicit configuration
 
@@ -16,7 +16,7 @@ commission, slippage, or broker tick size is invented.
 ## Execution assumptions
 
 - Candidate discovery and scoring use only candles closed by each checkpoint.
-- Orders are simulated on M15 bars strictly after the checkpoint.
+- Entry is the close of the first valid closed-M15 confirmation candle; only candles strictly after that confirmation candle resolve stop/target.
 - The simulator assumes stop-first when stop and target are both touched in one candle.
 - Results use Twelve Data XAU/USD reference prices, not HFM XAUUSDc execution quotes.
 - Each candidate is simulated independently; portfolio overlap and account sizing

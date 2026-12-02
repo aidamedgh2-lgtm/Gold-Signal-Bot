@@ -1,0 +1,67 @@
+import unittest
+from services.m15_confirmation import evaluate_m15_confirmation, find_first_m15_confirmation
+
+class ConfirmationTests(unittest.TestCase):
+    def setUp(self):
+        self.zone={"direction":"DEMAND","low":100.0,"high":101.0,"origin_start":"2026-01-01 10:00:00"}
+
+    def test_engulfing_is_supported_not_mandatory(self):
+        bars=[
+          {"time":"2026-01-01 10:15:00","open":101.0,"high":101.2,"low":100.4,"close":100.5},
+          {"time":"2026-01-01 10:30:00","open":100.4,"high":102.0,"low":100.2,"close":101.5}]
+        r=evaluate_m15_confirmation(bars,self.zone)
+        self.assertTrue(r["confirmed"])
+        self.assertIn("BULLISH_ENGULFING",r["confirmation_types"])
+        self.assertEqual(r["confirmation_close"],101.5)
+
+    def test_rejection_wick_is_supported(self):
+        bars=[
+          {"time":"2026-01-01 10:15:00","open":100.8,"high":101.0,"low":100.0,"close":100.9},
+          {"time":"2026-01-01 10:30:00","open":100.8,"high":101.0,"low":99.8,"close":100.9}]
+        r=evaluate_m15_confirmation(bars,self.zone)
+        self.assertTrue(r["confirmed"])
+        self.assertIn("BULLISH_REJECTION_WICK",r["confirmation_types"])
+
+    def test_doji_follow_through_is_supported(self):
+        bars=[
+          {"time":"2026-01-01 10:15:00","open":100.5,"high":101.0,"low":100.0,"close":100.52},
+          {"time":"2026-01-01 10:30:00","open":100.6,"high":101.4,"low":100.2,"close":101.2}]
+        r=evaluate_m15_confirmation(bars,self.zone)
+        self.assertTrue(r["confirmed"])
+        self.assertIn("DOJI_OR_STAR_BULLISH_FOLLOW_THROUGH",r["confirmation_types"])
+
+    def test_structure_break_is_supported(self):
+        bars=[
+          {"time":"2026-01-01 10:15:00","open":100.7,"high":101.0,"low":100.0,"close":100.8},
+          {"time":"2026-01-01 10:30:00","open":100.8,"high":101.2,"low":100.4,"close":100.9},
+          {"time":"2026-01-01 10:45:00","open":100.9,"high":102.0,"low":100.7,"close":101.8}]
+        r=evaluate_m15_confirmation(bars,self.zone)
+        self.assertTrue(r["confirmed"])
+        self.assertIn("BULLISH_STRUCTURE_BREAK",r["confirmation_types"])
+
+    def test_no_confirmation_without_zone_return(self):
+        bars=[
+          {"time":"2026-01-01 10:15:00","open":102,"high":103,"low":101.5,"close":102.5},
+          {"time":"2026-01-01 10:30:00","open":102.5,"high":103.5,"low":102,"close":103}]
+        r=evaluate_m15_confirmation(bars,self.zone)
+        self.assertFalse(r["confirmed"])
+
+    def test_supply_confirmation_direction(self):
+        zone=dict(self.zone,direction="SUPPLY",low=100,high=101)
+        bars=[
+          {"time":"2026-01-01 10:15:00","open":100.2,"high":101.2,"low":100.1,"close":100.3},
+          {"time":"2026-01-01 10:30:00","open":100.8,"high":101.2,"low":100.0,"close":100.1}]
+        r=evaluate_m15_confirmation(bars,zone)
+        self.assertTrue(r["confirmed"])
+        self.assertEqual(r["direction"],"SELL")
+
+    def test_chronological_scan_uses_first_confirmation_after_checkpoint(self):
+        bars=[
+          {"time":"2026-01-01 10:15:00","open":101,"high":101.2,"low":100.2,"close":100.5},
+          {"time":"2026-01-01 10:30:00","open":100.4,"high":102,"low":100.2,"close":101.5},
+          {"time":"2026-01-01 10:45:00","open":101.5,"high":102,"low":100.2,"close":101.7}]
+        r=find_first_m15_confirmation(bars,self.zone,after_time="2026-01-01 10:15:00")
+        self.assertTrue(r["confirmed"])
+        self.assertEqual(r["candle_time"],"2026-01-01 10:30:00")
+
+if __name__=="__main__": unittest.main()

@@ -39,7 +39,7 @@ Total: 10 points across six criteria.
 6. **Approach path (0–1):** evaluate the return toward the zone, not the departure. Rocket-like impulsive return with the source's 7/8 path analogy = 1; diagonal or sideways/choppy return = 0. Pages 139–141 do not define a precise geometric formula. Treat the shape as visual guidance; do not replace it with ATR. If the full return path is unavailable or ambiguous, mark unresolved. The big-picture section also describes a 100-instrument-point single-candle reaction on touch as contextual evidence, not a seventh score item; do not convert it into a gold-price threshold without verified point size.
 
 Decision thresholds:
-- 9–10: pending-order candidate only when all six criteria and zone boundaries, entry, stop, and target are established.
+- 9–10: the PDF describes a pending-order candidate only when all six criteria and zone boundaries, entry, stop, and target are established. For this bot, the user-approved M15 confirmation extension requires entry at the first valid confirmation candle close, not a pre-confirmation limit order.
 - 7–8: monitor/wait; 8 is not a pending-order threshold.
 - 0–6: no entry under this strategy.
 - Any unresolved criterion means no final total and no trade recommendation. The separate user-approved closed-M15 confirmation gate (multiple objective price-action confirmation types; Engulfing is not mandatory) must also pass before entry; it contributes no score points.

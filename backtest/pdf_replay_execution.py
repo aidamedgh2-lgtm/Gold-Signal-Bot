@@ -47,7 +47,7 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
         if candidate.get("status") != "VISUAL_REVIEW_AGREED" or candidate.get("direction") != opposite:
             continue
         created = str(candidate.get("origin_start", ""))
-        if not created or created <= str(zone["origin_start"]) or created >= checkpoint_time:
+        if not created or created >= checkpoint_time:
             continue
         if zone["direction"] == "DEMAND":
             if float(candidate["low"]) <= float(zone["high"]):

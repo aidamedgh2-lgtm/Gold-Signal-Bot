@@ -6,7 +6,7 @@ import urllib.error
 import unittest
 from unittest.mock import patch
 
-from services.gemini_http import generate_json, clear_response_cache
+from services.gemini_http import generate_json, clear_response_cache, _throttle_request
 
 
 class FakeResponse:
@@ -26,10 +26,16 @@ class GeminiClientTests(unittest.TestCase):
         self.tempdir = tempfile.TemporaryDirectory()
         self.env = patch.dict(os.environ, {"GEMINI_CACHE_DIR": self.tempdir.name})
         self.env.start()
+        self.interval = patch("services.gemini_http._MIN_REQUEST_INTERVAL_SECONDS", 0.0)
+        self.interval.start()
+        self.last_request = patch("services.gemini_http._LAST_REQUEST_AT", 0.0)
+        self.last_request.start()
 
     def tearDown(self):
         clear_response_cache()
         self.env.stop()
+        self.interval.stop()
+        self.last_request.stop()
         self.tempdir.cleanup()
 
     def test_identical_successful_request_uses_cache(self):
@@ -79,6 +85,40 @@ class GeminiClientTests(unittest.TestCase):
         self.assertEqual(body["generationConfig"]["responseMimeType"], "application/json")
         self.assertEqual(body["generationConfig"]["responseJsonSchema"], {"type": "object"})
         self.assertEqual(body["contents"][0]["parts"][1]["inlineData"]["mimeType"], "image/png")
+
+    def test_global_throttle_waits_between_uncached_requests(self):
+        with patch("services.gemini_http._MIN_REQUEST_INTERVAL_SECONDS", 5.2), \
+             patch("services.gemini_http._LAST_REQUEST_AT", 100.0), \
+             patch("services.gemini_http.time.monotonic", side_effect=[101.0, 101.1]), \
+             patch("services.gemini_http.time.sleep") as sleeper:
+            _throttle_request()
+        sleeper.assert_called_once_with(4.2)
+
+    def test_retries_per_minute_429_after_retry_after(self):
+        limited = urllib.error.HTTPError(
+            "https://generativelanguage.googleapis.com", 429, "Too Many Requests",
+            {"Retry-After": "60"},
+            io.BytesIO(b'{"error":{"status":"RESOURCE_EXHAUSTED","message":"Generate content requests per minute limit exceeded"}}'),
+        )
+        success = {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]}
+        with patch("services.gemini_http.urllib.request.urlopen",
+                   side_effect=[limited, FakeResponse(success)]) as mocked, \
+             patch("services.gemini_http.time.sleep") as sleeper:
+            result = generate_json("rate limit", b"png", {"type":"object"}, "key", "model")
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(mocked.call_count, 2)
+        sleeper.assert_called_once_with(60.0)
+
+    def test_daily_quota_429_is_not_retried(self):
+        exhausted = urllib.error.HTTPError(
+            "https://generativelanguage.googleapis.com", 429, "Too Many Requests",
+            {},
+            io.BytesIO(b'{"error":{"status":"RESOURCE_EXHAUSTED","message":"Daily request quota exceeded"}}'),
+        )
+        with patch("services.gemini_http.urllib.request.urlopen", side_effect=exhausted) as mocked:
+            with self.assertRaisesRegex(RuntimeError, "HTTP 429"):
+                generate_json("daily quota", b"png", {"type":"object"}, "key", "model")
+        self.assertEqual(mocked.call_count, 1)
 
     def test_missing_key_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "GEMINI_API_KEY"):

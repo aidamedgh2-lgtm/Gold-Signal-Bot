@@ -117,6 +117,7 @@ class FidelityTests(unittest.TestCase):
         self.assertIsNone(result["score"])
         self.assertEqual(result["d1_count"], 3)
         self.assertEqual(result["h4_count"], 5)
+        self.assertFalse(result["counts_agree"])
 
     def test_duration_mismatch_within_same_threshold_is_still_unknown(self):
         short = duration_points_by_timeframe([bar(9, 10)] * 2, [bar(9, 10)] * 4, 9, 10)

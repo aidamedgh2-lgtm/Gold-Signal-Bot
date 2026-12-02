@@ -158,13 +158,13 @@ def duration_points_by_timeframe(d1_bars: Sequence[Mapping[str, float]],
         return {"score": None, "d1_count": None, "h4_count": None}
     d1_score, d1_count = duration_points(d1_bars, zone_low, zone_high)
     h4_score, h4_count = duration_points(h4_bars, zone_low, zone_high)
-    # The PDF leaves the governing timeframe unresolved when the two raw
-    # touch counts differ. Do not collapse distinct counts merely because
-    # they happen to fall on the same side of the four-candle threshold.
-    same_count = d1_count == h4_count
-    return {"score": d1_score if same_count else None,
+    # The PDF awards points by the <=4 / >=5 threshold. If D1 and H4
+    # produce the same point value, the criterion is resolved even when
+    # their raw candle counts differ; only conflicting point values are unknown.
+    scores_agree = d1_score == h4_score
+    return {"score": d1_score if scores_agree else None,
             "d1_count": d1_count, "h4_count": h4_count,
-            "counts_agree": same_count}
+            "counts_agree": scores_agree}
 
 
 def score_six_criteria(*, departure_visual: str | None, approach_visual: str | None,

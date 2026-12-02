@@ -1,0 +1,64 @@
+"""Fail-closed orchestration of the PDF's unchanged six criteria."""
+from __future__ import annotations
+from typing import Mapping,Sequence
+from strategy_fidelity import approach_points,count_zone_visits,duration_points_by_timeframe,matching_lower_timeframes,visit_points
+from services.pdf_trade_planner import score_pdf_zone
+
+def _origin_index(bars:Sequence[Mapping],origin_time:str)->int:
+    found=[i for i,b in enumerate(bars) if b.get("time")==origin_time]
+    if len(found)!=1: raise ValueError("origin candle must occur exactly once")
+    return found[0]
+
+def evaluate_pdf_candidate(*,zone:Mapping,visual_review:Mapping,timeframe:str,
+ bars_by_timeframe:Mapping[str,Sequence[Mapping]],candidates_by_timeframe:Mapping[str,Sequence[Mapping]],
+ opposing_zone:Mapping|None,tick_size:float|None,confirmation:Mapping|None=None,stop_buffer:float|None=None)->dict:
+    if visual_review.get("zone_readability")!="clear": return {"status":"incomplete","reason":"zone_not_visually_clear","score":None}
+    if visual_review.get("departure")!=zone.get("departure"): return {"status":"incomplete","reason":"visual_departure_disagreement","score":None}
+    if visual_review.get("departure") in ("sideways","uncertain"): return {"status":"rejected","reason":"non_directional_departure","score":None}
+    if visual_review.get("approach") not in ("fast","diagonal","sideways"): return {"status":"incomplete","reason":"approach_unresolved","score":None}
+    if not opposing_zone: return {"status":"incomplete","reason":"prior_opposing_destination_missing","score":None}
+    if not confirmation or not confirmation.get("confirmed"): return {"status":"incomplete","reason":"confirmation_missing","score":None}
+    if stop_buffer is None:
+        return {"status":"incomplete","reason":"positive_stop_buffer_missing","score":None}
+    expected_direction = "BUY" if zone.get("direction") == "DEMAND" else "SELL"
+    if confirmation.get("direction") != expected_direction:
+        return {"status":"incomplete","reason":"confirmation_direction_mismatch","score":None}
+    try:
+        confirmation_close = float(confirmation["confirmation_close"])
+        buffer_value = float(stop_buffer)
+        if not (confirmation_close == confirmation_close and abs(confirmation_close) != float("inf")):
+            raise ValueError("confirmation close must be finite")
+        if not (buffer_value > 0 and buffer_value == buffer_value and abs(buffer_value) != float("inf")):
+            raise ValueError("stop buffer must be finite and positive")
+    except (KeyError, TypeError, ValueError):
+        return {"status":"incomplete","reason":"invalid_confirmation_or_stop_buffer","score":None}
+    required=("D1","H4",timeframe)
+    if any(tf not in bars_by_timeframe or not bars_by_timeframe[tf] for tf in required):
+        return {"status":"incomplete","reason":"required_timeframe_history_missing","score":None}
+    try:
+        oi=_origin_index(bars_by_timeframe[timeframe],zone["origin_start"])
+        visits=count_zone_visits(bars_by_timeframe[timeframe],float(zone["low"]),float(zone["high"]),oi)
+        origin=zone["origin_start"]
+        d1=[b for b in bars_by_timeframe["D1"] if b.get("time","")>origin]
+        h4=[b for b in bars_by_timeframe["H4"] if b.get("time","")>origin]
+        duration=duration_points_by_timeframe(d1,h4,float(zone["low"]),float(zone["high"]))
+        mtf=matching_lower_timeframes(timeframe,zone,candidates_by_timeframe)
+        if zone.get("departure")=="diagonal" and not mtf["eligible"]:
+            return {"status":"incomplete","reason":mtf["rejection_reason"],"score":None,"visits":visits,"duration":duration}
+        if duration["score"] is None:
+            return {"status":"incomplete","reason":"d1_h4_duration_disagreement_or_missing_bars","score":None,"visits":visits,"duration":duration,"mtf":mtf}
+        entry=confirmation_close
+        low,high=float(zone["low"]),float(zone["high"])
+        stop=low-buffer_value if zone["direction"]=="DEMAND" else high+buffer_value
+        inputs={"direction":zone["direction"],"low":low,"high":high,
+          "departure_points":2 if visual_review["departure"]=="sharp" else 1,
+          "mtf_points":mtf["points"],"visit_points":visit_points(visits),
+          "approach_points":approach_points(visual_review["approach"]),"visits":visits,
+          "duration_d1":duration["d1_count"],"duration_h4":duration["h4_count"],
+          "planned_entry":entry,"planned_stop":stop}
+        plan=score_pdf_zone(inputs,opposing_zone)
+        return {**plan,"timeframe":timeframe,"zone":{"low":low,"high":high,"direction":zone["direction"],"origin_start":zone["origin_start"]},
+          "visual_review":dict(visual_review),"confirmation":dict(confirmation),"stop_buffer":buffer_value,
+          "mtf":mtf,"visits":visits,"duration":duration,"criteria_source":"unchanged six-criterion PDF rubric"}
+    except (KeyError,TypeError,ValueError) as exc:
+        return {"status":"incomplete","reason":f"invalid_or_missing_input: {exc}","score":None}

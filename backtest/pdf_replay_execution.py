@@ -70,7 +70,14 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
         return None
     # "First reached" means earliest actual price touch, not earliest zone creation.
     possible.sort(key=lambda item: (item[0], str(item[1]["origin_start"]), float(item[1]["low"])))
-    return possible[0][1]
+    first_time = possible[0][0]
+    first_group = [item for item in possible if item[0] == first_time]
+    unique_bounds = {(float(item[1]["low"]), float(item[1]["high"])) for item in first_group}
+    # If one OHLC candle spans multiple distinct target zones, their intrabar
+    # order is unknowable; do not select a target arbitrarily.
+    if len(unique_bounds) > 1:
+        return None
+    return first_group[0][1]
 
 
 def _atr14(bars: Sequence[Mapping], end_time: str) -> float | None:

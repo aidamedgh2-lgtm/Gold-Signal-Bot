@@ -11,7 +11,7 @@ Source: user's original 143-page PDF, «المضغوط (1).pdf». See [STRATEGY_
 | Big picture / MTF | 2 | Start at largest frame and compare same approximate zone on successive smaller frames. 3+ ordered hierarchical matches=2; 2=1; 1=0 |
 | Zone visits | 2 | Fresh/unvisited or first return=2; second return=1; third or later=0 |
 | Time inside/touching zone | 1 | Count touching/inside candles on D1 and H4; <=4=1; >=5=0 |
-| Approach shape | 1 | Fast/rocket-like return=1; diagonal or sideways=0 |
+| Approach shape | 1 | Rocket-like impulsive return with the source's 7/8 path analogy=1; diagonal or sideways=0 |
 
 ## Decision thresholds
 - 9–10: suitable for a pending order only when all six criteria and required price levels are established.
@@ -22,13 +22,14 @@ Source: user's original 143-page PDF, «المضغوط (1).pdf». See [STRATEGY_
 ## Fidelity constraints
 - Departure and approach are separate visual judgments.
 - Prefer a different AI provider for the second-pass review. If it fails, a second call to the detector provider may be used only as a disclosed fallback; record the actual provider/model and never label that fallback independent. If all review providers fail, the candidate remains unresolved.
-- The PDF's final approach examples mention a path resembling 7 or 8; its exact geometry is not formally defined, so AI must use uncertainty rather than inventing a numeric rule.
+- The PDF's final approach examples mention a path resembling 7 or 8 and a rapid reaction after touch. Its exact geometry is not formally defined, so AI must use uncertainty rather than inventing a numeric rule.
+- The big-picture section describes a reaction of at least 100 instrument points in one candle on touch. This is contextual evidence within the existing MTF criterion, not a seventh score item; do not convert it to a gold-price threshold until the broker's point size is verified.
 - Consecutive candles in one continuous touch are one visit.
 - Fresh/unvisited and first return receive 2 visit points.
 - Duration counts zone-touching candles, not base-formation candles.
 - Do not substitute ATR/OHLC proxies for visual judgments.
 - Do not use arbitrary R-multiple targets; the target is the opposing destination reached by the first move.
-- The PDF itself does not require M15 confirmation; the user has explicitly approved the separate M15 engulfing-and-close entry gate documented in `STRATEGY_REFERENCE.md`. It is mandatory before entry, but it is not a seventh scoring criterion and adds no points.
+- The PDF itself does not require M15 confirmation; the user has explicitly approved a separate closed-M15 confirmation gate that accepts multiple objective price-action patterns (not Engulfing alone). It is mandatory before entry, but it is not a seventh scoring criterion and adds no points.
 - The PDF does not fully specify numerical zone thickness, a universal entry point within the zone, or how to reconcile conflicting D1/H4 duration counts. Mark these unknown.
 - No EMA/RSI/ICT rule may replace or veto the six criteria.
 

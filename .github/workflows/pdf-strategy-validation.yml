@@ -11,6 +11,10 @@ on:
       - 'pdf_live_dry_run.py'
       - '.github/workflows/pdf-visual-replay.yml'
 
+concurrency:
+  group: pdf-strategy-validation-${{ github.repository }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 

@@ -82,7 +82,7 @@ def simulate_pending_order(
     if is_market:
         # The confirmation candle has closed; use its close as the market entry.
         # Only subsequent candles are used to resolve stop/target.
-        filled, entry_time, raw_entry = True, candles[0]["time"], entry
+        filled, entry_time, raw_entry = True, checkpoint, entry
     for bar in ([] if is_market else candles):
         # If price invalidates the distal edge before the limit is touched,
         # do not count a fill.

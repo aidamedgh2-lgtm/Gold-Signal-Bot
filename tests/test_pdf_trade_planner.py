@@ -19,11 +19,13 @@ class PlannerTests(unittest.TestCase):
         r=score_pdf_zone(z,self.opposing)
         self.assertEqual(r["entry"],102.0)
 
-    def test_rr_below_two_rejected(self):
+    def test_rr_below_two_gets_zero_points_without_extra_gate(self):
         z=dict(self.zone,planned_entry=104.0,planned_stop=99.5)
         r=score_pdf_zone(z,self.opposing)
-        self.assertEqual(r["status"],"ineligible")
-        self.assertEqual(r["reason"],"risk_reward_below_1_to_2")
+        self.assertEqual(r["risk_reward"], 2/3)
+        self.assertEqual(r["criteria"]["risk_reward"], 0)
+        self.assertEqual(r["score"], 8)
+        self.assertEqual(r["status"], "monitor")
 
     def test_rr_two_gets_one_point(self):
         z=dict(self.zone,planned_entry=102.0,planned_stop=99.5)

@@ -59,7 +59,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
             # After checkpoint: touch candle, then a completed bullish engulfing.
             {"time": "2026-01-03 12:00:00", "open": 102, "high": 103, "low": 100.5, "close": 101},
             {"time": "2026-01-03 12:15:00", "open": 100.7, "high": 101.5, "low": 99.6, "close": 101.2},
-            # Pending entry fills after confirmation; target is reached later.
+            # Confirmation-close market entry; target is reached later.
             {"time": "2026-01-03 12:30:00", "open": 101.2, "high": 103, "low": 100.4, "close": 101.5},
             {"time": "2026-01-03 12:45:00", "open": 101.5, "high": 109, "low": 100.2, "close": 108.5},
         ]
@@ -97,7 +97,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.assertEqual(h4["evaluation"]["status"], "eligible")
         self.assertEqual(h4["simulation"]["status"], "BLOCKED_COST_MODEL_MISSING")
 
-    def test_missing_m15_engulfing_blocks_forward_simulation(self):
+    def test_missing_m15_confirmation_blocks_forward_simulation(self):
         no_engulfing = [
             self.m15[0],
             {"time": "2026-01-03 12:00:00", "open": 102, "high": 103, "low": 100.5, "close": 102},

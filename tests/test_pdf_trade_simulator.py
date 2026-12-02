@@ -56,6 +56,18 @@ class PdfTradeSimulatorTests(unittest.TestCase):
         self.assertEqual(result["entry"], 100.5)
         self.assertEqual(result["entry_time"], "2026-01-01T00:00:00Z")
 
+    def test_market_gap_through_stop_uses_adverse_open_fill(self):
+        setup = self.setup()
+        setup["order_type"] = "MARKET_BUY"
+        setup["entry"] = 100.5
+        result = simulate_pending_order(setup=setup, cost_per_side=0, bars=[
+            {"time":"2026-01-01T01:00:00Z","open":98.0,"high":99.0,"low":97.0,"close":98.5},
+        ])
+        self.assertEqual(result["status"], "LOSS")
+        self.assertEqual(result["exit"], 98.0)
+        self.assertEqual(result["gross_r"], -2.5)
+        self.assertEqual(result["resolution"], "stop_gap_adverse_open")
+
     def test_rejects_score_below_pdf_threshold(self):
         setup = self.setup()
         setup["score"] = 8

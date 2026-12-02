@@ -41,6 +41,16 @@ class PdfTargetSelectionTests(unittest.TestCase):
         }
         self.assertIs(choose_prior_opposing_destination(self.zone, [prior], self.bars), prior)
 
+    def test_supply_uses_previously_reached_demand_destination(self):
+        supply = {"tf":"H1","direction":"SUPPLY","low":109.0,"high":110.0,"origin_start":"2026-01-01 10:00:00"}
+        bars = {"H1":[
+            {"time":"2026-01-01 10:00:00","low":109,"high":110},
+            {"time":"2026-01-01 11:00:00","low":106,"high":108},
+            {"time":"2026-01-01 12:00:00","low":108,"high":109},
+            {"time":"2026-01-01 13:00:00","low":109.5,"high":110.5}]}
+        demand = {"status":"VISUAL_REVIEW_AGREED","direction":"DEMAND","low":106.0,"high":108.0,"origin_start":"2025-12-31 09:00:00"}
+        self.assertIs(choose_prior_opposing_destination(supply,[demand],bars),demand)
+
     def test_ignores_opposing_zone_never_reached(self):
         unreachable = {
             "status": "VISUAL_REVIEW_AGREED", "direction": "SUPPLY",

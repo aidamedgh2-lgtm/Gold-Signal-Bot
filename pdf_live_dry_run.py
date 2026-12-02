@@ -18,7 +18,7 @@ from pathlib import Path
 from services.chart_detector import detect_visual_zones
 from services.second_pass_review import assess_candidate_second_pass
 from services.pdf_strategy_engine import evaluate_pdf_candidate
-from services.m15_confirmation import evaluate_m15_engulfing_confirmation
+from services.m15_confirmation import evaluate_m15_confirmation
 from services.pdf_target_selection import choose_prior_opposing_destination
 from services.vision_provider import provider_usage
 
@@ -68,6 +68,20 @@ def fetch_closed(interval: str) -> list[dict]:
     return bars
 
 
+def _atr14_before(bars: list[dict], end_time: str) -> float | None:
+    prior = [bar for bar in bars if str(bar["time"]) < str(end_time)][-15:]
+    if len(prior) < 15:
+        return None
+    true_ranges = []
+    previous_close = None
+    for bar in prior:
+        high, low, close = bar["high"], bar["low"], bar["close"]
+        tr = high-low if previous_close is None else max(high-low, abs(high-previous_close), abs(low-previous_close))
+        true_ranges.append(tr)
+        previous_close = close
+    return sum(true_ranges[-14:]) / 14
+
+
 def main() -> None:
     if not AI_KEY and not OPENROUTER_KEY:
         raise SystemExit("Configure GEMINI_API_KEY or OPENROUTER_API_KEY")
@@ -113,6 +127,12 @@ def main() -> None:
 
     tick_raw = os.getenv("GOLD_TICK_SIZE", "").strip()
     tick_size = float(tick_raw) if tick_raw else None
+    cost_raw = os.getenv("PDF_COST_PER_SIDE", "").strip()
+    cost_per_side = float(cost_raw) if cost_raw else None
+    if tick_size is not None and tick_size <= 0:
+        raise SystemExit("GOLD_TICK_SIZE must be positive")
+    if cost_per_side is not None and cost_per_side < 0:
+        raise SystemExit("PDF_COST_PER_SIDE cannot be negative")
     results = []
     for item in reviewed:
         if item["status"] != "VISUAL_REVIEW_AGREED":
@@ -124,21 +144,26 @@ def main() -> None:
         opposing = choose_prior_opposing_destination(
             item, [x for x in reviewed if x["status"] == "VISUAL_REVIEW_AGREED"], bars_by_tf
         )
+        confirmation = evaluate_m15_confirmation(bars_by_tf["M15"], item)
+        atr = _atr14_before(bars_by_tf["M15"], confirmation.get("candle_time", "")) if confirmation.get("confirmed") else None
+        buffers = [float(v) for v in (tick_size, cost_per_side, atr * 0.1 if atr else None) if v is not None and float(v) > 0]
+        stop_buffer = max(buffers) if buffers else None
         result = evaluate_pdf_candidate(
             zone=item, visual_review=item["review"], timeframe=item["tf"],
             bars_by_timeframe=bars_by_tf,
             candidates_by_timeframe=candidates_by_tf,
             opposing_zone=opposing, tick_size=tick_size,
+            confirmation=confirmation, stop_buffer=stop_buffer,
         )
-        # The user's M15 engulfing + close rule is a separate entry gate;
-        # it does not alter or inflate the PDF six-criterion zone score.
-        confirmation = evaluate_m15_engulfing_confirmation(bars_by_tf["M15"], item)
         result["m15_confirmation"] = confirmation
         result["entry_ready"] = bool(
             result.get("status") == "eligible"
             and result.get("score") is not None
             and result["score"] >= 9
             and confirmation.get("confirmed") is True
+            and result.get("entry") is not None
+            and result.get("stop") is not None
+            and result.get("target") is not None
         )
         results.append(result)
 
@@ -155,6 +180,7 @@ def main() -> None:
         "timeframes": [tf for _, tf in TIMEFRAMES],
         "closed_bars_per_timeframe": {tf: len(bars) for tf, bars in bars_by_tf.items()},
         "tick_size_configured": tick_size is not None,
+        "cost_per_side_configured": cost_per_side is not None,
         "visual_candidates": len(raw),
         "visual_review_agreements": len(candidates_by_tf.get("MN1", [])) +
             len(candidates_by_tf.get("W1", [])) + len(candidates_by_tf.get("D1", [])) +

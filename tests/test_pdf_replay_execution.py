@@ -48,15 +48,14 @@ class PdfReplayExecutionTests(unittest.TestCase):
             "M15": [
                 {"time": "2026-01-01 00:00:00", "low": 100, "high": 101},
                 {"time": "2026-01-01 00:15:00", "low": 102, "high": 103},
+                {"time": "2026-01-02 01:00:00", "low": 107.5, "high": 109},
             ],
             "H1": [
                 {"time": "2026-01-02 00:00:00", "low": 108, "high": 109},
             ],
         }
         self.m15 = [
-            # Prior impulse reached the opposing supply zone before checkpoint.
-            {"time": "2026-01-02 01:00:00", "open": 108, "high": 109, "low": 107.5, "close": 108},
-            # After checkpoint: touch candle, then a completed bullish engulfing.
+            # Strictly after checkpoint: touch candle, then a completed bullish engulfing.
             {"time": "2026-01-03 12:00:00", "open": 102, "high": 103, "low": 100.5, "close": 101},
             {"time": "2026-01-03 12:15:00", "open": 100.7, "high": 101.5, "low": 99.6, "close": 101.2},
             # Confirmation-close market entry; target is reached later.

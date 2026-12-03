@@ -1,6 +1,7 @@
-"""Visual detection of the final candle before a sharp impulse.
+"""Visual detection and calibrated extraction of multi-candle supply/demand zones.
 
-Vision selects the candle index; exact zone prices come from that candle OHLC.
+Vision identifies the complete base/zone rectangle; software maps its pixel
+bounds to OHLC chart coordinates and candle times without inventing prices.
 """
 import io
 import math
@@ -120,34 +121,26 @@ def map_normalized_bbox_to_market(bbox, calibration, bars):
 
 
 def validate_zone_result(payload, bars, calibration=None):
-    """Accept only a visually identified final pre-impulse candle.
+    """Validate a visually identified zone rectangle and map it to market data.
 
-    The model selects a candle index and impulse direction. Zone prices are
-    taken mechanically from that candle's full wick range (low/high).
+    The vision model selects the complete base/zone rectangle using normalized
+    image coordinates. Its price and time bounds are mapped mechanically via
+    the chart calibration; no single-candle restriction is imposed.
     """
     if not isinstance(payload, dict) or not isinstance(payload.get("zones"), list):
         raise ValueError("Vision output must contain a zones array")
+    if calibration is None:
+        raise ValueError("Chart calibration is required to map visual zone bounds")
     accepted = []
     for item in payload["zones"]:
         if not isinstance(item, dict):
             raise ValueError("Each zone must be an object")
         direction, departure = item.get("direction"), item.get("departure")
-        index = item.get("origin_candle_index")
         if direction not in DIRECTIONS or departure not in DEPARTURES:
             raise ValueError("Invalid direction or departure label")
-        if isinstance(index, bool) or not isinstance(index, int):
-            raise ValueError("origin_candle_index must be an integer")
-        if not 0 <= index < len(bars):
-            raise ValueError("origin_candle_index is outside supplied candles")
-        # Sideways/uncertain moves are excluded immediately. A diagonal move
-        # may be retained on a higher timeframe, but can only be confirmed by
-        # a sharp same-direction impulse on a lower timeframe.
         if departure in ("sideways", "uncertain"):
             continue
-        candle = bars[index]
-        low, high = float(candle["low"]), float(candle["high"])
-        if not (math.isfinite(low) and math.isfinite(high) and low < high):
-            raise ValueError("Origin candle has invalid OHLC boundaries")
+        mapped = map_normalized_bbox_to_market(item.get("bbox"), calibration, bars)
         confidence = item.get("confidence")
         if (isinstance(confidence, bool) or not isinstance(confidence, (int, float))
                 or not math.isfinite(confidence) or not 0 <= confidence <= 1):
@@ -156,13 +149,12 @@ def validate_zone_result(payload, bars, calibration=None):
         if not isinstance(evidence, str) or not evidence.strip():
             raise ValueError("Visual evidence is required")
         accepted.append({
-            "direction": direction, "low": low, "high": high,
-            "origin_start": candle["time"], "origin_end": candle["time"],
-            "origin_start_index": index, "origin_end_index": index,
-            "origin_candle_index": index, "departure": departure,
-            "confidence": float(confidence), "evidence": evidence[:500],
-            "boundary_status": "clear",
-            "boundary_method": "origin_candle_full_wick_low_high",
+            "direction": direction, **mapped,
+            "origin_start_index": mapped["origin_start_index"],
+            "origin_end_index": mapped["origin_end_index"],
+            "departure": departure, "confidence": float(confidence),
+            "evidence": evidence[:500], "boundary_status": "clear",
+            "boundary_method": "calibrated_visual_base_rectangle",
             "vision_provider": payload.get("_vision_provider", "unknown"),
             "fallback_reason": payload.get("_fallback_reason", ""),
         })
@@ -172,35 +164,39 @@ def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-l
                         openrouter_api_key=None, openrouter_model=None):
     png, calibration = render_market_chart(bars, timeframe)
     prompt = (
-        "Act only as a visual annotator for the user's original Supply & Demand "
-        "method. Find only a clearly visible SHARP, strong, near-vertical upward "
-        "or downward impulse. Identify the LAST SINGLE CANDLE immediately before "
-        "that impulse begins, not a multi-candle base and not a candle inside the "
-        "impulse. Return origin_candle_index as the integer candle index shown "
-        "on the chart x-axis. Demand means the final candle before a sharp upward "
-        "impulse from a low; supply means the final candle before a sharp downward "
-        "impulse from a high. X-axis ticks are labelled with candle indices; count "
-        "candle positions between labelled ticks to locate the exact candle. "
-        "Return departure='sharp' only for the visually steep/near-vertical move "
-        "described in the PDF. Do not return bbox, prices, timestamps, or zone "
-        "thickness. Software sets zone low/high exactly to that candle's wick "
-        "low/high. Never include neighboring candles. Do not use ATR, OHLC "
-        "thresholds, or generic patterns to decide if the impulse is sharp. If "
-        "origin candle or impulse direction is ambiguous, return no zone. No "
-        "score, entry, stop, target, forecast, or recommendation. Empty array "
-        "when no defensible sharp impulse exists.\\n\\n"
+        "Act only as a visual annotator for the user's Supply & Demand strategy. "
+        "Identify clearly visible DEMAND or SUPPLY zones as complete rectangular "
+        "price areas, which may span MULTIPLE adjacent base candles. Do NOT force "
+        "the zone to be one candle. The rectangle must cover the actual base/area "
+        "from which the sharp or clearly directional impulse departed, not the "
+        "impulse candles themselves and not an arbitrary broad support/resistance "
+        "region. Demand is a base at a low followed by upward departure; supply "
+        "is a base at a high followed by downward departure. Return bbox as four "
+        "normalized coordinates [left, top, right, bottom] enclosing the visible "
+        "zone rectangle within the plotting area. Software will map the rectangle "
+        "to candle times and exact price boundaries using chart calibration. "
+        "Do not return prices, timestamps, candle indices, or hand-calculated "
+        "levels. Keep the rectangle tight to the visible base/zone boundaries; "
+        "include the full visible base if it spans several candles. Do not expand "
+        "it to nearby candles or to the entire impulse. Classify departure as "
+        "sharp, diagonal, sideways, or uncertain based on its visual shape. "
+        "Sideways and uncertain zones will be rejected. If zone boundaries, "
+        "direction, or origin are unclear, return no zone. No score, entry, stop, "
+        "target, forecast, or recommendation. Empty array when no defensible "
+        "zone exists.\\n\\n"
         "GOVERNING PDF STRATEGY REFERENCE:\\n" + _load_reference()
     )
     schema = {
         "type": "object", "properties": {"zones": {"type": "array", "items": {
             "type": "object", "properties": {
                 "direction": {"type": "string", "enum": ["DEMAND", "SUPPLY"]},
-                "origin_candle_index": {"type": "integer", "minimum": 0},
+                "bbox": {"type": "array", "items": {"type": "number"},
+                         "minItems": 4, "maxItems": 4},
                 "departure": {"type": "string", "enum": ["sharp", "diagonal", "sideways", "uncertain"]},
                 "confidence": {"type": "number", "minimum": 0, "maximum": 1},
                 "evidence": {"type": "string"}
-            }, "required": ["direction", "origin_candle_index", "departure",
-                            "confidence", "evidence"], "additionalProperties": False
+            }, "required": ["direction", "bbox", "departure", "confidence", "evidence"],
+            "additionalProperties": False
         }}}, "required": ["zones"], "additionalProperties": False
     }
     payload = generate_json_with_fallback(

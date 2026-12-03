@@ -129,8 +129,6 @@ def validate_zone_result(payload, bars, calibration=None):
     """
     if not isinstance(payload, dict) or not isinstance(payload.get("zones"), list):
         raise ValueError("Vision output must contain a zones array")
-    if calibration is None:
-        raise ValueError("Chart calibration is required to map visual zone bounds")
     accepted = []
     for item in payload["zones"]:
         if not isinstance(item, dict):
@@ -140,6 +138,8 @@ def validate_zone_result(payload, bars, calibration=None):
             raise ValueError("Invalid direction or departure label")
         if departure in ("sideways", "uncertain"):
             continue
+        if calibration is None:
+            raise ValueError("Chart calibration is required to map visual zone bounds")
         mapped = map_normalized_bbox_to_market(item.get("bbox"), calibration, bars)
         confidence = item.get("confidence")
         if (isinstance(confidence, bool) or not isinstance(confidence, (int, float))

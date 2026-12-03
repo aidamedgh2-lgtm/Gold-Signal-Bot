@@ -131,8 +131,12 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "evidence": row.get("review_evidence", ""),
             "unknown_reason": row.get("unknown_reason", ""),
         }
+        # Target history must be drawn from candles already closed at the
+        # checkpoint. future_m15_bars is strictly post-checkpoint execution
+        # data and can never prove that an opposing zone was reached earlier.
+        historical_m15_bars = closed_bars_by_tf.get("M15", ())
         target = _target_for(
-            zone, all_candidates, future_m15_bars, closed_bars_by_tf,
+            zone, all_candidates, historical_m15_bars, closed_bars_by_tf,
             checkpoint_time, target_policy
         )
         confirmation = find_first_m15_confirmation(

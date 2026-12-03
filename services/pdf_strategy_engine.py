@@ -42,7 +42,7 @@ def evaluate_pdf_candidate(*,zone:Mapping,visual_review:Mapping,timeframe:str,
     if any(tf not in bars_by_timeframe or not bars_by_timeframe[tf] for tf in required):
         return {"status":"incomplete","reason":"required_timeframe_history_missing","score":None}
     try:
-        oi=_origin_index(bars_by_timeframe[timeframe],zone["origin_start"])
+        oi=_origin_index(bars_by_timeframe[timeframe],zone.get("origin_end") or zone["origin_start"])
         visits=count_zone_visits(bars_by_timeframe[timeframe],float(zone["low"]),float(zone["high"]),oi)
         origin=zone["origin_start"]
         d1=[b for b in bars_by_timeframe["D1"] if b.get("time","")>origin]

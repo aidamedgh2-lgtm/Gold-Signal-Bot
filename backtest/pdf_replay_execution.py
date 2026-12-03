@@ -24,7 +24,7 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
     if policy != "first_reached_opposing_zone":
         return None
     source_bars = closed_bars_by_tf.get(str(zone.get("tf", "")), ())
-    origin_time = str(zone["origin_start"])
+    origin_time = str(zone.get("origin_end") or zone["origin_start"])
     origin_indices = [
         i for i, bar in enumerate(source_bars)
         if str(bar.get("time", "")) == origin_time
@@ -46,7 +46,7 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
     for candidate in candidates:
         if candidate.get("status") != "VISUAL_REVIEW_AGREED" or candidate.get("direction") != opposite:
             continue
-        created = str(candidate.get("origin_start", ""))
+        created = str(candidate.get("origin_end") or candidate.get("origin_start", ""))
         if not created or created >= checkpoint_time:
             continue
         if zone["direction"] == "DEMAND":
@@ -119,7 +119,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "direction": row["direction"], "low": row["low"], "high": row["high"],
             "tf": str(row["tf"]),
             "departure": row["detector_departure"],
-            "origin_start": row["origin_start"],
+            "origin_start": row["origin_start"], "origin_end": row.get("origin_end", row["origin_start"]),
             "planned_entry": None,
             "planned_stop": None,
         }

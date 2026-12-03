@@ -41,6 +41,19 @@ class PdfTargetSelectionTests(unittest.TestCase):
         }
         self.assertIs(choose_prior_opposing_destination(self.zone, [prior], self.bars), prior)
 
+    def test_multicandle_zone_starts_impulse_after_base_end(self):
+        demand = {"tf":"H4","direction":"DEMAND","low":100.0,"high":101.0,
+                  "origin_start":"2026-01-01 00:00:00","origin_end":"2026-01-01 08:00:00"}
+        supply = {"status":"VISUAL_REVIEW_AGREED","direction":"SUPPLY","low":104.0,"high":105.0,
+                  "origin_start":"2025-12-31 00:00:00","origin_end":"2025-12-31 04:00:00"}
+        bars = {"H4":[
+            {"time":"2026-01-01 00:00:00","low":100,"high":101},
+            {"time":"2026-01-01 04:00:00","low":100,"high":101},
+            {"time":"2026-01-01 08:00:00","low":100,"high":101},
+            {"time":"2026-01-01 12:00:00","low":102,"high":103},
+            {"time":"2026-01-01 16:00:00","low":104,"high":105}]}
+        self.assertIs(choose_prior_opposing_destination(demand,[supply],bars),supply)
+
     def test_supply_uses_previously_reached_demand_destination(self):
         supply = {"tf":"H1","direction":"SUPPLY","low":109.0,"high":110.0,"origin_start":"2026-01-01 10:00:00"}
         bars = {"H1":[

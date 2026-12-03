@@ -21,7 +21,7 @@ def choose_prior_opposing_destination(
     """
     timeframe = str(zone.get("tf", ""))
     bars = bars_by_timeframe.get(timeframe, ())
-    origin_time = str(zone.get("origin_start", ""))
+    origin_time = str(zone.get("origin_end") or zone.get("origin_start", ""))
     direction = zone.get("direction")
     if not bars or not origin_time or direction not in ("DEMAND", "SUPPLY"):
         return None
@@ -48,7 +48,7 @@ def choose_prior_opposing_destination(
             continue
         if candidate.get("direction") != opposite:
             continue
-        created = str(candidate.get("origin_start", ""))
+        created = str(candidate.get("origin_end") or candidate.get("origin_start", ""))
         if not created:
             continue
         if direction == "DEMAND" and float(candidate["low"]) <= float(zone["high"]):

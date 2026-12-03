@@ -88,14 +88,22 @@ class ChartDetectorTests(unittest.TestCase):
                 self.assertEqual(result, [])
 
     def test_invalid_origin_index_is_rejected(self):
-        for index in (-1, len(BARS), True, 2.5):
-            with self.subTest(index=index):
+        for bbox in ([-0.1, 0.3, 0.4, 0.4], [0.4, 0.3, 0.2, 0.4],
+                     [0.2, 0.3, 1.1, 0.4], [0.2, 0.3, 0.4]):
+            with self.subTest(bbox=bbox):
                 with self.assertRaises(ValueError):
                     validate_zone_result({"zones": [{
-                        "direction": "SUPPLY", "bbox": [0.2, 0.3, 0.4, 0.4],
+                        "direction": "SUPPLY", "bbox": bbox,
                         "departure": "sharp", "confidence": 0.9,
                         "evidence": "Visible impulse"
                     }]}, BARS, CAL)
+
+    def test_missing_calibration_is_rejected(self):
+        with self.assertRaises(ValueError):
+            validate_zone_result({"zones": [{
+                "direction": "DEMAND", "bbox": [0.2, 0.3, 0.4, 0.4],
+                "departure": "sharp", "confidence": 0.9, "evidence": "zone"
+            }]}, BARS)
 
     def test_zone_outside_plot_axes_is_rejected(self):
         with self.assertRaises(ValueError):

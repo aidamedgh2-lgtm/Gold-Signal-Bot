@@ -53,28 +53,27 @@ class ChartDetectorTests(unittest.TestCase):
         self.assertEqual(mapped["origin_start"], BARS[2]["time"])
         self.assertEqual(mapped["origin_end"], BARS[8]["time"])
 
-    def test_zone_uses_exact_last_pre_impulse_candle_wick_range(self):
+    def test_zone_uses_calibrated_multi_candle_rectangle(self):
         result = validate_zone_result({"zones": [{
-            "direction": "DEMAND", "origin_candle_index": 7,
+            "direction": "DEMAND", "bbox": [0.2, 0.3, 0.4, 0.4],
             "departure": "sharp", "confidence": 0.88,
-            "evidence": "Final candle before a visually sharp upward impulse"
-        }]}, BARS)
+            "evidence": "Visible multi-candle demand base before sharp upward departure"
+        }]}, BARS, CAL)
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["direction"], "DEMAND")
-        self.assertEqual(result[0]["origin_candle_index"], 7)
-        self.assertEqual(result[0]["low"], BARS[7]["low"])
-        self.assertEqual(result[0]["high"], BARS[7]["high"])
-        self.assertEqual(result[0]["origin_start"], BARS[7]["time"])
-        self.assertEqual(result[0]["origin_end"], BARS[7]["time"])
+        self.assertAlmostEqual(result[0]["low"], 62.5)
+        self.assertAlmostEqual(result[0]["high"], 75.0)
+        self.assertEqual(result[0]["origin_start"], BARS[2]["time"])
+        self.assertEqual(result[0]["origin_end"], BARS[8]["time"])
         self.assertEqual(result[0]["boundary_method"],
-                         "origin_candle_full_wick_low_high")
+                         "calibrated_visual_base_rectangle")
 
     def test_diagonal_is_retained_for_lower_timeframe_confirmation(self):
         result = validate_zone_result({"zones": [{
-            "direction": "DEMAND", "origin_candle_index": 7,
+            "direction": "DEMAND", "bbox": [0.2, 0.3, 0.4, 0.4],
             "departure": "diagonal", "confidence": 0.99,
             "evidence": "Strong directional but slanted departure"
-        }]}, BARS)
+        }]}, BARS, CAL)
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["departure"], "diagonal")
 
@@ -82,10 +81,10 @@ class ChartDetectorTests(unittest.TestCase):
         for departure in ("sideways", "uncertain"):
             with self.subTest(departure=departure):
                 result = validate_zone_result({"zones": [{
-                    "direction": "DEMAND", "origin_candle_index": 7,
+                    "direction": "DEMAND", "bbox": [0.2, 0.3, 0.4, 0.4],
                     "departure": departure, "confidence": 0.99,
                     "evidence": "Not a directional impulse"
-                }]}, BARS)
+                }]}, BARS, CAL)
                 self.assertEqual(result, [])
 
     def test_invalid_origin_index_is_rejected(self):
@@ -93,10 +92,10 @@ class ChartDetectorTests(unittest.TestCase):
             with self.subTest(index=index):
                 with self.assertRaises(ValueError):
                     validate_zone_result({"zones": [{
-                        "direction": "SUPPLY", "origin_candle_index": index,
+                        "direction": "SUPPLY", "bbox": [0.2, 0.3, 0.4, 0.4],
                         "departure": "sharp", "confidence": 0.9,
                         "evidence": "Visible impulse"
-                    }]}, BARS)
+                    }]}, BARS, CAL)
 
     def test_zone_outside_plot_axes_is_rejected(self):
         with self.assertRaises(ValueError):

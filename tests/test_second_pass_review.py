@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from services.second_pass_review import assess_candidate_second_pass, review_is_independent
+from services.second_pass_review import assess_candidate_second_pass
 
 
 class SecondPassReviewTests(unittest.TestCase):
@@ -13,77 +13,88 @@ class SecondPassReviewTests(unittest.TestCase):
         }
 
     @patch("services.second_pass_review.assess_candidate")
-    def test_gemini_detector_prefers_openrouter_reviewer(self, mocked):
+    def test_primary_gemini_is_used_without_calling_backup(self, mocked):
         mocked.return_value = {
-            "departure": "sharp", "zone_readability": "clear",
-            "vision_provider": "openrouter", "vision_model": "nvidia/model:free",
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "vision_provider": "gemini",
+            "vision_model": "gemini-3.5-flash-lite",
         }
         result = assess_candidate_second_pass(
             self.bars, self.zone, gemini_api_key="g", openrouter_api_key="o",
-            openrouter_model="openrouter/free",
         )
-        self.assertTrue(result["provider_independent"])
-        self.assertTrue(result["review_model_distinct"])
-        self.assertTrue(review_is_independent(result))
+        self.assertEqual(result["review_route"], "primary")
+        self.assertEqual(result["vision_provider"], "gemini")
+        self.assertEqual(mocked.call_count, 1)
         args, kwargs = mocked.call_args
-        self.assertIsNone(args[2])
-        self.assertEqual(kwargs["openrouter_api_key"], "o")
+        self.assertEqual(args[2], "g")
+        self.assertIsNone(kwargs["openrouter_api_key"])
 
     @patch("services.second_pass_review.assess_candidate")
-    def test_openrouter_failure_falls_back_to_gemini_and_discloses_it(self, mocked):
+    def test_primary_failure_uses_openrouter_backup(self, mocked):
         mocked.side_effect = [
-            RuntimeError("OpenRouter returned no JSON content"),
+            RuntimeError("Gemini HTTP 429 RESOURCE_EXHAUSTED"),
             {
-                "departure": "sharp", "zone_readability": "clear",
-                "vision_provider": "gemini", "vision_model": "gemini-3.5-flash-lite",
+                "departure": "sharp", "approach": "fast",
+                "zone_readability": "clear", "vision_provider": "openrouter",
+                "vision_model": "nvidia/model:free",
             },
         ]
         result = assess_candidate_second_pass(
             self.bars, self.zone, gemini_api_key="g", openrouter_api_key="o",
         )
-        self.assertFalse(result["provider_independent"])
-        self.assertFalse(result["review_model_distinct"])
-        self.assertFalse(review_is_independent(result))
-        self.assertIn("OpenRouter returned no JSON content", result["review_fallback_reason"])
+        self.assertEqual(result["review_route"], "backup")
+        self.assertEqual(result["vision_provider"], "openrouter")
+        self.assertIn("Gemini HTTP 429", result["review_fallback_reason"])
         self.assertEqual(mocked.call_count, 2)
+        first_args, first_kwargs = mocked.call_args_list[0]
+        self.assertEqual(first_args[2], "g")
+        self.assertIsNone(first_kwargs["openrouter_api_key"])
+        second_args, second_kwargs = mocked.call_args_list[1]
+        self.assertIsNone(second_args[2])
+        self.assertEqual(second_kwargs["openrouter_api_key"], "o")
 
     @patch("services.second_pass_review.assess_candidate")
-    def test_openrouter_detector_prefers_gemini_reviewer(self, mocked):
+    def test_detector_provider_does_not_reverse_primary_backup_order(self, mocked):
         zone = dict(self.zone, detector_provider="openrouter", detector_model="openrouter/free")
         mocked.return_value = {
-            "departure": "sharp", "zone_readability": "clear",
-            "vision_provider": "gemini", "vision_model": "gemini-3.5-flash-lite",
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "vision_provider": "gemini",
+            "vision_model": "gemini-3.5-flash-lite",
         }
         result = assess_candidate_second_pass(
             self.bars, zone, gemini_api_key="g", openrouter_api_key="o",
         )
-        self.assertTrue(result["provider_independent"])
-        self.assertTrue(result["review_model_distinct"])
-        self.assertTrue(review_is_independent(result))
+        self.assertEqual(result["review_route"], "primary")
+        args, kwargs = mocked.call_args
+        self.assertEqual(args[2], "g")
+        self.assertIsNone(kwargs["openrouter_api_key"])
 
-    @patch("services.second_pass_review.assess_candidate")
-    def test_unknown_detector_provider_is_not_claimed_independent(self, mocked):
-        mocked.return_value = {
-            "departure": "sharp", "zone_readability": "clear",
-            "vision_provider": "gemini", "vision_model": "gemini-3.5-flash-lite",
-        }
-        zone = dict(self.zone, detector_provider="unknown", detector_model="")
-        result = assess_candidate_second_pass(self.bars, zone, gemini_api_key="g")
-        self.assertFalse(result["provider_independent"])
+    def test_openrouter_only_configuration_uses_backup(self):
+        with patch("services.second_pass_review.assess_candidate") as mocked:
+            mocked.return_value = {
+                "departure": "sharp", "approach": "fast",
+                "zone_readability": "clear", "vision_provider": "openrouter",
+                "vision_model": "nvidia/model:free",
+            }
+            result = assess_candidate_second_pass(
+                self.bars, self.zone, openrouter_api_key="o",
+            )
+        self.assertEqual(result["review_route"], "backup")
+        self.assertEqual(result["vision_provider"], "openrouter")
 
     def test_no_configured_provider_fails_closed(self):
         result = assess_candidate_second_pass(self.bars, self.zone)
-        self.assertFalse(result["provider_independent"])
         self.assertEqual(result["vision_provider"], "unavailable")
+        self.assertEqual(result["review_route"], "unavailable")
 
     @patch("services.second_pass_review.assess_candidate", side_effect=RuntimeError("provider unavailable"))
     def test_all_review_providers_failing_fails_closed(self, mocked):
         result = assess_candidate_second_pass(
             self.bars, self.zone, gemini_api_key="g", openrouter_api_key="o",
         )
-        self.assertFalse(result["provider_independent"])
         self.assertEqual(result["vision_provider"], "unavailable")
         self.assertIn("provider unavailable", result["error"])
+        self.assertEqual(mocked.call_count, 2)
 
 
 if __name__ == "__main__":

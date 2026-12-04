@@ -7,6 +7,7 @@ on:
       - 'STRATEGY_REFERENCE.md'
       - 'strategy_fidelity.py'
       - 'services/**'
+      - 'tests/**'
       - 'backtest/**'
       - 'pdf_live_dry_run.py'
       - '.github/workflows/pdf-visual-replay.yml'

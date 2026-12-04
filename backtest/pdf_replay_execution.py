@@ -119,7 +119,8 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
                                checkpoint_time: str,
                                tick_size: float | None,
                                cost_per_side: float | None,
-                               target_policy: str = "unresolved") -> list[dict]:
+                               target_policy: str = "unresolved",
+                               historical_candidate_records: Sequence[Mapping] | None = None) -> list[dict]:
     """Score each agreed candidate and simulate only fully qualified score 9/10.
 
     closed_bars_by_tf must contain only candles closed by checkpoint_time.
@@ -131,7 +132,10 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
         if row.get("status") == "VISUAL_REVIEW_AGREED" and row.get("direction") in ("DEMAND", "SUPPLY"):
             candidates_by_tf.setdefault(str(row["tf"]), []).append(row)
 
-    all_candidates = [row for rows in candidates_by_tf.values() for row in rows]
+    current_candidates = [row for rows in candidates_by_tf.values() for row in rows]
+    # Target discovery may use zones already observed at earlier checkpoints;
+    # MTF scoring remains strictly scoped to this checkpoint to prevent leakage.
+    target_candidates = list(historical_candidate_records or current_candidates)
     outcomes = []
     for row in all_candidates:
         zone = {
@@ -156,7 +160,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
         # data and can never prove that an opposing zone was reached earlier.
         historical_m15_bars = closed_bars_by_tf.get("M15", ())
         target = _target_for(
-            zone, all_candidates, historical_m15_bars, closed_bars_by_tf,
+            zone, target_candidates, historical_m15_bars, closed_bars_by_tf,
             checkpoint_time, target_policy
         )
         confirmation = find_first_m15_confirmation(

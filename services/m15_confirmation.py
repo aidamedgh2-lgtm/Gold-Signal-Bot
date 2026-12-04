@@ -141,6 +141,7 @@ def evaluate_m15_confirmation(bars: Sequence[Mapping], zone: Mapping,
 def find_first_m15_confirmation(bars: Sequence[Mapping], zone: Mapping,
                                 after_time: str | None = None) -> dict:
     """Chronologically return the first valid confirmation after checkpoint."""
+    last_reason = "no_closed_m15_confirmation_after_checkpoint"
     for index in range(len(bars)):
         stamp = str(bars[index].get("time", ""))
         if after_time is not None and _utc(stamp) < _utc(after_time):
@@ -150,7 +151,8 @@ def find_first_m15_confirmation(bars: Sequence[Mapping], zone: Mapping,
         )
         if result.get("confirmed") and result.get("candle_time") == stamp:
             return result
-    return {"confirmed": False, "reason": "no_closed_m15_confirmation_after_checkpoint"}
+        last_reason = result.get("reason", last_reason)
+    return {"confirmed": False, "reason": last_reason}
 
 
 # Backward-compatible names: they now evaluate all supported confirmation types.

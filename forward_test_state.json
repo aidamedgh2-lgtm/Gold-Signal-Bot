@@ -4,8 +4,8 @@
   "strategy_version": "live-ict-proxy-v1__fib-classic-v1__next-open__2R__48bars",
   "feed": "XAU/USD Spot - Twelve Data",
   "timeframe": "M15",
-  "last_processed_candle": "2026-12-03 20:45:00",
-  "processed_candles": 679,
+  "last_processed_candle": "2026-12-04 10:15:00",
+  "processed_candles": 733,
   "books": {
     "ICT": {
       "active": null,

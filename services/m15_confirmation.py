@@ -25,7 +25,8 @@ def evaluate_m15_confirmation(bars: Sequence[Mapping], zone: Mapping,
         return {"confirmed": False, "reason": "invalid_zone_direction"}
     try:
         low, high = float(zone["low"]), float(zone["high"])
-        origin = str(zone["origin_start"])
+        # Base candles are formation, not a retest; begin after the final base candle.
+        origin = str(zone.get("origin_end") or zone["origin_start"])
         parsed = [_valid_bar(b) for b in bars]
         times = [str(b["time"]) for b in bars]
     except (KeyError, TypeError, ValueError):
@@ -33,7 +34,7 @@ def evaluate_m15_confirmation(bars: Sequence[Mapping], zone: Mapping,
     if not low < high or any(times[i] >= times[i+1] for i in range(len(times)-1)):
         return {"confirmed": False, "reason": "invalid_zone_bounds_or_bar_order"}
 
-    # Use only candles strictly after zone creation; never use an unfinished bar.
+    # Use only candles strictly after the complete zone base; never use an unfinished bar.
     valid = [(bars[i], parsed[i]) for i in range(len(bars)) if times[i] > origin]
     if len(valid) < 2:
         return {"confirmed": False, "reason": "not_enough_post_origin_closed_candles"}

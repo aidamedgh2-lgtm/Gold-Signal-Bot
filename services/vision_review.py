@@ -32,6 +32,13 @@ def load_strategy_reference():
     return reference
 
 
+def approach_window_start(origin_end_index, candle_count):
+    """Start the approach panel at the completed base, not a fixed tail crop."""
+    if candle_count <= 0:
+        raise ValueError("chart requires at least one candle")
+    return min(max(0, int(origin_end_index)), candle_count - 1)
+
+
 def render_candidate_chart(bars, zone):
     """Render the origin/departure and latest approach in two separate panels."""
     times = [bar["time"] for bar in bars]
@@ -46,13 +53,13 @@ def render_candidate_chart(bars, zone):
     fig, axes = plt.subplots(2, 1, figsize=(14, 8), dpi=100)
     origin_window_start = max(0, origin_start - 5)
     origin_window_end = min(len(bars), origin_end + 13)
-    approach_window_start = max(0, len(bars) - 80)
+    approach_start = approach_window_start(origin_end, len(bars))
     panels = [
         (axes[0], bars[origin_window_start:origin_window_end],
          "Origin and departure (complete multi-candle zone shaded)",
          origin_window_start, True),
-        (axes[1], bars[approach_window_start:],
-         "Latest approach to candidate zone", approach_window_start, False),
+        (axes[1], bars[approach_start:],
+         "Complete approach from base completion to latest candle", approach_start, False),
     ]
     for ax, subset, title, global_start, show_origin_rectangle in panels:
         if not subset:

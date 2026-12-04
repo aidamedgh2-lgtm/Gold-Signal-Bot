@@ -2,7 +2,15 @@
 from __future__ import annotations
 
 from typing import Mapping, Sequence
+from datetime import datetime, timezone
 from strategy_fidelity import timeframe_candle_close
+
+
+def _utc(value):
+    stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return stamp.astimezone(timezone.utc)
 
 
 def _touches(bar: Mapping, zone: Mapping) -> bool:
@@ -61,7 +69,7 @@ def choose_prior_opposing_destination(
 
         touch_times = [
             str(bar["time"]) for bar in path
-            if str(bar["time"]) >= created and _touches(bar, candidate)
+            if _utc(bar["time"]) >= _utc(created) and _touches(bar, candidate)
         ]
         if touch_times:
             reached.append((min(touch_times), created, float(candidate["low"]), candidate))

@@ -27,6 +27,28 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(r["score"],9)
         self.assertEqual(set(r["criteria"]),{"departure","risk_reward","multi_timeframe","visits","duration","approach"})
 
+    def test_multicandle_base_is_excluded_from_visits_and_duration(self):
+        zone = dict(self.zone, origin_end="2026-01-01 06:00:00")
+        timestamps = [f"2026-01-01 {hour:02d}:00:00" for hour in range(9)]
+        bars = {
+            "H4": [
+                {"time": stamp, "low": 100.0, "high": 101.0}
+                if hour <= 6 else {"time": stamp, "low": 102.0, "high": 103.0}
+                for hour, stamp in enumerate(timestamps)
+            ],
+            "D1": [
+                {"time": stamp, "low": 100.0, "high": 101.0}
+                if hour <= 6 else {"time": stamp, "low": 102.0, "high": 103.0}
+                for hour, stamp in enumerate(timestamps)
+            ],
+            "M15": self.bars["M15"],
+        }
+        result = self.evaluate(zone=zone, bars_by_timeframe=bars)
+        self.assertEqual(result["visits"], 0)
+        self.assertEqual(result["duration"]["d1_count"], 0)
+        self.assertEqual(result["duration"]["h4_count"], 0)
+        self.assertEqual(result["duration"]["score"], 1)
+
     def test_missing_confirmation_blocks_plan(self):
         r=self.evaluate(confirmation=None)
         self.assertEqual(r["reason"],"confirmation_missing")

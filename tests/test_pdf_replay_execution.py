@@ -168,6 +168,31 @@ class PdfReplayExecutionTests(unittest.TestCase):
         )
         self.assertIs(selected, supply)
 
+    def test_target_after_m15_return_inside_unclosed_h4_candle_is_ignored(self):
+        demand = {
+            "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 101.0,
+            "origin_start": "2026-01-01 00:00:00", "origin_end": "2026-01-01 00:00:00",
+        }
+        supply = {
+            "tf": "H1", "direction": "SUPPLY", "low": 103.0, "high": 104.0,
+            "origin_start": "2026-01-01 04:00:00", "origin_end": "2026-01-01 04:00:00",
+            "origin_end_close": "2026-01-01 05:00:00", "status": "VISUAL_REVIEW_AGREED",
+        }
+        source_bars = {"H4": [
+            {"time":"2026-01-01 00:00:00","low":100,"high":101},
+            {"time":"2026-01-01 04:00:00","low":102,"high":103},
+        ]}
+        execution_bars = [
+            {"time":"2026-01-01 05:00:00","low":102,"high":103},
+            {"time":"2026-01-01 07:00:00","low":100.5,"high":101.2},
+            {"time":"2026-01-01 08:00:00","low":103.2,"high":103.8},
+        ]
+        selected = _target_for(
+            demand, [supply], execution_bars, source_bars,
+            "2026-01-01 09:00:00", "first_reached_opposing_zone",
+        )
+        self.assertIsNone(selected)
+
     def test_target_touch_during_candidate_base_formation_is_ignored(self):
         demand = {
             "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 101.0,
@@ -244,6 +269,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
         ]}
         execution_bars = [
             {"time": "2026-01-01 05:00:00", "low": 102, "high": 103},
+            {"time": "2026-01-01 08:00:00", "low": 100.5, "high": 102},
             {"time": "2026-01-01 09:00:00", "low": 108, "high": 109},
         ]
         selected = _target_for(

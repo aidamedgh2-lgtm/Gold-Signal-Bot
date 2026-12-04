@@ -83,7 +83,14 @@ def render_candidate_chart(bars, zone):
         raise ValueError("zone origin range is reversed")
 
     approach_start, approach_end, approach_state = approach_path_window(bars, zone, origin_end)
-    fig, axes = plt.subplots(2, 1, figsize=(14, 8), dpi=100)
+    approach_count = approach_end - approach_start + 1
+    # Give long return legs more horizontal pixels instead of compressing
+    # corrective candles into an unreadable strip.
+    figure_width = min(28, max(14, 0.22 * approach_count))
+    fig, axes = plt.subplots(
+        2, 1, figsize=(figure_width, 10), dpi=130,
+        gridspec_kw={"height_ratios": [1, 2]},
+    )
     origin_window_start = max(0, origin_start - 5)
     origin_window_end = min(len(bars), origin_end + 13)
     panels = [
@@ -108,6 +115,27 @@ def render_candidate_chart(bars, zone):
                 (i - 0.28, body_low), 0.56, body_height,
                 fill=up, alpha=0.65, linewidth=0.8,
             ))
+        if not show_origin_rectangle:
+            closes = [float(candle["close"]) for candle in subset]
+            ax.plot(
+                range(len(subset)), closes, linewidth=1.15,
+                marker=".", markersize=3, alpha=0.9,
+            )
+            # Explicitly mark the pre-touch extreme and first source-zone touch.
+            ax.axvline(0, linestyle="--", linewidth=0.9, alpha=0.8)
+            if approach_state == "first_return":
+                ax.axvline(len(subset) - 1, linestyle=":", linewidth=1.1, alpha=0.9)
+                ax.annotate(
+                    "first source-zone touch",
+                    xy=(len(subset) - 1, closes[-1]),
+                    xytext=(-8, 12), textcoords="offset points",
+                    ha="right", fontsize=8,
+                )
+            ax.annotate(
+                "pre-touch extreme",
+                xy=(0, closes[0]), xytext=(8, 12),
+                textcoords="offset points", fontsize=8,
+            )
         if show_origin_rectangle:
             local_start = origin_start - global_start
             local_end = origin_end - global_start

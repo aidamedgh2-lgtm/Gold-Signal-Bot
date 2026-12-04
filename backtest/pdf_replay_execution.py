@@ -32,24 +32,23 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
                 checkpoint_time: str, policy: str) -> Mapping | None:
     if policy != "first_reached_opposing_zone":
         return None
-    source_bars = closed_bars_by_tf.get(str(zone.get("tf", "")), ())
     origin_time = str(zone.get("origin_end") or zone["origin_start"])
-    origin_indices = [
-        i for i, bar in enumerate(source_bars)
-        if str(bar.get("time", "")) == origin_time
-    ]
-    if len(origin_indices) != 1:
-        return None
-    origin_index = origin_indices[0]
+    origin_close = str(zone.get("origin_end_close") or
+                       timeframe_candle_close(origin_time, str(zone.get("tf", "M15"))))
+    # Use closed M15 candles to resolve the actual first return within a
+    # higher-timeframe candle; excluding an entire H4/H1 candle loses valid
+    # path order, while using future M15 candles would create look-ahead.
+    path_bars = [bar for bar in execution_bars
+                 if _utc(bar["time"]) >= _utc(origin_close)
+                 and _utc(bar["time"]) <= _utc(checkpoint_time)]
     departure_end_index = next(
-        (i for i in range(origin_index + 1, len(source_bars))
-         if not _touches(source_bars[i], zone)),
+        (i for i, bar in enumerate(path_bars) if not _touches(bar, zone)),
         None,
     )
     if departure_end_index is None:
         return None
     first_return = next(
-        (bar for bar in source_bars[departure_end_index + 1:] if _touches(bar, zone)),
+        (bar for bar in path_bars[departure_end_index + 1:] if _touches(bar, zone)),
         None,
     )
     # A destination reached on/after the first source-zone return is not the

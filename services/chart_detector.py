@@ -7,6 +7,7 @@ import io
 import math
 from PIL import Image
 from services.vision_provider import generate_json_with_fallback
+from strategy_fidelity import timeframe_candle_close
 
 import matplotlib
 matplotlib.use("Agg")
@@ -208,6 +209,7 @@ def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-l
     zones = validate_zone_result(payload, bars, calibration)
     detector_provider = payload.get("_vision_provider", "unknown")
     for zone in zones:
+        zone["origin_end_close"] = timeframe_candle_close(zone["origin_end"], timeframe)
         zone["detector_provider"] = detector_provider
         zone["detector_model"] = payload.get("_vision_model", model)
     return zones

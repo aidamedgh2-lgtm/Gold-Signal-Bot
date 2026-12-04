@@ -1,6 +1,7 @@
 """Closed-M15 price-action confirmation; confirmation is NOT a seventh PDF score item."""
 from __future__ import annotations
 from typing import Mapping, Sequence
+from strategy_fidelity import timeframe_candle_close
 
 
 def _valid_bar(bar):
@@ -26,7 +27,11 @@ def evaluate_m15_confirmation(bars: Sequence[Mapping], zone: Mapping,
     try:
         low, high = float(zone["low"]), float(zone["high"])
         # Base candles are formation, not a retest; begin after the final base candle.
-        origin = str(zone.get("origin_end") or zone["origin_start"])
+        origin_end = zone.get("origin_end")
+        origin = str(zone.get("origin_end_close") or (
+            timeframe_candle_close(origin_end, str(zone.get("tf", "M15")))
+            if origin_end else zone["origin_start"]
+        ))
         parsed = [_valid_bar(b) for b in bars]
         times = [str(b["time"]) for b in bars]
     except (KeyError, TypeError, ValueError):
@@ -34,7 +39,7 @@ def evaluate_m15_confirmation(bars: Sequence[Mapping], zone: Mapping,
     if not low < high or any(times[i] >= times[i+1] for i in range(len(times)-1)):
         return {"confirmed": False, "reason": "invalid_zone_bounds_or_bar_order"}
 
-    # Use only candles strictly after the complete zone base; never use an unfinished bar.
+    # Use only M15 candles opening at/after the complete source base close; never use an unfinished bar.
     valid = [(bars[i], parsed[i]) for i in range(len(bars)) if times[i] > origin]
     if len(valid) < 2:
         return {"confirmed": False, "reason": "not_enough_post_origin_closed_candles"}

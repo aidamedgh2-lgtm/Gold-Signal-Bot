@@ -58,6 +58,16 @@ class SecondPassReviewTests(unittest.TestCase):
         self.assertTrue(result["provider_independent"])
         self.assertTrue(result["review_model_distinct"])
 
+    @patch("services.second_pass_review.assess_candidate")
+    def test_unknown_detector_provider_is_not_claimed_independent(self, mocked):
+        mocked.return_value = {
+            "departure": "sharp", "zone_readability": "clear",
+            "vision_provider": "gemini", "vision_model": "gemini-3.5-flash-lite",
+        }
+        zone = dict(self.zone, detector_provider="unknown", detector_model="")
+        result = assess_candidate_second_pass(self.bars, zone, gemini_api_key="g")
+        self.assertFalse(result["provider_independent"])
+
     def test_no_configured_provider_fails_closed(self):
         result = assess_candidate_second_pass(self.bars, self.zone)
         self.assertFalse(result["provider_independent"])

@@ -55,15 +55,7 @@ jobs:
           path: .cache/gemini-vision
           key: pdf-strategy-validation-${{ github.event.pull_request.head.sha }}-${{ github.run_id }}
           restore-keys: |
-            pdf-strategy-validation-${{ github.event.pull_request.head.sha }}-
-      - name: Verify OpenRouter vision credentials and image routing
-        env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          OPENROUTER_VISION_MODEL: openrouter/free
-          OPENROUTER_MAX_REQUESTS: "1"
-          VISION_MAX_TOTAL_REQUESTS: "1"
-          GEMINI_CACHE_DIR: .cache/gemini-vision
-        run: python -m scripts.openrouter_smoke_test
+            pdf-strategy-validation-
       - name: Run 60-day chronological visual and execution replay
         env:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}

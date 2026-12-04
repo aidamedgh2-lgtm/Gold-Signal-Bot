@@ -142,8 +142,9 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
         "literally; do not import other trading methods.\\n\\n"
         + reference
         + "\\n\\nTASK: inspect the attached XAU/USD chart. The upper panel shows "
-        "the candidate zone origin and departure. The lower panel shows the latest "
-        "approach. Classify only what is visible. departure: sideways, diagonal, "
+        "the candidate zone origin and departure. The lower panel shows the complete "
+        "post-base price path from origin_end through the latest candle, not a fixed "
+        "tail crop. Classify only what is visible. departure: sideways, diagonal, "
         "sharp, uncertain. approach: fast, diagonal, sideways, uncertain. "
         "zone_readability: clear only if the candidate zone boundaries are visually "
         "supported by the chart; otherwise unclear. The shaded rectangle is the "

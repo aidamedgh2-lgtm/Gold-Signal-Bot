@@ -11,6 +11,15 @@ from typing import Mapping, Sequence
 from services.pdf_strategy_engine import evaluate_pdf_candidate
 from services.m15_confirmation import find_first_m15_confirmation
 from backtest.pdf_trade_simulator import simulate_pending_order, summarize_results
+from strategy_fidelity import timeframe_candle_close
+from datetime import datetime, timezone
+
+
+def _utc(value: str) -> datetime:
+    stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return stamp.astimezone(timezone.utc)
 
 
 def _touches(bar: Mapping, zone: Mapping) -> bool:
@@ -46,8 +55,12 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
     for candidate in candidates:
         if candidate.get("status") != "VISUAL_REVIEW_AGREED" or candidate.get("direction") != opposite:
             continue
-        created = str(candidate.get("origin_end") or candidate.get("origin_start", ""))
-        if not created or created >= checkpoint_time:
+        created_open = str(candidate.get("origin_end") or candidate.get("origin_start", ""))
+        if not created_open:
+            continue
+        created_close = str(candidate.get("origin_end_close") or
+                            timeframe_candle_close(created_open, str(candidate.get("tf", zone.get("tf", "M15")))))
+        if _utc(created_close) > _utc(checkpoint_time):
             continue
         if zone["direction"] == "DEMAND":
             if float(candidate["low"]) <= float(zone["high"]):
@@ -59,9 +72,9 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
         # checkpoint; otherwise it is not a previously reached destination.
         reached_times = [
             str(bar["time"]) for bar in execution_bars
-            if str(bar["time"]) > created
-            and str(bar["time"]) <= checkpoint_time
-            and str(bar["time"]) < return_time
+            if _utc(bar["time"]) >= _utc(created_close)
+            and _utc(bar["time"]) <= _utc(checkpoint_time)
+            and _utc(bar["time"]) < _utc(return_time)
             and _touches(bar, candidate)
         ]
         if reached_times:
@@ -120,6 +133,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "tf": str(row["tf"]),
             "departure": row["detector_departure"],
             "origin_start": row["origin_start"], "origin_end": row.get("origin_end", row["origin_start"]),
+            "origin_end_close": row.get("origin_end_close"),
             "planned_entry": None,
             "planned_stop": None,
         }

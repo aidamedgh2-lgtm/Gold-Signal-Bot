@@ -78,7 +78,7 @@ class VisionReviewTests(unittest.TestCase):
         }
         review_chart_with_vision(b"chart", "test-key", zone=zone)
         prompt = generate.call_args.args[0]
-        self.assertIn("multiple adjacent base candles", prompt)
+        self.assertIn("multiple " + "adjacent base candles", prompt)
         self.assertIn("COMPLETE origin/base zone", prompt)
         self.assertNotIn("single final candle immediately before", prompt)
 

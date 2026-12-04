@@ -81,3 +81,12 @@ def assess_candidate_second_pass(
         "unknown_reason": "second_pass_review_failed",
         "error": error,
     }
+
+
+def review_is_independent(review):
+    """Require a genuinely different provider and model before accepting review."""
+    return bool(
+        isinstance(review, dict)
+        and review.get("provider_independent") is True
+        and review.get("review_model_distinct") is True
+    )

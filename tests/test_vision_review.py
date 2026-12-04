@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from services.vision_review import (
     validate_visual_result, load_strategy_reference, review_chart_with_vision,
-    render_candidate_chart, approach_window_start,
+    render_candidate_chart, approach_window_start, approach_path_window,
 )
 
 
@@ -63,6 +63,31 @@ class VisionReviewTests(unittest.TestCase):
         }
         image = render_candidate_chart(bars, zone)
         self.assertTrue(image.startswith(b"\x89PNG\r\n\x1a\n"))
+
+
+    def test_approach_window_isolates_last_pre_touch_extreme_to_first_return(self):
+        bars = [
+            {"time": f"2026-01-01 0{i}:00:00", "open": o, "high": h, "low": l, "close": c}
+            for i, (o, h, l, c) in enumerate([
+                (100, 101, 99, 100), (100, 103, 101.2, 102),
+                (102, 106, 104, 105), (105, 105.5, 103, 104),
+                (104, 104.5, 100.2, 100.8), (101, 102, 100, 101),
+            ])
+        ]
+        zone = {"low": 100.0, "high": 101.0, "direction": "DEMAND"}
+        self.assertEqual(approach_path_window(bars, zone, 0), (2, 4, "first_return"))
+
+    def test_approach_window_uses_low_extreme_for_supply(self):
+        bars = [
+            {"time": f"2026-01-01 0{i}:00:00", "open": o, "high": h, "low": l, "close": c}
+            for i, (o, h, l, c) in enumerate([
+                (110, 111, 109, 110), (110, 109, 107, 108),
+                (108, 108.5, 104, 105), (105, 107, 104.5, 106),
+                (106, 110.5, 109.5, 110),
+            ])
+        ]
+        zone = {"low": 110.0, "high": 111.0, "direction": "SUPPLY"}
+        self.assertEqual(approach_path_window(bars, zone, 0), (2, 4, "first_return"))
 
     def test_approach_panel_starts_at_base_completion_not_fixed_tail(self):
         self.assertEqual(approach_window_start(8, 180), 8)

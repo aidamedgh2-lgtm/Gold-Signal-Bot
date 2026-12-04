@@ -40,14 +40,8 @@ def choose_prior_opposing_destination(
         return None
     origin_index = origin_indices[0]
 
-    # Find the first return to the source zone. The destination must be reached
-    # before that return, not at some later point in unrelated price history.
-    departure_end_index = next(
-        (i for i in range(origin_index + 1, len(bars)) if not _touches(bars[i], zone)),
-        None,
-    )
-    if departure_end_index is None:
-        return None
+    # Find the first return to the source zone. Prefer closed M15 bars so a
+    # return inside an unfinished H4/H1 candle is still located causally.
     path_bars = bars_by_timeframe.get("M15") or bars
     origin_close = str(zone.get("origin_end_close") or
                        timeframe_candle_close(origin_time, timeframe))

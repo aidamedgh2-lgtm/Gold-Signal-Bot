@@ -296,16 +296,19 @@ def main():
                     visits = count_zone_visits(
                         available, zone["low"], zone["high"], origin_index
                     )
-                    origin_close = candle_close_time(
-                        available[origin_index], interval
+                    origin_close = parse_utc(
+                        zone.get("origin_end_close")
+                        or candle_close_time(available[origin_index], interval)
                     )
                     d1_after = [
                         bar for bar in histories["D1"]
-                        if origin_close < candle_close_time(bar, "1day") <= point
+                        if origin_close <= parse_utc(bar["time"])
+                        and candle_close_time(bar, "1day") <= point
                     ]
                     h4_after = [
                         bar for bar in histories["H4"]
-                        if origin_close < candle_close_time(bar, "4h") <= point
+                        if origin_close <= parse_utc(bar["time"])
+                        and candle_close_time(bar, "4h") <= point
                     ]
                     duration = duration_points_by_timeframe(
                         d1_after, h4_after, zone["low"], zone["high"]

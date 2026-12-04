@@ -44,7 +44,8 @@ def evaluate_pdf_candidate(*,zone:Mapping,visual_review:Mapping,timeframe:str,
     try:
         oi=_origin_index(bars_by_timeframe[timeframe],zone.get("origin_end") or zone["origin_start"])
         visits=count_zone_visits(bars_by_timeframe[timeframe],float(zone["low"]),float(zone["high"]),oi)
-        origin=zone["origin_start"]
+        # Exclude every candle that formed the complete multi-candle base.
+        origin=zone.get("origin_end") or zone["origin_start"]
         d1=[b for b in bars_by_timeframe["D1"] if b.get("time","")>origin]
         h4=[b for b in bars_by_timeframe["H4"] if b.get("time","")>origin]
         duration=duration_points_by_timeframe(d1,h4,float(zone["low"]),float(zone["high"]))
@@ -63,7 +64,7 @@ def evaluate_pdf_candidate(*,zone:Mapping,visual_review:Mapping,timeframe:str,
           "duration_d1":duration["d1_count"],"duration_h4":duration["h4_count"],
           "planned_entry":entry,"planned_stop":stop}
         plan=score_pdf_zone(inputs,opposing_zone)
-        return {**plan,"timeframe":timeframe,"zone":{"low":low,"high":high,"direction":zone["direction"],"origin_start":zone["origin_start"]},
+        return {**plan,"timeframe":timeframe,"zone":{"low":low,"high":high,"direction":zone["direction"],"origin_start":zone["origin_start"],"origin_end":zone.get("origin_end",zone["origin_start"])},
           "visual_review":dict(visual_review),"confirmation":dict(confirmation),"stop_buffer":buffer_value,
           "mtf":mtf,"visits":visits,"duration":duration,"criteria_source":"unchanged six-criterion PDF rubric"}
     except (KeyError,TypeError,ValueError) as exc:

@@ -3,6 +3,8 @@ from __future__ import annotations
 from typing import Mapping,Sequence
 from strategy_fidelity import approach_points,count_zone_visits,duration_points_by_timeframe,matching_lower_timeframes,visit_points
 from services.pdf_trade_planner import score_pdf_zone
+from strategy_fidelity import timeframe_candle_close
+from datetime import datetime
 
 def _origin_index(bars:Sequence[Mapping],origin_time:str)->int:
     found=[i for i,b in enumerate(bars) if b.get("time")==origin_time]
@@ -45,9 +47,11 @@ def evaluate_pdf_candidate(*,zone:Mapping,visual_review:Mapping,timeframe:str,
         oi=_origin_index(bars_by_timeframe[timeframe],zone.get("origin_end") or zone["origin_start"])
         visits=count_zone_visits(bars_by_timeframe[timeframe],float(zone["low"]),float(zone["high"]),oi)
         # Exclude every candle that formed the complete multi-candle base.
-        origin=zone.get("origin_end") or zone["origin_start"]
-        d1=[b for b in bars_by_timeframe["D1"] if b.get("time","")>origin]
-        h4=[b for b in bars_by_timeframe["H4"] if b.get("time","")>origin]
+        origin_end=zone.get("origin_end") or zone["origin_start"]
+        origin_close=zone.get("origin_end_close") or timeframe_candle_close(origin_end,timeframe)
+        origin_close_dt=datetime.fromisoformat(str(origin_close).replace("Z","+00:00"))
+        d1=[b for b in bars_by_timeframe["D1"] if datetime.fromisoformat(str(b.get("time","")).replace("Z","+00:00"))>=origin_close_dt]
+        h4=[b for b in bars_by_timeframe["H4"] if datetime.fromisoformat(str(b.get("time","")).replace("Z","+00:00"))>=origin_close_dt]
         duration=duration_points_by_timeframe(d1,h4,float(zone["low"]),float(zone["high"]))
         mtf=matching_lower_timeframes(timeframe,zone,candidates_by_timeframe)
         if zone.get("departure")=="diagonal" and not mtf["eligible"]:
@@ -64,7 +68,7 @@ def evaluate_pdf_candidate(*,zone:Mapping,visual_review:Mapping,timeframe:str,
           "duration_d1":duration["d1_count"],"duration_h4":duration["h4_count"],
           "planned_entry":entry,"planned_stop":stop}
         plan=score_pdf_zone(inputs,opposing_zone)
-        return {**plan,"timeframe":timeframe,"zone":{"low":low,"high":high,"direction":zone["direction"],"origin_start":zone["origin_start"],"origin_end":zone.get("origin_end",zone["origin_start"])},
+        return {**plan,"timeframe":timeframe,"zone":{"low":low,"high":high,"direction":zone["direction"],"origin_start":zone["origin_start"],"origin_end":zone.get("origin_end",zone["origin_start"]),"origin_end_close":origin_close},
           "visual_review":dict(visual_review),"confirmation":dict(confirmation),"stop_buffer":buffer_value,
           "mtf":mtf,"visits":visits,"duration":duration,"criteria_source":"unchanged six-criterion PDF rubric"}
     except (KeyError,TypeError,ValueError) as exc:

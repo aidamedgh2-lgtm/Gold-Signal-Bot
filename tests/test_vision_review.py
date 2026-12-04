@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from services.vision_review import (
     validate_visual_result, load_strategy_reference, review_chart_with_vision,
-    render_candidate_chart,
+    render_candidate_chart, approach_window_start,
 )
 
 
@@ -65,6 +65,11 @@ class VisionReviewTests(unittest.TestCase):
         self.assertTrue(image.startswith(b"\x89PNG\r\n\x1a\n"))
 
     @patch("services.vision_review.generate_json_with_fallback")
+    def test_approach_panel_starts_at_base_completion_not_fixed_tail(self):
+        self.assertEqual(approach_window_start(8, 180), 8)
+        self.assertEqual(approach_window_start(0, 180), 0)
+        self.assertEqual(approach_window_start(200, 180), 179)
+
     def test_review_prompt_does_not_collapse_zone_to_one_candle(self, generate):
         generate.return_value = {
             "departure": "sharp", "approach": "fast",

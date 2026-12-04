@@ -47,7 +47,7 @@ class ConfirmationTests(unittest.TestCase):
         self.assertFalse(r["confirmed"])
 
     def test_base_candles_are_not_mistaken_for_a_post_origin_retest(self):
-        zone = dict(self.zone, origin_end="2026-01-01 10:30:00")
+        zone = dict(self.zone, tf="H1", origin_end="2026-01-01 10:30:00", origin_end_close="2026-01-01 11:30:00")
         bars = [
             {"time":"2026-01-01 10:15:00","open":101.7,"high":102.0,"low":100.5,"close":101.5},
             {"time":"2026-01-01 10:30:00","open":101.8,"high":102.0,"low":100.6,"close":101.2},

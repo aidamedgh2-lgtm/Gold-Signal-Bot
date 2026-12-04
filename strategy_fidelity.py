@@ -1,10 +1,31 @@
 """Literal scoring primitives for the original Supply & Demand PDF."""
 from __future__ import annotations
 from math import isfinite
+from datetime import datetime, timedelta
 from typing import Iterable, Mapping, Sequence
 
 VALID_TIMEFRAMES = ("MN1", "W1", "D1", "H4", "H1", "M15")
 TIMEFRAME_ORDER = {tf: index for index, tf in enumerate(VALID_TIMEFRAMES)}
+
+
+def timeframe_candle_close(time_value: str, timeframe: str) -> str:
+    """Return the close boundary for a candle whose timestamp marks its open."""
+    stamp = datetime.fromisoformat(str(time_value).replace("Z", "+00:00"))
+    if timeframe == "MN1":
+        if stamp.month == 12:
+            closed = stamp.replace(year=stamp.year + 1, month=1, day=1)
+        else:
+            closed = stamp.replace(month=stamp.month + 1, day=1)
+    else:
+        durations = {
+            "W1": timedelta(days=7), "D1": timedelta(days=1),
+            "H4": timedelta(hours=4), "H1": timedelta(hours=1),
+            "M15": timedelta(minutes=15),
+        }
+        if timeframe not in durations:
+            raise ValueError(f"unknown timeframe: {timeframe}")
+        closed = stamp + durations[timeframe]
+    return closed.isoformat(sep=" ")
 
 
 def _finite_number(value: float, name: str) -> float:

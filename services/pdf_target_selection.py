@@ -42,11 +42,17 @@ def choose_prior_opposing_destination(
 
     # Find the first return to the source zone. The destination must be reached
     # before that return, not at some later point in unrelated price history.
+    departure_end_index = next(
+        (i for i in range(origin_index + 1, len(bars)) if not _touches(bars[i], zone)),
+        None,
+    )
+    if departure_end_index is None:
+        return None
     return_index = next(
-        (i for i in range(origin_index + 1, len(bars)) if _touches(bars[i], zone)),
+        (i for i in range(departure_end_index + 1, len(bars)) if _touches(bars[i], zone)),
         len(bars),
     )
-    path = bars[origin_index + 1:return_index]
+    path = bars[departure_end_index + 1:return_index]
     if not path:
         return None
 

@@ -48,11 +48,21 @@ def choose_prior_opposing_destination(
     )
     if departure_end_index is None:
         return None
-    return_index = next(
-        (i for i in range(departure_end_index + 1, len(bars)) if _touches(bars[i], zone)),
-        len(bars),
+    path_bars = bars_by_timeframe.get("M15") or bars
+    origin_close = str(zone.get("origin_end_close") or
+                       timeframe_candle_close(origin_time, timeframe))
+    path_bars = [bar for bar in path_bars if _utc(bar["time"]) >= _utc(origin_close)]
+    departure_end_index = next(
+        (i for i, bar in enumerate(path_bars) if not _touches(bar, zone)),
+        None,
     )
-    path = bars[departure_end_index + 1:return_index]
+    if departure_end_index is None:
+        return None
+    return_index = next(
+        (i for i in range(departure_end_index + 1, len(path_bars)) if _touches(path_bars[i], zone)),
+        len(path_bars),
+    )
+    path = path_bars[departure_end_index + 1:return_index]
     if not path:
         return None
 

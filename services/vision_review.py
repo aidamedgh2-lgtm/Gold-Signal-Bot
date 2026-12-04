@@ -33,14 +33,46 @@ def load_strategy_reference():
 
 
 def approach_window_start(origin_end_index, candle_count):
-    """Start the approach panel at the completed base, not a fixed tail crop."""
+    """Start after the completed base; retained for callers/tests."""
     if candle_count <= 0:
         raise ValueError("chart requires at least one candle")
     return min(max(0, int(origin_end_index)), candle_count - 1)
 
 
+def _zone_touch(bar, zone):
+    return float(bar["low"]) <= float(zone["high"]) and float(bar["high"]) >= float(zone["low"])
+
+
+def approach_path_window(bars, zone, origin_end_index):
+    """Isolate the pre-touch return leg using OHLC; do not classify its shape."""
+    if not bars or not 0 <= int(origin_end_index) < len(bars):
+        raise ValueError("valid origin end index is required")
+    departure_end = next(
+        (i for i in range(int(origin_end_index) + 1, len(bars))
+         if not _zone_touch(bars[i], zone)),
+        None,
+    )
+    if departure_end is None:
+        return int(origin_end_index), len(bars) - 1, "departure_not_complete"
+    first_return = next(
+        (i for i in range(departure_end + 1, len(bars))
+         if _zone_touch(bars[i], zone)),
+        None,
+    )
+    end = first_return if first_return is not None else len(bars) - 1
+    before_touch_end = first_return if first_return is not None else len(bars)
+    candidates = range(departure_end, max(departure_end + 1, before_touch_end))
+    if zone.get("direction") == "DEMAND":
+        anchor = max(candidates, key=lambda i: (float(bars[i]["high"]), i))
+    elif zone.get("direction") == "SUPPLY":
+        anchor = min(candidates, key=lambda i: (float(bars[i]["low"]), -i))
+    else:
+        raise ValueError("zone direction must be DEMAND or SUPPLY")
+    return anchor, end, "first_return" if first_return is not None else "return_not_yet_reached"
+
+
 def render_candidate_chart(bars, zone):
-    """Render the origin/departure and latest approach in two separate panels."""
+    """Render the complete origin plus a focused pre-touch return leg."""
     times = [bar["time"] for bar in bars]
     try:
         origin_start = times.index(zone.get("origin_start", zone["created"]))
@@ -50,16 +82,19 @@ def render_candidate_chart(bars, zone):
     if origin_start > origin_end:
         raise ValueError("zone origin range is reversed")
 
+    approach_start, approach_end, approach_state = approach_path_window(bars, zone, origin_end)
     fig, axes = plt.subplots(2, 1, figsize=(14, 8), dpi=100)
     origin_window_start = max(0, origin_start - 5)
     origin_window_end = min(len(bars), origin_end + 13)
-    approach_start = approach_window_start(origin_end, len(bars))
     panels = [
         (axes[0], bars[origin_window_start:origin_window_end],
          "Origin and departure (complete multi-candle zone shaded)",
          origin_window_start, True),
-        (axes[1], bars[approach_start:],
-         "Complete approach from base completion to latest candle", approach_start, False),
+        (axes[1], bars[approach_start:approach_end + 1],
+         "Focused return leg: pre-touch extreme to first zone touch"
+         if approach_state == "first_return"
+         else "Focused return path from pre-touch extreme to latest closed candle",
+         approach_start, False),
     ]
     for ax, subset, title, global_start, show_origin_rectangle in panels:
         if not subset:
@@ -86,6 +121,11 @@ def render_candidate_chart(bars, zone):
             ax.axhspan(zone["low"], zone["high"], alpha=0.18)
         ax.set_title(title)
         ax.set_ylabel("XAU/USD")
+        ax.set_xlabel("Candle index in source history")
+        tick_step = max(1, len(subset) // 12)
+        ticks = list(range(0, len(subset), tick_step))
+        ax.set_xticks(ticks)
+        ax.set_xticklabels([str(global_start + i) for i in ticks], fontsize=7)
         ax.grid(True, alpha=0.2)
         ax.set_xlim(-1, max(2, len(subset)))
     fig.suptitle(

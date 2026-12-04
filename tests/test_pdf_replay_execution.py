@@ -183,7 +183,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
             {"time":"2026-01-01 04:00:00","low":102,"high":103},
         ]}
         execution_bars = [
-            {"time":"2026-01-01 05:00:00","low":102,"high":103},
+            {"time":"2026-01-01 05:00:00","low":102,"high":102.5},
             {"time":"2026-01-01 07:00:00","low":100.5,"high":101.2},
             {"time":"2026-01-01 08:00:00","low":103.2,"high":103.8},
         ]

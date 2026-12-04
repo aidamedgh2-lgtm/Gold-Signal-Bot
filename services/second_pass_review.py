@@ -54,7 +54,8 @@ def assess_candidate_second_pass(
         review_provider = review.get("vision_provider", "unknown")
         review_model = review.get("vision_model", "")
         review["provider_independent"] = (
-            review_provider in ("gemini", "openrouter")
+            detector_provider in ("gemini", "openrouter")
+            and review_provider in ("gemini", "openrouter")
             and review_provider != detector_provider
         )
         review["review_model_distinct"] = (

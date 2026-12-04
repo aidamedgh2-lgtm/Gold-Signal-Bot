@@ -1,7 +1,10 @@
 import unittest
 from unittest.mock import patch
 
-from services.vision_review import (\n    validate_visual_result, load_strategy_reference, review_chart_with_vision,\n    render_candidate_chart,\n)
+from services.vision_review import (
+    validate_visual_result, load_strategy_reference, review_chart_with_vision,
+    render_candidate_chart,
+)
 
 
 class VisionReviewTests(unittest.TestCase):
@@ -59,7 +62,7 @@ class VisionReviewTests(unittest.TestCase):
             "tf": "H1", "direction": "DEMAND",
         }
         image = render_candidate_chart(bars, zone)
-        self.assertTrue(image.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+        self.assertTrue(image.startswith(b"\x89PNG\r\n\x1a\n"))
 
     @patch("services.vision_review.generate_json_with_fallback")
     def test_review_prompt_does_not_collapse_zone_to_one_candle(self, generate):
@@ -78,7 +81,7 @@ class VisionReviewTests(unittest.TestCase):
         }
         review_chart_with_vision(b"chart", "test-key", zone=zone)
         prompt = generate.call_args.args[0]
-        self.assertIn("multiple " + "adjacent base candles", prompt)
+        self.assertIn("multiple adjacent base candles", prompt)
         self.assertIn("COMPLETE origin/base zone", prompt)
         self.assertNotIn("single final candle immediately before", prompt)
 

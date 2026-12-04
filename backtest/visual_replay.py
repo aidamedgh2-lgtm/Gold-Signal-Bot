@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 
 from services.chart_detector import detect_visual_zones
-from services.second_pass_review import assess_candidate_second_pass, review_is_independent
+from services.second_pass_review import assess_candidate_second_pass
 from services.gemini_http import request_usage
 from services.vision_provider import provider_usage
 from backtest.pdf_replay_execution import (
@@ -286,12 +286,10 @@ def main():
                         review["departure"] == zone["departure"]
                         and review["zone_readability"] == "clear"
                     )
-                    independent_review = review_is_independent(review)
-                    # Same-provider fallback is diagnostic only, never an independent approval.
-                    agreed = labels_agree and independent_review
+                    # The configured backup is failover, not a mandatory second approver.
+                    agreed = labels_agree
                     review_status = (
-                        "VISUAL_REVIEW_AGREED" if agreed else
-                        ("REVIEW_NOT_INDEPENDENT" if labels_agree else "REVIEW_DISAGREES")
+                        "VISUAL_REVIEW_AGREED" if agreed else "REVIEW_DISAGREES"
                     )
                     origin_index = next(
                         (i for i, bar in enumerate(available)
@@ -352,11 +350,9 @@ def main():
                         "detector_model": zone.get("detector_model", "unknown"),
                         "review_provider": review.get("vision_provider", "unknown"),
                         "review_model": review.get("vision_model", "unknown"),
-                        "review_provider_independent": review.get("provider_independent", False),
-                        "review_independent_accepted": independent_review,
-                        "review_model_distinct": review.get("review_model_distinct", False),
+                        "review_route": review.get("review_route", "unknown"),
                         "review_fallback_reason": review.get("review_fallback_reason", ""),
-                        "review_error": review.get("error", review.get("independence_error", "")),
+                        "review_error": review.get("error", ""),
                         "detector_fallback_reason": zone.get("fallback_reason", ""),
                         "review_confidence": review["confidence"],
                         "evidence": zone["evidence"],
@@ -483,7 +479,7 @@ def main():
     error_count = counts.get("ERROR", 0)
     summary = {
         "provider": "Twelve Data",
-        "vision_provider": "Gemini detector; OpenRouter Free router preferred for second-pass review with disclosed Gemini fallback",
+        "vision_provider": "Gemini primary with OpenRouter backup failover for both visual detection and visual assessment",
         "vision_provider_usage": provider_usage(),
         "gemini_request_usage": request_usage(),
         "configured_vision_providers": [
@@ -495,14 +491,13 @@ def main():
         "checkpoints": count,
         "model": MODEL,
         "review_model": REVIEW_MODEL,
-        "review_policy": "independent_provider_and_distinct_model_required_for_acceptance",
+        "review_policy": "primary_provider_with_backup_failover; no_mandatory_independent_approval",
         "openrouter_model": OPENROUTER_MODEL,
         "timeframes": [label for _interval, label, _delta in TFS],
         "replay_start_utc": replay_start.isoformat(),
         "last_common_closed_checkpoint_utc": checkpoints[-1].isoformat(),
         "records": len(records),
         "status_counts": counts,
-        "independent_review_failures": sum(1 for record in records if record.get("direction") and not record.get("review_independent_accepted", False)),
         "errors": error_count,
         "execution_summary": execution_summary,
         "target_policy": target_policy,

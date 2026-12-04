@@ -3,7 +3,7 @@ from strategy_fidelity import (
     approach_points, count_zone_visits, decision_for_score, departure_strength_points,
     duration_points, duration_points_by_timeframe, hierarchical_mtf_points,
     reward_risk_points, score_six_criteria, visit_points,
-    matching_lower_timeframes,
+    matching_lower_timeframes, timeframe_candle_close,
 )
 
 def bar(low, high):
@@ -137,6 +137,10 @@ class FidelityTests(unittest.TestCase):
             rr_points=2, mtf_points=2, visits=0, duration_points_value=1)
         self.assertTrue(complete["complete"])
         self.assertEqual(complete["total"], 10)
+
+    def test_timeframe_close_normalizes_timezone_to_utc(self):
+        self.assertEqual(timeframe_candle_close("2026-01-01T10:00:00+02:00", "H1"), "2026-01-01 09:00:00")
+        self.assertEqual(timeframe_candle_close("2026-01-01 10:00:00", "H1"), "2026-01-01 11:00:00")
 
     def test_pdf_decision_thresholds(self):
         self.assertEqual(decision_for_score(10), "pending_candidate")

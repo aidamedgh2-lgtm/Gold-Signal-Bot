@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 
 from services.chart_detector import detect_visual_zones
-from services.second_pass_review import assess_candidate_second_pass
+from services.second_pass_review import assess_candidate_second_pass, review_is_independent
 from services.gemini_http import request_usage
 from services.vision_provider import provider_usage
 from backtest.pdf_replay_execution import (
@@ -282,9 +282,16 @@ def main():
                         openrouter_api_key=OPENROUTER_AI,
                         openrouter_model=OPENROUTER_MODEL,
                     )
-                    agreed = (
+                    labels_agree = (
                         review["departure"] == zone["departure"]
                         and review["zone_readability"] == "clear"
+                    )
+                    independent_review = review_is_independent(review)
+                    # Same-provider fallback is diagnostic only, never an independent approval.
+                    agreed = labels_agree and independent_review
+                    review_status = (
+                        "VISUAL_REVIEW_AGREED" if agreed else
+                        ("REVIEW_NOT_INDEPENDENT" if labels_agree else "REVIEW_DISAGREES")
                     )
                     origin_index = next(
                         (i for i, bar in enumerate(available)
@@ -329,7 +336,7 @@ def main():
                         "checkpoint": checkpoint_index,
                         "time_utc": point.isoformat(),
                         "tf": label,
-                        "status": "VISUAL_REVIEW_AGREED" if agreed else "REVIEW_DISAGREES",
+                        "status": review_status,
                         "direction": zone["direction"],
                         "low": zone["low"],
                         "high": zone["high"],
@@ -346,6 +353,7 @@ def main():
                         "review_provider": review.get("vision_provider", "unknown"),
                         "review_model": review.get("vision_model", "unknown"),
                         "review_provider_independent": review.get("provider_independent", False),
+                        "review_independent_accepted": independent_review,
                         "review_model_distinct": review.get("review_model_distinct", False),
                         "review_fallback_reason": review.get("review_fallback_reason", ""),
                         "review_error": review.get("error", review.get("independence_error", "")),
@@ -487,14 +495,14 @@ def main():
         "checkpoints": count,
         "model": MODEL,
         "review_model": REVIEW_MODEL,
-        "review_policy": "alternate_provider_preferred_with_disclosed_fallback",
+        "review_policy": "independent_provider_and_distinct_model_required_for_acceptance",
         "openrouter_model": OPENROUTER_MODEL,
         "timeframes": [label for _interval, label, _delta in TFS],
         "replay_start_utc": replay_start.isoformat(),
         "last_common_closed_checkpoint_utc": checkpoints[-1].isoformat(),
         "records": len(records),
         "status_counts": counts,
-        "independent_review_failures": sum(1 for record in records if record.get("review_error")),
+        "independent_review_failures": sum(1 for record in records if record.get("direction") and not record.get("review_independent_accepted", False)),
         "errors": error_count,
         "execution_summary": execution_summary,
         "target_policy": target_policy,

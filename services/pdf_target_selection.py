@@ -24,8 +24,9 @@ def choose_prior_opposing_destination(
 ) -> Mapping | None:
     """Return the first opposing zone price reached before the source-zone return.
 
-    The path is measured on the source zone's own timeframe. The source origin
-    candle is excluded, as is the first candle that returns to the source zone.
+    The path uses closed M15 bars when available, otherwise the source timeframe.
+    The source base and initial overlapping departure candles are excluded;
+    the first candle that fully leaves the zone remains part of the impulse path.
     Candidate zones must have formed before their first actual touch.
     """
     timeframe = str(zone.get("tf", ""))
@@ -56,7 +57,7 @@ def choose_prior_opposing_destination(
         (i for i in range(departure_end_index + 1, len(path_bars)) if _touches(path_bars[i], zone)),
         len(path_bars),
     )
-    path = path_bars[departure_end_index + 1:return_index]
+    path = path_bars[departure_end_index:return_index]
     if not path:
         return None
 

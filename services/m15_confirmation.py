@@ -54,8 +54,9 @@ def evaluate_m15_confirmation(bars: Sequence[Mapping], zone: Mapping,
              for i in range(len(bars)) if time_values[i] >= origin_dt]
     if not valid:
         return {"confirmed": False, "reason": "not_enough_post_origin_closed_candles"}
-    recent = valid[-max(3, swing_lookback):]
-    touch_bars = [item for item in recent
+    # No arbitrary five-candle expiry is imposed: the strategy does not
+    # define a time limit between the post-checkpoint retest and confirmation.
+    touch_bars = [item for item in valid
                   if (not_before_dt is None or item[2] >= not_before_dt)]
     if not any(float(b["low"]) <= high and float(b["high"]) >= low
                for b, _, _ in touch_bars):

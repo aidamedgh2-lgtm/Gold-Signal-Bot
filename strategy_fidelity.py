@@ -149,7 +149,7 @@ def count_zone_visits(bars: Sequence[Mapping[str, float]], zone_low: float,
     if departure_end_index < -1 or departure_end_index >= len(bars):
         raise ValueError("departure_end_index out of range")
     visits, in_visit = 0, False
-    departure_complete = False
+    departure_complete = not _touches(bars[departure_end_index], zone_low, zone_high)
     for bar in bars[departure_end_index + 1:]:
         touching = _touches(bar, zone_low, zone_high)
         # Candles that still overlap the zone immediately after its base are

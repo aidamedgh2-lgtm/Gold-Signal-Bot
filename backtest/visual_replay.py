@@ -288,7 +288,7 @@ def main():
                     )
                     origin_index = next(
                         (i for i, bar in enumerate(available)
-                         if bar["time"] == zone["origin_start"]),
+                         if bar["time"] == (zone.get("origin_end") or zone["origin_start"])),
                         None,
                     )
                     if origin_index is None:

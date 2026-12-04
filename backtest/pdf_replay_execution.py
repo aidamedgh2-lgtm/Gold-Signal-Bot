@@ -137,7 +137,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
     # MTF scoring remains strictly scoped to this checkpoint to prevent leakage.
     target_candidates = list(historical_candidate_records or current_candidates)
     outcomes = []
-    for row in all_candidates:
+    for row in current_candidates:
         zone = {
             "direction": row["direction"], "low": row["low"], "high": row["high"],
             "tf": str(row["tf"]),

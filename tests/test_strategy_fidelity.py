@@ -107,6 +107,18 @@ class FidelityTests(unittest.TestCase):
         self.assertEqual(visit_points(2), 1)
         self.assertEqual(visit_points(3), 0)
 
+    def test_original_departure_overlap_is_not_counted_as_a_return_visit(self):
+        bars = [
+            bar(9, 10),       # final base candle
+            bar(9.5, 10.2),   # initial departure still overlaps the zone
+            bar(9.8, 10.1),   # departure continuation still overlaps
+            bar(10.2, 11),    # price has fully left the zone
+            bar(9.5, 10.2),   # first actual return
+            bar(10.2, 11),
+            bar(9.6, 10.1),   # second actual return
+        ]
+        self.assertEqual(count_zone_visits(bars, 9, 10, 0), 2)
+
     def test_duration_counts_touches_not_base_length(self):
         bars = [bar(9, 10), bar(10, 11), bar(20, 21), bar(9.5, 10.5), bar(20, 21)]
         self.assertEqual(duration_points(bars, 9, 10), (1, 3))

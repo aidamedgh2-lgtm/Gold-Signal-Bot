@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Mapping, Sequence
+from strategy_fidelity import timeframe_candle_close
 
 
 def _touches(bar: Mapping, zone: Mapping) -> bool:
@@ -48,9 +49,11 @@ def choose_prior_opposing_destination(
             continue
         if candidate.get("direction") != opposite:
             continue
-        created = str(candidate.get("origin_end") or candidate.get("origin_start", ""))
-        if not created:
+        created_open = str(candidate.get("origin_end") or candidate.get("origin_start", ""))
+        if not created_open:
             continue
+        created = str(candidate.get("origin_end_close") or
+                      timeframe_candle_close(created_open, str(candidate.get("tf", timeframe))))
         if direction == "DEMAND" and float(candidate["low"]) <= float(zone["high"]):
             continue
         if direction == "SUPPLY" and float(candidate["high"]) >= float(zone["low"]):
@@ -58,7 +61,7 @@ def choose_prior_opposing_destination(
 
         touch_times = [
             str(bar["time"]) for bar in path
-            if str(bar["time"]) > created and _touches(bar, candidate)
+            if str(bar["time"]) >= created and _touches(bar, candidate)
         ]
         if touch_times:
             reached.append((min(touch_times), created, float(candidate["low"]), candidate))

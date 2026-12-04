@@ -77,6 +77,22 @@ class ConfirmationTests(unittest.TestCase):
         self.assertTrue(result["confirmed"])
         self.assertIn("BULLISH_REJECTION_WICK", result["confirmation_types"])
 
+    def test_post_checkpoint_retest_is_not_expired_by_arbitrary_five_bar_window(self):
+        zone = dict(self.zone, tf="H1", origin_end="2026-01-01 09:00:00", origin_end_close="2026-01-01 10:00:00")
+        bars = [
+            {"time":"2026-01-01 10:00:00","open":101.0,"high":101.2,"low":100.5,"close":100.7},
+            {"time":"2026-01-01 10:15:00","open":100.7,"high":102.0,"low":100.6,"close":101.8},
+            {"time":"2026-01-01 10:30:00","open":101.8,"high":102.2,"low":101.6,"close":102.0},
+            {"time":"2026-01-01 10:45:00","open":102.0,"high":102.4,"low":101.8,"close":102.2},
+            {"time":"2026-01-01 11:00:00","open":102.2,"high":102.5,"low":102.0,"close":102.3},
+            {"time":"2026-01-01 11:15:00","open":102.3,"high":102.6,"low":102.1,"close":102.4},
+            {"time":"2026-01-01 11:30:00","open":102.4,"high":102.7,"low":102.2,"close":102.5},
+            {"time":"2026-01-01 11:45:00","open":102.5,"high":102.7,"low":101.0,"close":102.6},
+        ]
+        result = find_first_m15_confirmation(bars, zone, after_time="2026-01-01 10:00:00")
+        self.assertTrue(result["confirmed"])
+        self.assertEqual(result["candle_time"], "2026-01-01 11:45:00")
+
     def test_supply_confirmation_direction(self):
         zone=dict(self.zone,direction="SUPPLY",low=100,high=101)
         bars=[

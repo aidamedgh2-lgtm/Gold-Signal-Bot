@@ -438,6 +438,11 @@ def main():
             future_m15_bars=histories["M15"], checkpoint_time=checkpoint_text,
             tick_size=tick_size, cost_per_side=cost_per_side,
             target_policy=target_policy,
+            historical_candidate_records=[
+                row for row in records
+                if row.get("checkpoint", checkpoint_index) <= checkpoint_index
+                and row.get("status") == "VISUAL_REVIEW_AGREED"
+            ],
         )
         for outcome in evaluated:
             outcome["checkpoint"] = checkpoint_index

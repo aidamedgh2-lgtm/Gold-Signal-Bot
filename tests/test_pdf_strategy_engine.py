@@ -28,7 +28,7 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(set(r["criteria"]),{"departure","risk_reward","multi_timeframe","visits","duration","approach"})
 
     def test_multicandle_base_is_excluded_from_visits_and_duration(self):
-        zone = dict(self.zone, origin_end="2026-01-01 06:00:00")
+        zone = dict(self.zone, origin_end="2026-01-01 06:00:00", origin_end_close="2026-01-01 07:00:00")
         timestamps = [f"2026-01-01 {hour:02d}:00:00" for hour in range(9)]
         bars = {
             "H4": [
@@ -40,6 +40,9 @@ class EngineTests(unittest.TestCase):
                 {"time": stamp, "low": 100.0, "high": 101.0}
                 if hour <= 6 else {"time": stamp, "low": 102.0, "high": 103.0}
                 for hour, stamp in enumerate(timestamps)
+            ] + [
+                {"time": f"2026-01-01 06:{minute:02d}:00", "low": 100.0, "high": 101.0}
+                for minute in (10, 20, 30, 40, 50)
             ],
             "M15": self.bars["M15"],
         }

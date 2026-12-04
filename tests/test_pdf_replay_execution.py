@@ -85,6 +85,26 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.assertEqual(h4["evaluation"]["score"], 9)
         self.assertEqual(h4["simulation"]["status"], "WIN")
 
+
+    def test_prior_checkpoint_opposing_zone_can_be_used_as_target(self):
+        source = [self.records[0], self.records[1]]
+        prior_target = dict(self.records[2])
+        prior_target["checkpoint"] = 1
+        closed = dict(self.closed)
+        closed["M15"] = self.closed["M15"] + [
+            {"time": "2026-01-02 01:00:00", "low": 108.2, "high": 109.2},
+        ]
+        outcomes = evaluate_replay_checkpoint(
+            records=source, closed_bars_by_tf=closed,
+            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+            historical_candidate_records=[prior_target],
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertEqual(h4["target_origin"], prior_target["origin_start"])
+        self.assertEqual(h4["evaluation"]["status"], "eligible")
+
     def test_missing_cost_blocks_simulation_not_score(self):
         outcomes = evaluate_replay_checkpoint(
             records=self.records, closed_bars_by_tf=self.closed,

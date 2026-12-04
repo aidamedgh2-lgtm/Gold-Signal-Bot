@@ -4,7 +4,12 @@ from typing import Mapping,Sequence
 from strategy_fidelity import approach_points,count_zone_visits,duration_points_by_timeframe,matching_lower_timeframes,visit_points
 from services.pdf_trade_planner import score_pdf_zone
 from strategy_fidelity import timeframe_candle_close
-from datetime import datetime
+from datetime import datetime, timezone
+
+def _utc(value:str):
+    stamp=datetime.fromisoformat(str(value).replace("Z","+00:00"))
+    if stamp.tzinfo is None: stamp=stamp.replace(tzinfo=timezone.utc)
+    return stamp.astimezone(timezone.utc)
 
 def _origin_index(bars:Sequence[Mapping],origin_time:str)->int:
     found=[i for i,b in enumerate(bars) if b.get("time")==origin_time]
@@ -49,9 +54,9 @@ def evaluate_pdf_candidate(*,zone:Mapping,visual_review:Mapping,timeframe:str,
         # Exclude every candle that formed the complete multi-candle base.
         origin_end=zone.get("origin_end") or zone["origin_start"]
         origin_close=zone.get("origin_end_close") or timeframe_candle_close(origin_end,timeframe)
-        origin_close_dt=datetime.fromisoformat(str(origin_close).replace("Z","+00:00"))
-        d1=[b for b in bars_by_timeframe["D1"] if datetime.fromisoformat(str(b.get("time","")).replace("Z","+00:00"))>=origin_close_dt]
-        h4=[b for b in bars_by_timeframe["H4"] if datetime.fromisoformat(str(b.get("time","")).replace("Z","+00:00"))>=origin_close_dt]
+        origin_close_dt=_utc(origin_close)
+        d1=[b for b in bars_by_timeframe["D1"] if _utc(b.get("time",""))>=origin_close_dt]
+        h4=[b for b in bars_by_timeframe["H4"] if _utc(b.get("time",""))>=origin_close_dt]
         duration=duration_points_by_timeframe(d1,h4,float(zone["low"]),float(zone["high"]))
         mtf=matching_lower_timeframes(timeframe,zone,candidates_by_timeframe)
         if zone.get("departure")=="diagonal" and not mtf["eligible"]:

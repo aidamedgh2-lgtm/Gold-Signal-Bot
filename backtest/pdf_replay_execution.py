@@ -41,8 +41,15 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
     if len(origin_indices) != 1:
         return None
     origin_index = origin_indices[0]
+    departure_end_index = next(
+        (i for i in range(origin_index + 1, len(source_bars))
+         if not _touches(source_bars[i], zone)),
+        None,
+    )
+    if departure_end_index is None:
+        return None
     first_return = next(
-        (bar for bar in source_bars[origin_index + 1:] if _touches(bar, zone)),
+        (bar for bar in source_bars[departure_end_index + 1:] if _touches(bar, zone)),
         None,
     )
     # A destination reached on/after the first source-zone return is not the

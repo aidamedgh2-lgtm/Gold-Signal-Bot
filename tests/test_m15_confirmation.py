@@ -57,6 +57,26 @@ class ConfirmationTests(unittest.TestCase):
         self.assertFalse(result["confirmed"])
         self.assertEqual(result["reason"], "not_enough_post_origin_closed_candles")
 
+    def test_pre_checkpoint_touch_cannot_authorize_post_checkpoint_confirmation(self):
+        zone = dict(self.zone, tf="H1", origin_end="2026-01-01 10:00:00", origin_end_close="2026-01-01 11:00:00")
+        bars = [
+            {"time":"2026-01-01 11:00:00","open":101.5,"high":102.0,"low":100.5,"close":101.7},
+            {"time":"2026-01-01 13:15:00","open":102.0,"high":103.0,"low":101.8,"close":102.8},
+        ]
+        result = find_first_m15_confirmation(bars, zone, after_time="2026-01-01 13:00:00")
+        self.assertFalse(result["confirmed"])
+        self.assertEqual(result["reason"], "price_has_not_returned_to_zone")
+
+    def test_single_post_origin_rejection_candle_can_confirm(self):
+        zone = dict(self.zone, tf="H1", origin_end="2026-01-01 10:00:00", origin_end_close="2026-01-01 11:00:00")
+        bars = [
+            {"time":"2026-01-01 10:45:00","open":101.0,"high":101.4,"low":100.8,"close":101.1},
+            {"time":"2026-01-01 11:00:00","open":100.8,"high":101.0,"low":99.8,"close":100.7},
+        ]
+        result = evaluate_m15_confirmation(bars, zone)
+        self.assertTrue(result["confirmed"])
+        self.assertIn("BULLISH_REJECTION_WICK", result["confirmation_types"])
+
     def test_supply_confirmation_direction(self):
         zone=dict(self.zone,direction="SUPPLY",low=100,high=101)
         bars=[

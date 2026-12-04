@@ -71,7 +71,7 @@ class ConfirmationTests(unittest.TestCase):
         zone = dict(self.zone, tf="H1", origin_end="2026-01-01 10:00:00", origin_end_close="2026-01-01 11:00:00")
         bars = [
             {"time":"2026-01-01 10:45:00","open":101.0,"high":101.4,"low":100.8,"close":101.1},
-            {"time":"2026-01-01 11:00:00","open":100.8,"high":101.0,"low":99.8,"close":100.7},
+            {"time":"2026-01-01 11:00:00","open":100.7,"high":101.0,"low":99.8,"close":100.8},
         ]
         result = evaluate_m15_confirmation(bars, zone)
         self.assertTrue(result["confirmed"])

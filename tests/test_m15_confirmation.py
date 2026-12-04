@@ -46,6 +46,17 @@ class ConfirmationTests(unittest.TestCase):
         r=evaluate_m15_confirmation(bars,self.zone)
         self.assertFalse(r["confirmed"])
 
+    def test_base_candles_are_not_mistaken_for_a_post_origin_retest(self):
+        zone = dict(self.zone, origin_end="2026-01-01 10:30:00")
+        bars = [
+            {"time":"2026-01-01 10:15:00","open":101.7,"high":102.0,"low":100.5,"close":101.5},
+            {"time":"2026-01-01 10:30:00","open":101.8,"high":102.0,"low":100.6,"close":101.2},
+            {"time":"2026-01-01 10:45:00","open":101.1,"high":102.2,"low":101.05,"close":102.0},
+        ]
+        result = evaluate_m15_confirmation(bars, zone)
+        self.assertFalse(result["confirmed"])
+        self.assertEqual(result["reason"], "not_enough_post_origin_closed_candles")
+
     def test_supply_confirmation_direction(self):
         zone=dict(self.zone,direction="SUPPLY",low=100,high=101)
         bars=[

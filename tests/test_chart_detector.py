@@ -29,9 +29,10 @@ class ChartDetectorTests(unittest.TestCase):
     def test_detected_zone_retains_actual_provider_metadata(self, render, generate, validate):
         render.return_value = (b"image", CAL)
         generate.return_value = {"zones": [], "_vision_provider": "gemini"}
-        validate.return_value = [{"direction": "DEMAND", "departure": "sharp"}]
+        validate.return_value = [{"direction": "DEMAND", "departure": "sharp", "origin_end": "2026-01-09 00:00:00"}]
         result = detect_visual_zones(BARS, "H1", api_key="gemini-key")
         self.assertEqual(result[0]["detector_provider"], "gemini")
+        self.assertEqual(result[0]["origin_end_close"], "2026-01-09 01:00:00")
 
     def test_rendered_image_is_cropped_to_plot_and_calibration_matches(self):
         image_bytes, calibration = render_market_chart(BARS, "H1")

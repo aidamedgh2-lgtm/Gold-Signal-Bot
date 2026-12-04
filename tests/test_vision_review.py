@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from services.vision_review import validate_visual_result, load_strategy_reference, review_chart_with_vision
+from services.vision_review import (\n    validate_visual_result, load_strategy_reference, review_chart_with_vision,\n    render_candidate_chart,\n)
 
 
 class VisionReviewTests(unittest.TestCase):
@@ -44,6 +44,43 @@ class VisionReviewTests(unittest.TestCase):
     def test_review_requires_an_explicit_candidate_zone(self):
         with self.assertRaisesRegex(ValueError, "candidate zone"):
             review_chart_with_vision(b"image", "test-key")
+
+    def test_candidate_chart_renders_the_complete_multi_candle_origin(self):
+        bars = [
+            {"time": f"2026-01-{i:02d} 00:00:00", "open": 100+i,
+             "high": 104+i, "low": 98+i, "close": 102+i}
+            for i in range(1, 25)
+        ]
+        zone = {
+            "created": bars[8]["time"],
+            "origin_start": bars[6]["time"],
+            "origin_end": bars[8]["time"],
+            "low": 104.0, "high": 111.0,
+            "tf": "H1", "direction": "DEMAND",
+        }
+        image = render_candidate_chart(bars, zone)
+        self.assertTrue(image.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+
+    @patch("services.vision_review.generate_json_with_fallback")
+    def test_review_prompt_does_not_collapse_zone_to_one_candle(self, generate):
+        generate.return_value = {
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "confidence": 0.9,
+            "evidence": "Complete base is visible.",
+            "unknown_reason": "",
+        }
+        zone = {
+            "created": "2026-01-09 00:00:00",
+            "origin_start": "2026-01-07 00:00:00",
+            "origin_end": "2026-01-09 00:00:00",
+            "low": 104.0, "high": 111.0,
+            "tf": "H1", "direction": "DEMAND", "departure": "sharp",
+        }
+        review_chart_with_vision(b"chart", "test-key", zone=zone)
+        prompt = generate.call_args.args[0]
+        self.assertIn("multiple adjacent base candles", prompt)
+        self.assertIn("COMPLETE origin/base zone", prompt)
+        self.assertNotIn("single final candle immediately before", prompt)
 
     def test_reference_is_loaded_from_repository(self):
         reference = load_strategy_reference()

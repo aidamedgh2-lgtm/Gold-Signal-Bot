@@ -36,17 +36,25 @@ def render_candidate_chart(bars, zone):
     """Render the origin/departure and latest approach in two separate panels."""
     times = [bar["time"] for bar in bars]
     try:
-        origin = times.index(zone["created"])
+        origin_start = times.index(zone.get("origin_start", zone["created"]))
+        origin_end = times.index(zone.get("origin_end", zone.get("created")))
     except ValueError as exc:
-        raise ValueError("zone origin candle is not present in chart data") from exc
+        raise ValueError("complete zone origin range is not present in chart data") from exc
+    if origin_start > origin_end:
+        raise ValueError("zone origin range is reversed")
 
     fig, axes = plt.subplots(2, 1, figsize=(14, 8), dpi=100)
+    origin_window_start = max(0, origin_start - 5)
+    origin_window_end = min(len(bars), origin_end + 13)
+    approach_window_start = max(0, len(bars) - 80)
     panels = [
-        (axes[0], bars[max(0, origin - 5):min(len(bars), origin + 13)],
-         "Origin and departure (candidate zone shaded)"),
-        (axes[1], bars[max(0, len(bars) - 80):], "Latest approach to candidate zone"),
+        (axes[0], bars[origin_window_start:origin_window_end],
+         "Origin and departure (complete multi-candle zone shaded)",
+         origin_window_start, True),
+        (axes[1], bars[approach_window_start:],
+         "Latest approach to candidate zone", approach_window_start, False),
     ]
-    for ax, subset, title in panels:
+    for ax, subset, title, global_start, show_origin_rectangle in panels:
         if not subset:
             raise ValueError("insufficient candles for chart panel")
         for i, candle in enumerate(subset):
@@ -58,7 +66,17 @@ def render_candidate_chart(bars, zone):
                 (i - 0.28, body_low), 0.56, body_height,
                 fill=up, alpha=0.65, linewidth=0.8,
             ))
-        ax.axhspan(zone["low"], zone["high"], alpha=0.18)
+        if show_origin_rectangle:
+            local_start = origin_start - global_start
+            local_end = origin_end - global_start
+            ax.add_patch(Rectangle(
+                (local_start - 0.5, zone["low"]),
+                local_end - local_start + 1,
+                zone["high"] - zone["low"],
+                fill=True, alpha=0.18, linewidth=1.2,
+            ))
+        else:
+            ax.axhspan(zone["low"], zone["high"], alpha=0.18)
         ax.set_title(title)
         ax.set_ylabel("XAU/USD")
         ax.grid(True, alpha=0.2)

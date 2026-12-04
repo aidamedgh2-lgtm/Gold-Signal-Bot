@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from services.second_pass_review import assess_candidate_second_pass
+from services.second_pass_review import assess_candidate_second_pass, review_is_independent
 
 
 class SecondPassReviewTests(unittest.TestCase):
@@ -24,6 +24,7 @@ class SecondPassReviewTests(unittest.TestCase):
         )
         self.assertTrue(result["provider_independent"])
         self.assertTrue(result["review_model_distinct"])
+        self.assertTrue(review_is_independent(result))
         args, kwargs = mocked.call_args
         self.assertIsNone(args[2])
         self.assertEqual(kwargs["openrouter_api_key"], "o")
@@ -42,6 +43,7 @@ class SecondPassReviewTests(unittest.TestCase):
         )
         self.assertFalse(result["provider_independent"])
         self.assertFalse(result["review_model_distinct"])
+        self.assertFalse(review_is_independent(result))
         self.assertIn("OpenRouter returned no JSON content", result["review_fallback_reason"])
         self.assertEqual(mocked.call_count, 2)
 
@@ -57,6 +59,7 @@ class SecondPassReviewTests(unittest.TestCase):
         )
         self.assertTrue(result["provider_independent"])
         self.assertTrue(result["review_model_distinct"])
+        self.assertTrue(review_is_independent(result))
 
     @patch("services.second_pass_review.assess_candidate")
     def test_unknown_detector_provider_is_not_claimed_independent(self, mocked):

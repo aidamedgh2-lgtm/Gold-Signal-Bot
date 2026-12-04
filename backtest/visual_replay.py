@@ -335,6 +335,7 @@ def main():
                         "high": zone["high"],
                         "origin_start": zone["origin_start"],
                         "origin_end": zone["origin_end"],
+                        "origin_end_close": zone.get("origin_end_close"),
                         "detector_departure": zone["departure"],
                         "review_departure": review["departure"],
                         "approach": review["approach"],

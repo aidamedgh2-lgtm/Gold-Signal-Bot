@@ -16,7 +16,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
                 "detector_departure": "sharp", "review_departure": "sharp",
                 "approach": "fast", "readability": "clear",
                 "review_confidence": 0.95, "review_evidence": "clear",
-                "unknown_reason": "",
+                "unknown_reason": "", "review_independent": True,
             },
             {
                 "tf": "M15", "status": "VISUAL_REVIEW_AGREED", "direction": "DEMAND",

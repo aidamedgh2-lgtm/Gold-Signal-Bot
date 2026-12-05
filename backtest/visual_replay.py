@@ -61,6 +61,22 @@ def parse_utc(value):
     return stamp.replace(tzinfo=dt.timezone.utc) if stamp.tzinfo is None else stamp.astimezone(dt.timezone.utc)
 
 
+def classify_visual_review(zone, review):
+    """Distinguish a real independent disagreement from a failed review call."""
+    available = (
+        review.get("review_independent") is True
+        and review.get("vision_provider") not in ("", "unknown", "unavailable")
+    )
+    if not available:
+        return "REVIEW_UNAVAILABLE"
+    agrees = (
+        review.get("departure") == zone.get("departure")
+        and review.get("zone_readability") == "clear"
+        and review.get("zone_boundary_agreement") == "agree"
+    )
+    return "VISUAL_REVIEW_AGREED" if agrees else "REVIEW_DISAGREES"
+
+
 def candle_close_time(bar, interval):
     """Return the actual close boundary; never expose an unfinished HTF candle."""
     stamp = parse_utc(bar["time"])
@@ -328,24 +344,8 @@ def main():
                         openrouter_api_key=OPENROUTER_AI,
                         openrouter_model=OPENROUTER_MODEL,
                     )
-                    # Provider failures are not visual disagreements. Keep them
-                    # separate so unavailable reviews cannot poison agreement statistics.
-                    review_available = (
-                        review.get("review_independent") is True
-                        and review.get("vision_provider") not in ("", "unknown", "unavailable")
-                    )
-                    labels_agree = (
-                        review_available
-                        and review.get("departure") == zone["departure"]
-                        and review.get("zone_readability") == "clear"
-                        and review.get("zone_boundary_agreement") == "agree"
-                    )
-                    agreed = labels_agree
-                    review_status = (
-                        "VISUAL_REVIEW_AGREED" if agreed
-                        else "REVIEW_DISAGREES" if review_available
-                        else "REVIEW_UNAVAILABLE"
-                    )
+                    review_status = classify_visual_review(zone, review)
+                    agreed = review_status == "VISUAL_REVIEW_AGREED"
                     origin_index = next(
                         (i for i, bar in enumerate(available)
                          if bar["time"] == (zone.get("origin_end") or zone["origin_start"])),

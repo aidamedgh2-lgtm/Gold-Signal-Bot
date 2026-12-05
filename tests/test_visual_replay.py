@@ -72,6 +72,31 @@ class VisualReviewClassificationTests(unittest.TestCase):
         self.assertEqual(status, "VISUAL_REVIEW_AGREED")
 
 
+class CaseDiagnosticsTests(unittest.TestCase):
+    def test_case_diagnostics_preserve_unknowns_and_explain_blockers(self):
+        report = visual_replay.build_case_diagnostics([{
+            "status": "GEMINI_SINGLE_PROVIDER_ACCEPTED",
+            "case_id": "cp01_H4_DEMAND_example",
+            "checkpoint": 1, "time_utc": "2026-12-01T00:00:00+00:00",
+            "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 102.0,
+            "review_provider": "gemini", "review_model": "gemini-test",
+            "review_independent": False, "review_departure": "sharp",
+            "approach": "uncertain", "readability": "clear",
+            "zone_boundary_agreement": "agree", "review_confidence": 0.9,
+            "partial_criteria": {"departure": 2, "risk_reward": None},
+            "evaluation_reason": "approach_unresolved",
+            "evaluation_blockers": ["approach_unresolved", "confirmation_missing"],
+            "chart_path": "charts/example.png",
+        }, {"status": "NO_CLEAR_ZONE"}])
+        self.assertEqual(report["case_count"], 1)
+        case = report["cases"][0]
+        self.assertEqual(case["score"], None)
+        self.assertEqual(case["criteria"]["risk_reward"], None)
+        self.assertFalse(case["visual_review"]["independent"])
+        self.assertEqual(len(case["blocker_explanations"]), 2)
+        self.assertEqual(case["chart_path"], "charts/example.png")
+
+
 class ReplayEvidenceAttachmentTests(unittest.TestCase):
     def test_full_execution_score_is_attached_to_matching_replay_record(self):
         records = [{

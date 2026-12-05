@@ -65,12 +65,12 @@ class FidelityTests(unittest.TestCase):
         self.assertEqual(result["aligned_timeframes"], ["H4"])
         self.assertEqual(result["points"], 0)
 
-    def test_diagonal_parent_requires_sharp_lower_timeframe(self):
+    def test_diagonal_impulse_can_align_when_visual_zone_matches(self):
         parent = {"direction": "DEMAND", "low": 2300, "high": 2310, "departure": "diagonal"}
         diagonal_lower = {"H1": [{"direction": "DEMAND", "low": 2302, "high": 2308, "departure": "diagonal"}]}
-        sharp_lower = {"H1": [{"direction": "DEMAND", "low": 2302, "high": 2308, "departure": "sharp"}]}
-        self.assertFalse(matching_lower_timeframes("H4", parent, diagonal_lower)["eligible"])
-        self.assertTrue(matching_lower_timeframes("H4", parent, sharp_lower)["eligible"])
+        result = matching_lower_timeframes("H4", parent, diagonal_lower)
+        self.assertEqual(result["aligned_timeframes"], ["H4", "H1"])
+        self.assertEqual(result["points"], 1)
 
     def test_sideways_parent_is_hard_rejected(self):
         parent = {"direction": "DEMAND", "low": 2300, "high": 2310, "departure": "sideways"}
@@ -86,7 +86,9 @@ class FidelityTests(unittest.TestCase):
             {"direction": "DEMAND", "low": 2302, "high": 2308, "departure": "sharp", "status": "REVIEW_DISAGREES"},
             {"direction": "DEMAND", "low": 2302, "high": 2308, "departure": "sideways", "status": "VISUAL_REVIEW_AGREED"},
         ]}
-        self.assertFalse(matching_lower_timeframes("H4", parent, candidates)["eligible"])
+        result = matching_lower_timeframes("H4", parent, candidates)
+        self.assertEqual(result["points"], 0)
+        self.assertEqual(result["aligned_timeframes"], ["H4"])
 
     def test_two_timeframes_get_one_point_three_get_two(self):
         parent = {"direction": "SUPPLY", "low": 2400.0, "high": 2410.0, "departure": "sharp"}
@@ -97,6 +99,35 @@ class FidelityTests(unittest.TestCase):
         }
         self.assertEqual(matching_lower_timeframes("H4", parent, one_match)["points"], 1)
         self.assertEqual(matching_lower_timeframes("H4", parent, two_matches)["points"], 2)
+
+
+    def test_non_adjacent_three_timeframes_align_without_sequence_requirement(self):
+        parent = {"direction": "DEMAND", "low": 2300.0, "high": 2310.0, "departure": "sharp"}
+        candidates = {
+            "MN1": [{"direction": "DEMAND", "low": 2302.0, "high": 2308.0, "departure": "diagonal"}],
+            "D1": [{"direction": "DEMAND", "low": 2304.0, "high": 2312.0, "departure": "sharp"}],
+        }
+        result = matching_lower_timeframes("H4", parent, candidates)
+        self.assertEqual(set(result["aligned_timeframes"]), {"MN1", "D1", "H4"})
+        self.assertEqual(result["points"], 2)
+
+    def test_alignment_requires_one_common_price_not_chain_overlap(self):
+        parent = {"direction": "DEMAND", "low": 100.0, "high": 110.0, "departure": "sharp"}
+        candidates = {
+            "W1": [{"direction": "DEMAND", "low": 108.0, "high": 118.0, "departure": "sharp"}],
+            "D1": [{"direction": "DEMAND", "low": 116.0, "high": 126.0, "departure": "sharp"}],
+        }
+        result = matching_lower_timeframes("H4", parent, candidates)
+        self.assertEqual(result["points"], 1)
+        self.assertEqual(len(result["aligned_timeframes"]), 2)
+
+    def test_alignment_tolerance_is_explicit_and_applied_to_zone_edges(self):
+        parent = {"direction": "SUPPLY", "low": 2400.0, "high": 2410.0, "departure": "sharp"}
+        candidates = {"MN1": [{"direction": "SUPPLY", "low": 2410.8, "high": 2420.0, "departure": "sharp"}]}
+        exact = matching_lower_timeframes("H4", parent, candidates)
+        tolerant = matching_lower_timeframes("H4", parent, candidates, tolerance=1.0)
+        self.assertEqual(exact["points"], 0)
+        self.assertEqual(tolerant["points"], 1)
 
     def test_contiguous_touches_are_one_visit(self):
         bars = [bar(20, 21), bar(9, 10), bar(9.5, 10.5), bar(20, 21),

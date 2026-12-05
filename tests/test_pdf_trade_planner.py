@@ -40,4 +40,34 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(r["stop"],111.5)
         self.assertEqual(r["target"],103)
 
+    def test_multiple_prior_impulse_zones_form_staged_targets(self):
+        ladder = {
+            "direction": "SUPPLY", "low": 107.0, "high": 108.0,
+            "target_levels": [
+                {"direction": "SUPPLY", "low": 102.0, "high": 102.5},
+                {"direction": "SUPPLY", "low": 104.0, "high": 104.5},
+                {"direction": "SUPPLY", "low": 107.0, "high": 108.0},
+            ],
+        }
+        result = score_pdf_zone(self.zone, ladder)
+        self.assertEqual(result["target_levels"], [102.0, 104.0, 107.0])
+        self.assertEqual(result["target"], 107.0)
+        self.assertEqual(result["risk_reward"], 6.5)
+        self.assertEqual(result["target_management"]["target_1"], 102.0)
+        self.assertEqual(result["target_management"]["target_2"], 104.0)
+        self.assertEqual(result["target_management"]["target_3"], 107.0)
+        self.assertTrue(result["target_management"]["move_stop_to_entry_after_target_1")
+
+    def test_target_ladder_uses_farthest_reached_destination_for_rr(self):
+        ladder = {
+            "direction": "SUPPLY", "low": 104.0, "high": 105.0,
+            "target_levels": [
+                {"direction": "SUPPLY", "low": 104.0, "high": 105.0},
+                {"direction": "SUPPLY", "low": 107.0, "high": 108.0},
+            ],
+        }
+        result = score_pdf_zone(self.zone, ladder)
+        self.assertEqual(result["target"], 107.0)
+        self.assertEqual(result["criteria"]["risk_reward"], 2)
+
 if __name__=="__main__": unittest.main()

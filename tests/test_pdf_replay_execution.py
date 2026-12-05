@@ -402,5 +402,31 @@ class PdfReplayExecutionTests(unittest.TestCase):
         )
 
 
+    def test_confirmation_before_checkpoint_keeps_original_entry_close(self):
+        checkpoint = "2026-01-03 13:00:00"
+        bars = [
+            {"time": "2026-01-01 04:00:00", "open": 101.0, "high": 102.0, "low": 101.0, "close": 101.5},
+            {"time": "2026-01-02 01:00:00", "open": 107.0, "high": 109.0, "low": 107.0, "close": 108.0},
+            {"time": "2026-01-03 12:00:00", "open": 102.0, "high": 103.0, "low": 100.5, "close": 100.7},
+            # Bullish engulfing confirms at this candle's close (12:30), not its open.
+            {"time": "2026-01-03 12:15:00", "open": 100.5, "high": 103.0, "low": 100.0, "close": 102.5},
+            {"time": "2026-01-03 12:30:00", "open": 102.5, "high": 103.0, "low": 102.0, "close": 102.8},
+            {"time": "2026-01-03 12:45:00", "open": 102.8, "high": 109.0, "low": 102.0, "close": 108.5},
+        ]
+        closed = dict(self.closed)
+        closed["M15"] = bars[:4]
+        outcomes = evaluate_replay_checkpoint(
+            records=self.records, closed_bars_by_tf=closed,
+            future_m15_bars=bars, checkpoint_time=checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertTrue(h4["m15_confirmation"]["confirmed"])
+        self.assertEqual(h4["m15_confirmation"]["candle_time"], "2026-01-03 12:15:00")
+        self.assertEqual(h4["m15_confirmation"]["candle_close_time"], "2026-01-03 12:30:00")
+        self.assertEqual(h4["simulation"]["entry_time"], "2026-01-03 12:30:00")
+        self.assertEqual(h4["simulation"]["status"], "WIN")
+
 if __name__ == "__main__":
     unittest.main()

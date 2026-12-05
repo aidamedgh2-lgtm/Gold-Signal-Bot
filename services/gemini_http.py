@@ -95,10 +95,9 @@ def generate_json(prompt, image_bytes, schema, api_key, model, timeout=60, max_o
         return json.loads(json.dumps(_RESPONSE_CACHE[cache_key]))
 
     disk_path = _disk_cache_file()
-    # Keep the write path valid even when cache reads are bypassed.
-    disk_cache = {}
+    # Read existing entries for safe writes, but never return a cache hit when bypass is enabled.
+    disk_cache = _read_disk_cache(disk_path)
     if not bypass_cache:
-        disk_cache = _read_disk_cache(disk_path)
         if cache_key in disk_cache:
             result = disk_cache[cache_key]
             _RESPONSE_CACHE[cache_key] = result

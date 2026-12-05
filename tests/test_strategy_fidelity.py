@@ -80,6 +80,8 @@ class FidelityTests(unittest.TestCase):
         result = matching_lower_timeframes("H4", parent, candidates)
         self.assertEqual(result["aligned_timeframes"], ["H4"])
         self.assertEqual(result["points"], 0)
+        self.assertFalse(result["eligible"])
+        self.assertEqual(result["rejection_reason"], "diagonal_parent_requires_sharp_lower_confirmation")
 
     def test_sideways_parent_is_hard_rejected(self):
         parent = {"direction": "DEMAND", "low": 2300, "high": 2310, "departure": "sideways"}

@@ -39,16 +39,22 @@ def build_agreement_feedback_report(records, min_repeats=2):
         "approval_gate": "Require source-backed review and regression tests.",
     } for key, value in by_criterion.most_common() if value >= min_repeats]
     missing_count = missing.get("AI_OR_CODE_CRITERIA_MISSING", 0)
+    assessments_ready = bool(comparisons) and missing_count == 0
     return {
         "schema_version": 2, "comparison_count": len(comparisons),
         "status_counts": dict(counts), "not_comparable_reasons": dict(missing),
         "disagreements_by_criterion": dict(by_criterion),
         "recurring_review_targets": recurring, "review_cases": examples,
         "pipeline_readiness": {
-            "independent_six_criterion_ai_assessment_available": missing_count == 0,
+            "independent_six_criterion_ai_assessment_available": assessments_ready,
             "missing_ai_or_code_assessments": missing_count,
-            "action": "Implement and validate independent AI assessment for all six criteria before interpreting agreement rates."
-                      if missing_count else "Continue reviewing evidence quality for comparable cases.",
+            "action": (
+                "No comparable six-criterion assessments exist yet; collect valid AI and code assessments before interpreting agreement rates."
+                if not comparisons else
+                "Implement and validate independent AI assessment for all six criteria before interpreting agreement rates."
+                if missing_count else
+                "Continue reviewing evidence quality for comparable cases."
+            ),
         },
         "improvement_cycle": [
             "Collect disagreements and unknowns with chart and timeframe evidence.",

@@ -85,7 +85,9 @@ def evaluate_pdf_candidate(*, zone: Mapping, visual_review: Mapping, timeframe: 
                            candidates_by_timeframe: Mapping[str, Sequence[Mapping]],
                            opposing_zone: Mapping | None, tick_size: float | None,
                            confirmation: Mapping | None = None,
-                           stop_buffer: float | None = None) -> dict:
+                           stop_buffer: float | None = None,
+                           mtf_tolerance_alpha: float = 0.0,
+                           mtf_tolerance_method: str = "mean") -> dict:
     """Keep fail-closed eligibility while reporting all visible blockers.
 
     The primary reason remains backward compatible; blockers exposes other

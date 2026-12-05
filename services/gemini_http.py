@@ -89,17 +89,19 @@ def generate_json(prompt, image_bytes, schema, api_key, model, timeout=60, max_o
         raise ValueError("A JSON schema is required")
 
     cache_key = _cache_key(prompt, image_bytes, schema, api_key, model, max_output_tokens)
-    if cache_key in _RESPONSE_CACHE:
+    bypass_cache = os.environ.get("VISION_CACHE_BYPASS", "").strip().lower() in ("1", "true", "yes")
+    if not bypass_cache and cache_key in _RESPONSE_CACHE:
         _RESPONSE_CACHE.move_to_end(cache_key)
         return json.loads(json.dumps(_RESPONSE_CACHE[cache_key]))
 
     disk_path = _disk_cache_file()
-    disk_cache = _read_disk_cache(disk_path)
-    if cache_key in disk_cache:
-        result = disk_cache[cache_key]
-        _RESPONSE_CACHE[cache_key] = result
-        _RESPONSE_CACHE.move_to_end(cache_key)
-        return json.loads(json.dumps(result))
+    if not bypass_cache:
+        disk_cache = _read_disk_cache(disk_path)
+        if cache_key in disk_cache:
+            result = disk_cache[cache_key]
+            _RESPONSE_CACHE[cache_key] = result
+            _RESPONSE_CACHE.move_to_end(cache_key)
+            return json.loads(json.dumps(result))
 
     import base64
     global _REQUEST_COUNT

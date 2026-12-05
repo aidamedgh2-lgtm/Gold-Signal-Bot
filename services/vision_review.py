@@ -4,6 +4,7 @@ The strategy reference is loaded from the repository on every process start and
 included in each vision request. The model supplies visual observations only.
 """
 import io
+import json
 import os
 from pathlib import Path
 from services.vision_provider import generate_json_with_fallback
@@ -30,6 +31,32 @@ def load_strategy_reference():
     if len(reference) < 1000:
         raise RuntimeError("PDF strategy reference is unexpectedly short")
     return reference
+
+
+def load_visual_example_reference():
+    """Return source-labelled PDF example descriptions for visual calibration."""
+    root = Path(__file__).resolve().parents[1] / "golden_cases"
+    manifest_path = root / "manifest.json"
+    annotations_path = root / "visual_annotations.json"
+    if not manifest_path.is_file() or not annotations_path.is_file():
+        raise RuntimeError("PDF-labelled visual examples are missing")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    annotations = json.loads(annotations_path.read_text(encoding="utf-8"))
+    cases = [{
+        key: item[key] for key in (
+            "case_id", "criterion", "source_pages", "visual_reference",
+            "expected_class", "expected_points", "expected_matching_frame_count",
+            "expected_behavior", "label_status", "unresolved",
+        ) if key in item
+    } for item in manifest.get("cases", [])]
+    labels = [{
+        key: item[key] for key in (
+            "case_id", "source_page", "role", "timeframe_label",
+            "expected_class", "expected_points", "status", "evidence",
+        ) if key in item
+    } for item in annotations.get("annotations", [])]
+    return json.dumps({"source_cases": cases, "visual_labels": labels},
+                      ensure_ascii=False, separators=(",", ":"))
 
 
 def approach_window_start(origin_end_index, candle_count):
@@ -219,6 +246,8 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
         "The following PDF-derived reference is the governing rulebook. Follow it "
         "literally; do not import other trading methods.\\n\\n"
         + reference
+        + "\\n\\nLABELLED PDF VISUAL EXAMPLES (descriptions and labels; not price data):\\n"
+        + load_visual_example_reference()
         + "\\n\\nTASK: inspect the attached XAU/USD chart. The upper panel shows "
         "the complete candidate zone origin and departure. The lower panel shows "
         "the return path with nearby context; the dashed line marks the last "

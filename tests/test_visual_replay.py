@@ -89,6 +89,15 @@ class ReplayEvidenceAttachmentTests(unittest.TestCase):
 
 
 class VisualReplayFetchTests(unittest.TestCase):
+    def setUp(self):
+        # Network tests mock Twelve Data responses; provide a dummy key so the
+        # production missing-key guard does not short-circuit the mocked request.
+        self._original_api_key = visual_replay.KEY
+        visual_replay.KEY = "test-api-key"
+
+    def tearDown(self):
+        visual_replay.KEY = self._original_api_key
+
     def _values(self, now, invalid=False):
         delta = dt.timedelta(minutes=15)
         first = now - dt.timedelta(days=2) + delta

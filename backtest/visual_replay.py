@@ -435,16 +435,22 @@ def main():
                     ai_quota_blocked = True
                     print("AI quota circuit breaker activated; remaining checkpoints will be recorded as blocked.")
 
+    # Only zones independently approved against the PDF reference may
+    # participate in cross-timeframe matching or tolerance calibration.
+    approved_records = [
+        record for record in records
+        if record.get("status") == "VISUAL_REVIEW_AGREED"
+        and record.get("review_independent") is True
+        and record.get("zone_boundary_agreement") == "agree"
+        and all(key in record for key in ("direction", "low", "high"))
+    ]
     by_checkpoint = {}
-    for record in records:
-        if all(key in record for key in ("direction", "low", "high")):
-            by_checkpoint.setdefault(record["checkpoint"], {}).setdefault(
-                record["tf"], []
-            ).append(record)
+    for record in approved_records:
+        by_checkpoint.setdefault(record["checkpoint"], {}).setdefault(
+            record["tf"], []
+        ).append(record)
 
-    for record in records:
-        if not all(key in record for key in ("direction", "low", "high")):
-            continue
+    for record in approved_records:
         aligned = matching_lower_timeframes(
             record["tf"], record, by_checkpoint.get(record["checkpoint"], {}),
             tolerance_alpha=MTF_TOLERANCE_ALPHA,
@@ -579,6 +585,38 @@ def main():
         writer.writeheader()
         writer.writerows(records)
 
+    sweep_groups = {}
+    for record in approved_records:
+        for variant in record.get("mtf_tolerance_sweep", []):
+            key = (variant["method"], round(float(variant["alpha"]), 4))
+            group = sweep_groups.setdefault(key, {
+                "method": key[0], "alpha": key[1], "candidate_count": 0,
+                "eligible_count": 0, "points_total": 0,
+                "points_distribution": {"0": 0, "1": 0, "2": 0},
+                "matched_frame_count_total": 0,
+            })
+            group["candidate_count"] += 1
+            group["eligible_count"] += int(bool(variant.get("eligible")))
+            group["points_total"] += int(variant["points"])
+            group["points_distribution"][str(int(variant["points"]))] += 1
+            group["matched_frame_count_total"] += len(variant.get("aligned_timeframes", []))
+    mtf_tolerance_comparison = []
+    for key in sorted(sweep_groups):
+        group = sweep_groups[key]
+        n = group["candidate_count"]
+        mtf_tolerance_comparison.append({
+            **group,
+            "mean_mtf_points": round(group["points_total"] / n, 4) if n else None,
+            "mean_aligned_timeframes": round(group["matched_frame_count_total"] / n, 4) if n else None,
+        })
+    (OUT / "mtf_tolerance_comparison.json").write_text(
+        json.dumps({
+            "source": "independently AI-approved zones only",
+            "variants": mtf_tolerance_comparison,
+            "selection": "diagnostic only; production tolerance remains zero until reviewed",
+        }, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
     counts = {}
     for record in records:
         counts[record["status"]] = counts.get(record["status"], 0) + 1
@@ -600,7 +638,9 @@ def main():
         "review_policy": "different_provider_required; no_same_provider_fallback",
         "mtf_tolerance_alpha": MTF_TOLERANCE_ALPHA,
         "mtf_tolerance_method": MTF_TOLERANCE_METHOD,
-        "mtf_tolerance_default": "zero_until_historical_calibration_is_authorized",
+        "mtf_tolerance_default": "zero_until_sweep_review",
+        "mtf_tolerance_variants": mtf_tolerance_comparison,
+        "mtf_tolerance_sweep_candidates": len(approved_records),
         "openrouter_model": OPENROUTER_MODEL,
         "timeframes": [label for _interval, label, _delta in TFS],
         "replay_start_utc": replay_start.isoformat(),

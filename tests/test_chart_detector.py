@@ -47,6 +47,8 @@ class ChartDetectorTests(unittest.TestCase):
         self.assertIn("skip a timeframe", prompt)
         self.assertIn("Candidates may be imperfect, smaller, or fail", prompt)
         self.assertIn("awards no points", prompt)
+        self.assertIn("INDEPENDENT VISUAL ANALYSIS", prompt)
+        self.assertIn("pages 81-88", prompt)
 
 
     def test_rendered_image_is_cropped_to_plot_and_calibration_matches(self):
@@ -83,6 +85,8 @@ class ChartDetectorTests(unittest.TestCase):
         self.assertEqual(result[0]["origin_end"], BARS[8]["time"])
         self.assertEqual(result[0]["boundary_method"],
                          "calibrated_visual_base_rectangle")
+        self.assertEqual(result[0]["reference_candle_time"], BARS[8]["time"])
+        self.assertAlmostEqual(result[0]["reference_candle_range"], 10.0)
 
     def test_diagonal_is_retained_for_lower_timeframe_confirmation(self):
         result = validate_zone_result({"zones": [{

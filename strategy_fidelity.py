@@ -166,7 +166,7 @@ def matching_lower_timeframes(parent_tf: str, parent_zone: Mapping,
         for candidate in rows:
             if candidate.get("direction") != direction:
                 continue
-            if candidate.get("status") not in (None, "VISUAL_REVIEW_AGREED"):
+            if candidate.get("status") not in (None, "VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED"):
                 continue
             candidate_departure = candidate.get("departure", candidate.get("detector_departure"))
             if candidate_departure not in ("sharp", "diagonal"):

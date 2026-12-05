@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -29,6 +30,24 @@ class VisionProviderFallbackTests(unittest.TestCase):
     def tearDown(self):
         self.cache_patch.stop()
         self.temp.cleanup()
+
+    @patch("services.vision_provider.generate_gemini_json")
+    @patch("services.vision_provider._generate_openrouter_json")
+    def test_cache_bypass_forces_fresh_gemini_request(self, openrouter, gemini):
+        gemini.return_value = {"zones": []}
+        args = ("fresh prompt", b"fresh image", self.schema)
+        original = os.environ.get("VISION_CACHE_BYPASS")
+        os.environ["VISION_CACHE_BYPASS"] = "1"
+        try:
+            generate_json_with_fallback(*args, gemini_api_key="gemini-key")
+            generate_json_with_fallback(*args, gemini_api_key="gemini-key")
+        finally:
+            if original is None:
+                os.environ.pop("VISION_CACHE_BYPASS", None)
+            else:
+                os.environ["VISION_CACHE_BYPASS"] = original
+        self.assertEqual(gemini.call_count, 2)
+        openrouter.assert_not_called()
 
     @patch("services.vision_provider.generate_gemini_json")
     @patch("services.vision_provider._generate_openrouter_json")

@@ -52,6 +52,22 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(result["duration"]["h4_count"], 0)
         self.assertEqual(result["duration"]["score"], 1)
 
+    def test_dynamic_mtf_margin_is_passed_through_to_matcher(self):
+        zone = dict(self.zone, reference_candle_range=10.0)
+        mtf = {"M15": [{
+            "direction": "DEMAND", "low": 101.4, "high": 102.0,
+            "departure": "sharp", "status": "VISUAL_REVIEW_AGREED",
+            "reference_candle_range": 10.0,
+        }]}
+        exact = self.evaluate(zone=zone, candidates_by_timeframe=mtf)
+        tolerant = self.evaluate(
+            zone=zone, candidates_by_timeframe=mtf,
+            mtf_tolerance_alpha=0.10, mtf_tolerance_method="mean",
+        )
+        self.assertEqual(exact["mtf"]["points"], 0)
+        self.assertEqual(tolerant["mtf"]["points"], 1)
+        self.assertAlmostEqual(tolerant["mtf"]["tolerance"], 1.0)
+
     def test_missing_confirmation_blocks_plan(self):
         r=self.evaluate(confirmation=None)
         self.assertEqual(r["reason"],"confirmation_missing")

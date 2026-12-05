@@ -10,8 +10,11 @@ class AgreementTests(unittest.TestCase):
             "departure": 2, "risk_reward": 2, "multi_timeframe": 2,
             "visits": 1, "duration": 1, "approach": 1,
         }
-        self.code = {"status": "eligible", "score": 10, "criteria": dict(self.criteria)}
-        self.ai = {"status": "complete", "score": 8, "criteria": dict(self.criteria)}
+        self.code = {"status": "eligible", "score": 10, "criteria": {
+            "departure": 2, "rr": 2, "mtf": 2, "visits": 1, "duration": 1, "approach": 1,
+        }}
+        self.ai = {"status": "complete", "independent": True, "score": 8,
+                   "criteria": dict(self.criteria)}
 
     def test_all_six_matching_awards_one_point_out_of_eleven(self):
         result = compare_ai_code_assessments(self.ai, self.code)
@@ -39,6 +42,13 @@ class AgreementTests(unittest.TestCase):
         ai = dict(self.ai, criteria=dict(self.criteria, duration=None))
         result = compare_ai_code_assessments(ai, self.code)
         self.assertEqual(result["consensus_bonus"], 0)
+
+    def test_non_independent_six_criterion_match_does_not_award_consensus_bonus(self):
+        ai = dict(self.ai, independent=False)
+        result = compare_ai_code_assessments(ai, self.code)
+        self.assertEqual(result["status"], "MATCH_NON_INDEPENDENT")
+        self.assertEqual(result["consensus_bonus"], 0)
+        self.assertFalse(result["independent_comparison"])
 
     def test_non_complete_ai_status_never_awards_bonus(self):
         ai = dict(self.ai, status="unknown")

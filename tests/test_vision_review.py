@@ -12,22 +12,24 @@ class VisionReviewTests(unittest.TestCase):
     def test_valid_result(self):
         result = validate_visual_result({
             "departure": "sharp", "approach": "fast",
-            "zone_readability": "clear", "confidence": 0.91,
+            "zone_readability": "clear", "zone_boundary_agreement": "agree", "confidence": 0.91,
             "evidence": "Steep departure and impulsive return.",
             "unknown_reason": "",
         })
         self.assertEqual(result["departure"], "sharp")
         self.assertEqual(result["zone_readability"], "clear")
+        self.assertEqual(result["zone_boundary_agreement"], "agree")
 
     def test_uncertain_visuals_are_preserved(self):
         result = validate_visual_result({
             "departure": "uncertain", "approach": "uncertain",
-            "zone_readability": "unclear", "confidence": 0.2,
+            "zone_readability": "unclear", "zone_boundary_agreement": "uncertain", "confidence": 0.2,
             "evidence": "Not enough context.",
             "unknown_reason": "The chart crop omits the full return.",
         })
         self.assertEqual(result["departure"], "uncertain")
         self.assertEqual(result["zone_readability"], "unclear")
+        self.assertEqual(result["zone_boundary_agreement"], "uncertain")
 
     def test_invalid_labels_are_rejected(self):
         with self.assertRaises(ValueError):
@@ -114,6 +116,7 @@ class VisionReviewTests(unittest.TestCase):
         prompt = generate.call_args.args[0]
         self.assertIn("multiple adjacent base candles", prompt)
         self.assertIn("COMPLETE origin/base zone", prompt)
+        self.assertIn("independently inspect the visible base", prompt)
         self.assertNotIn("single final candle immediately before", prompt)
 
     @patch("services.vision_review.review_chart_with_vision")

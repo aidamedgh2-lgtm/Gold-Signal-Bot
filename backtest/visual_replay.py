@@ -682,7 +682,7 @@ def main():
         raise SystemExit(
             f"Replay contains {error_count} API/processing error(s); refusing a green workflow."
         )
-    if ai_quota_blocked:
+    if ai_provider_blocked:
         raise SystemExit(
             "Replay incomplete: independent vision review became unavailable; evidence was saved."
         )

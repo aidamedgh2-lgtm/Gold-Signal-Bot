@@ -49,6 +49,14 @@ class ChartDetectorTests(unittest.TestCase):
         self.assertEqual(generate.call_args.args[1], b"combined-reference")
         self.assertIn("PDF SOURCE EXAMPLES", prompt)
         self.assertIn("CURRENT CANDIDATE CHART", prompt)
+        self.assertIn("relative ONLY to the lower CURRENT CANDIDATE CHART panel", prompt)
+        self.assertIn("never pixels, percentages, or values from 0 to 1000", prompt)
+        schema = generate.call_args.args[2]
+        bbox_item = schema["properties"]["zones"]["items"]["properties"]["bbox"]["items"]
+        self.assertEqual(bbox_item["minimum"], 0.0)
+        self.assertEqual(bbox_item["maximum"], 1.0)
+        self.assertEqual(schema["properties"]["zones"]["items"]["properties"]["bbox"]["minItems"], 4)
+        self.assertEqual(schema["properties"]["zones"]["items"]["properties"]["bbox"]["maxItems"], 4)
         self.assertIn("EURAUD Demand example", prompt)
         self.assertIn("skip a timeframe", prompt)
         self.assertIn("Candidates may be imperfect, smaller, or fail", prompt)

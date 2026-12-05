@@ -131,12 +131,39 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
         raw = "".join(part.get("text", "") for part in raw if isinstance(part, dict))
     if not isinstance(raw, str) or not raw.strip():
         raise RuntimeError("OpenRouter returned no JSON content")
+    # Some OpenRouter vision models wrap otherwise valid JSON in Markdown fences
+    # or add a short preamble despite response_format=json_object. Extract only
+    # the first complete object; never attempt to repair arbitrary malformed data.
+    candidate = raw.strip()
+    if candidate.startswith("```"):
+        candidate = candidate.split("\n", 1)[-1]
+        if candidate.rstrip().endswith("```"):
+            candidate = candidate.rstrip()[:-3].strip()
     try:
-        result = json.loads(raw)
-    except ValueError as exc:
-        raise RuntimeError("OpenRouter returned invalid JSON") from exc
+        result = json.loads(candidate)
+    except ValueError:
+        start, end = candidate.find("{"), candidate.rfind("}")
+        if start < 0 or end <= start:
+            raise RuntimeError("OpenRouter returned invalid JSON")
+        try:
+            result = json.loads(candidate[start:end + 1])
+        except ValueError as exc:
+            raise RuntimeError("OpenRouter returned invalid JSON") from exc
     if not isinstance(result, dict):
         raise RuntimeError("OpenRouter JSON response must be an object")
+    # JSON-schema-compatible models occasionally serialize numeric confidence
+    # as a numeric string. Normalize only lossless numeric strings; validation
+    # still rejects non-numeric values and values outside [0, 1].
+    confidence_fields = [result]
+    if isinstance(result.get("zones"), list):
+        confidence_fields.extend(z for z in result["zones"] if isinstance(z, dict))
+    for item in confidence_fields:
+        value = item.get("confidence")
+        if isinstance(value, str):
+            try:
+                item["confidence"] = float(value.strip())
+            except ValueError:
+                pass
     result["_routed_model"] = payload.get("model", model)
     return result
 

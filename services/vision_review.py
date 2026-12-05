@@ -21,6 +21,7 @@ REFERENCE_PATH = Path(__file__).resolve().parents[1] / "STRATEGY_REFERENCE.md"
 DEPARTURE_LABELS = {"sideways", "diagonal", "sharp", "uncertain"}
 APPROACH_LABELS = {"fast", "diagonal", "sideways", "uncertain"}
 READABILITY_LABELS = {"clear", "unclear"}
+BOUNDARY_AGREEMENT_LABELS = {"agree", "disagree", "uncertain"}
 
 
 def load_strategy_reference():
@@ -217,6 +218,8 @@ def validate_visual_result(result):
         raise ValueError("invalid approach classification")
     if result.get("zone_readability") not in READABILITY_LABELS:
         raise ValueError("invalid zone readability classification")
+    if result.get("zone_boundary_agreement") not in BOUNDARY_AGREEMENT_LABELS:
+        raise ValueError("invalid zone boundary agreement classification")
     confidence = result.get("confidence")
     if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
         raise ValueError("confidence must be numeric")
@@ -230,6 +233,7 @@ def validate_visual_result(result):
         "departure": result["departure"],
         "approach": result["approach"],
         "zone_readability": result["zone_readability"],
+        "zone_boundary_agreement": result["zone_boundary_agreement"],
         "confidence": float(confidence),
         "evidence": result["evidence"][:500],
         "unknown_reason": result["unknown_reason"][:300],
@@ -258,7 +262,13 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
         "departure: sideways, diagonal, "
         "sharp, uncertain. approach: fast, diagonal, sideways, uncertain. "
         "zone_readability: clear only if the candidate zone boundaries are visually "
-        "supported by the chart; otherwise unclear. The shaded rectangle is the "
+        "supported by the chart; otherwise unclear. zone_boundary_agreement: "
+        "independently inspect the visible base and compare your own visual boundary "
+        "judgement with the shaded candidate rectangle; return agree only when the "
+        "complete base span and upper/lower edges are supported, disagree when the "
+        "rectangle is visibly misplaced or truncated, and uncertain when the chart "
+        "does not permit a reliable judgement. Do not merely trust the detector. "
+        "Do not invent numeric prices or coordinates. The shaded rectangle is the "
         "detector's proposed COMPLETE origin/base zone, defined by origin_start "
         "through origin_end and its low/high price boundaries. It may span multiple "
         "adjacent base candles. Review the entire rectangle as one zone; do not "
@@ -302,12 +312,13 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
             "departure": {"type": "string", "enum": sorted(DEPARTURE_LABELS)},
             "approach": {"type": "string", "enum": sorted(APPROACH_LABELS)},
             "zone_readability": {"type": "string", "enum": sorted(READABILITY_LABELS)},
+            "zone_boundary_agreement": {"type": "string", "enum": sorted(BOUNDARY_AGREEMENT_LABELS)},
             "confidence": {"type": "number", "minimum": 0, "maximum": 1},
             "evidence": {"type": "string"},
             "unknown_reason": {"type": "string"},
         },
         "required": [
-            "departure", "approach", "zone_readability",
+            "departure", "approach", "zone_readability", "zone_boundary_agreement",
             "confidence", "evidence", "unknown_reason",
         ],
         "additionalProperties": False,

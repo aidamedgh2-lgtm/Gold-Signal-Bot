@@ -86,56 +86,94 @@ def hierarchical_mtf_points(aligned_timeframes: Iterable[str]) -> int:
 
 
 def matching_lower_timeframes(parent_tf: str, parent_zone: Mapping,
-                              candidates_by_tf: Mapping[str, Sequence[Mapping]]) -> dict:
-    """Find same-direction, price-overlapping zones on strictly lower frames.
+                              candidates_by_tf: Mapping[str, Sequence[Mapping]],
+                              tolerance: float = 0.0) -> dict:
+    """Find the largest same-price cluster across any distinct timeframes.
 
-    No arbitrary price tolerance is introduced: the candidate price intervals
-    must overlap. Every timeframe contributes at most once.
+    Each timeframe contributes at most once. A candidate must represent the
+    same zone type and have a visually agreed, directional origin impulse.
+    Zones are aligned when their intervals share a common price after applying
+    the caller-supplied tolerance (split equally across interval boundaries).
+    No timeframe adjacency or parent/lower hierarchy is required.
     """
     if parent_tf not in TIMEFRAME_ORDER:
         raise ValueError(f"unknown parent timeframe: {parent_tf}")
-    low, high = _finite_number(parent_zone["low"], "zone low"), _finite_number(parent_zone["high"], "zone high")
+    low = _finite_number(parent_zone["low"], "zone low")
+    high = _finite_number(parent_zone["high"], "zone high")
     direction = parent_zone.get("direction")
-    parent_departure = parent_zone.get("departure", parent_zone.get("detector_departure"))
+    departure = parent_zone.get("departure", parent_zone.get("detector_departure"))
+    tol = _finite_number(tolerance, "tolerance")
     if direction not in ("DEMAND", "SUPPLY") or low >= high:
         raise ValueError("invalid parent zone")
-    if parent_departure not in ("sharp", "diagonal", "sideways", "uncertain"):
-        raise ValueError("invalid parent departure classification")
-    # A sideways/uncertain parent impulse is a hard rejection, never a scored zone.
-    if parent_departure in ("sideways", "uncertain"):
+    if tol < 0:
+        raise ValueError("tolerance cannot be negative")
+    if departure not in ("sharp", "diagonal", "sideways", "uncertain"):
+        raise ValueError("parent departure classification missing or invalid")
+    if departure in ("sideways", "uncertain"):
         return {
             "eligible": False, "rejection_reason": "parent_departure_not_directional",
-            "aligned_timeframes": [], "matched_lower_timeframes": [], "points": 0,
+            "aligned_timeframes": [], "matched_lower_timeframes": [],
+            "matched_timeframes": [], "points": 0, "common_price_range": None,
         }
-    parent_order = TIMEFRAME_ORDER[parent_tf]
-    aligned = [parent_tf]
-    matched = []
-    for tf in VALID_TIMEFRAMES[parent_order + 1:]:
-        for candidate in candidates_by_tf.get(tf, ()):
+
+    # Keep the parent candidate fixed, then collect independently detected
+    # zones from every other timeframe (larger or smaller than the parent).
+    intervals = {parent_tf: [(low - tol / 2.0, high + tol / 2.0)]}
+    for tf, rows in candidates_by_tf.items():
+        if tf not in TIMEFRAME_ORDER or tf == parent_tf:
+            continue
+        for candidate in rows:
             if candidate.get("direction") != direction:
-                continue
-            # Lower frames must reveal a genuinely sharp impulse in the same
-            # price area. A diagonal/sideways lower-frame move cannot confirm.
-            departure = candidate.get("departure", candidate.get("detector_departure"))
-            if departure != "sharp":
                 continue
             if candidate.get("status") not in (None, "VISUAL_REVIEW_AGREED"):
                 continue
+            candidate_departure = candidate.get("departure", candidate.get("detector_departure"))
+            if candidate_departure not in ("sharp", "diagonal"):
+                continue
             c_low = _finite_number(candidate["low"], "candidate low")
             c_high = _finite_number(candidate["high"], "candidate high")
-            if c_low < c_high and max(low, c_low) <= min(high, c_high):
-                aligned.append(tf)
-                matched.append(tf)
-                break
-    eligible = bool(matched)
-    return {
-        "eligible": eligible,
-        "rejection_reason": "" if eligible else "no_sharp_lower_timeframe_confirmation",
-        "aligned_timeframes": aligned if eligible else [parent_tf],
-        "matched_lower_timeframes": matched,
-        "points": hierarchical_mtf_points(aligned) if eligible else 0,
-    }
+            if c_low >= c_high:
+                continue
+            intervals.setdefault(tf, []).append((c_low - tol / 2.0, c_high + tol / 2.0))
 
+    # Sweep all interval endpoints. A timeframe is counted once wherever at
+    # least one of its independently reviewed zones covers the same price.
+    endpoints = sorted({point for rows in intervals.values() for interval in rows for point in interval})
+    best_frames = [parent_tf]
+    best_range = None
+    for price in endpoints:
+        matched = []
+        for tf, rows in intervals.items():
+            if any(left <= price <= right for left, right in rows):
+                matched.append(tf)
+        if len(matched) > len(best_frames):
+            best_frames = sorted(matched, key=lambda item: TIMEFRAME_ORDER[item])
+            active = []
+            for tf in best_frames:
+                active.extend((left, right) for left, right in intervals[tf]
+                              if left <= price <= right)
+            best_range = (max(left for left, _ in active), min(right for _, right in active))
+        elif len(matched) == len(best_frames) and len(matched) > 1:
+            active = []
+            for tf in matched:
+                active.extend((left, right) for left, right in intervals[tf]
+                              if left <= price <= right)
+            candidate_range = (max(left for left, _ in active), min(right for _, right in active))
+            if best_range is None or candidate_range[1] - candidate_range[0] > best_range[1] - best_range[0]:
+                best_frames = sorted(matched, key=lambda item: TIMEFRAME_ORDER[item])
+                best_range = candidate_range
+
+    points = 2 if len(best_frames) >= 3 else 1 if len(best_frames) == 2 else 0
+    return {
+        "eligible": True,
+        "rejection_reason": "",
+        "aligned_timeframes": best_frames,
+        "matched_lower_timeframes": [tf for tf in best_frames if TIMEFRAME_ORDER[tf] > TIMEFRAME_ORDER[parent_tf]],
+        "matched_timeframes": best_frames,
+        "points": points,
+        "common_price_range": list(best_range) if best_range else [low, high],
+        "tolerance": tol,
+    }
 
 def _touches(bar: Mapping[str, float], zone_low: float, zone_high: float) -> bool:
     return float(bar["low"]) <= zone_high and float(bar["high"]) >= zone_low

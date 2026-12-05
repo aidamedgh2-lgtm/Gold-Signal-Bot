@@ -128,6 +128,10 @@ def build_checkpoints(histories, n, replay_start=None, replay_end=None):
 
 def _fetch_twelvedata(interval, delta, days, now, context_days=0, outputsize=PAGE_SIZE):
     """Fetch every required closed candle using descending cursor pagination."""
+    if not KEY:
+        raise RuntimeError(
+            f"{interval}: no valid cached snapshot and TWELVEDATA_API_KEY is missing"
+        )
     start = now - dt.timedelta(days=days + context_days)
     cursor_end = now
     collected = {}
@@ -296,8 +300,6 @@ def main():
     # Create the output directory before any network/AI work so partial evidence
     # is always uploadable, even when a provider quota is exhausted.
     OUT.mkdir(parents=True, exist_ok=True)
-    if not KEY:
-        raise SystemExit("Missing TWELVEDATA_API_KEY")
     if not AI and not OPENROUTER_AI and not GROQ_AI:
         raise SystemExit("Missing vision credentials: configure GEMINI_API_KEY, OPENROUTER_API_KEY, or GROQ_API_KEY")
     days = int(os.getenv("REPLAY_DAYS") or "90")

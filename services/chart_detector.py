@@ -8,6 +8,7 @@ import json
 import math
 from PIL import Image
 from services.vision_provider import generate_json_with_fallback
+from services.pdf_visual_reference import compose_pdf_reference
 from strategy_fidelity import timeframe_candle_close
 
 import matplotlib
@@ -171,7 +172,11 @@ def validate_zone_result(payload, bars, calibration=None):
 def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-lite",
                         openrouter_api_key=None, openrouter_model=None):
     png, calibration = render_market_chart(bars, timeframe)
+    vision_image = compose_pdf_reference(png)
     prompt = (
+        "The attached image has two panels: PDF SOURCE EXAMPLES at the top and "
+        "CURRENT CANDIDATE CHART below. Compare the current chart with the original "
+        "PDF examples, but do not copy a zone or price from the examples. "
         "Act only as a visual annotator for the user's Supply & Demand strategy. "
         "Identify clearly visible DEMAND or SUPPLY zones as complete rectangular "
         "price areas, which may span MULTIPLE adjacent base candles. Do NOT force "
@@ -228,7 +233,7 @@ def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-l
         }}}, "required": ["zones"], "additionalProperties": False
     }
     payload = generate_json_with_fallback(
-        prompt, png, schema,
+        prompt, vision_image, schema,
         gemini_api_key=api_key, gemini_model=model,
         openrouter_api_key=openrouter_api_key, openrouter_model=openrouter_model,
         timeout=60,

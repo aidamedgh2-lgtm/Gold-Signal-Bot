@@ -92,8 +92,14 @@ def map_normalized_bbox_to_market(bbox, calibration, bars):
                 not math.isfinite(v) for v in bbox)):
         raise ValueError("bbox must contain four finite normalized coordinates")
     x1, y1, x2, y2 = [float(v) for v in bbox]
-    if not (0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1):
-        raise ValueError("bbox coordinates must be ordered within [0,1]")
+    if any(v < 0 or v > 1 for v in (x1, y1, x2, y2)):
+        raise ValueError("bbox coordinates must be within [0,1]")
+    # Vision providers sometimes return opposite corners in reverse order.
+    # Normalize corner ordering without changing the rectangle's geometry.
+    x1, x2 = sorted((x1, x2))
+    y1, y2 = sorted((y1, y2))
+    if x1 == x2 or y1 == y2:
+        raise ValueError("bbox must have non-zero width and height")
     W, H = calibration["image_width"], calibration["image_height"]
     left, right = calibration["axes_left"], calibration["axes_right"]
     bottom, top = calibration["axes_bottom"], calibration["axes_top"]

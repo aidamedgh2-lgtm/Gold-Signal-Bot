@@ -39,6 +39,14 @@ class VisionReviewTests(unittest.TestCase):
                 "evidence": "x", "unknown_reason": "",
             })
 
+    def test_missing_zone_boundary_agreement_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "zone boundary agreement"):
+            validate_visual_result({
+                "departure": "sharp", "approach": "fast",
+                "zone_readability": "clear", "confidence": 0.9,
+                "evidence": "x", "unknown_reason": "",
+            })
+
     def test_invalid_confidence_is_rejected(self):
         with self.assertRaises(ValueError):
             validate_visual_result({

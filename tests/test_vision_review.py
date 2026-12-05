@@ -4,6 +4,7 @@ from unittest.mock import patch
 from services.vision_review import (
     validate_visual_result, load_strategy_reference, review_chart_with_vision,
     render_candidate_chart, approach_window_start, approach_path_window,
+    assess_candidate,
 )
 
 
@@ -114,6 +115,52 @@ class VisionReviewTests(unittest.TestCase):
         self.assertIn("multiple adjacent base candles", prompt)
         self.assertIn("COMPLETE origin/base zone", prompt)
         self.assertNotIn("single final candle immediately before", prompt)
+
+    @patch("services.vision_review.review_chart_with_vision")
+    def test_approach_cannot_be_scored_before_price_returns_to_zone(self, review):
+        review.return_value = {
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "confidence": 0.9,
+            "evidence": "The move toward the zone looks impulsive.",
+            "unknown_reason": "",
+        }
+        bars = [
+            {"time": f"2026-01-01 0{i}:00:00", "open": o,
+             "high": h, "low": l, "close": c}
+            for i, (o, h, l, c) in enumerate([
+                (100, 101, 99, 100), (101, 104, 101, 103),
+                (103, 108, 102, 107), (107, 107.5, 104, 105),
+                (105, 106, 103, 104),
+            ])
+        ]
+        zone = {
+            "created": bars[0]["time"], "origin_start": bars[0]["time"],
+            "origin_end": bars[0]["time"], "low": 99.0, "high": 100.0,
+            "tf": "H1", "direction": "DEMAND", "departure": "sharp",
+        }
+        result = assess_candidate(bars, zone)
+        self.assertEqual(result["approach"], "uncertain")
+        self.assertIn("not yet completed a return", result["unknown_reason"])
+
+    @patch("services.vision_review.generate_json_with_fallback")
+    def test_approach_prompt_uses_7_or_8_as_visual_reference_not_exact_gate(self, generate):
+        generate.return_value = {
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "confidence": 0.9,
+            "evidence": "Steep impulsive return.",
+            "unknown_reason": "",
+        }
+        zone = {
+            "created": "2026-01-09 00:00:00",
+            "origin_start": "2026-01-07 00:00:00",
+            "origin_end": "2026-01-09 00:00:00",
+            "low": 104.0, "high": 111.0,
+            "tf": "H1", "direction": "DEMAND", "departure": "sharp",
+        }
+        review_chart_with_vision(b"chart", "test-key", zone=zone)
+        prompt = generate.call_args.args[0]
+        self.assertIn("not a strict geometric template", prompt)
+        self.assertIn("approach MUST be uncertain", prompt)
 
     def test_reference_is_loaded_from_repository(self):
         reference = load_strategy_reference()

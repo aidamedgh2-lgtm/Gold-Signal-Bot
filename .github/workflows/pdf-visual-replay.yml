@@ -2,7 +2,7 @@ name: PDF strategy visual historical replay
 
 on:
   push:
-    branches: [repair/pdf-visual-replay-v2, validate/multicandle-zone-target-fix]
+    branches: [repair/pdf-visual-replay-v2]
   pull_request:
     branches: [repair/pdf-visual-replay-v2]
   workflow_dispatch:

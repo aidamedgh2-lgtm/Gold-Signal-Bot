@@ -236,11 +236,52 @@ def validate_visual_result(result):
         raise ValueError("evidence must be text")
     if not isinstance(result.get("unknown_reason"), str):
         raise ValueError("unknown_reason must be text")
+
+    # Six PDF criteria are reported as points only where the chart contains
+    # sufficient direct visual evidence. Missing, ambiguous, or unsupported
+    # values are normalized to None (unknown), never guessed.
+    names = ("departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach")
+    limits = {"departure": (0, 2), "risk_reward": (0, 2),
+              "multi_timeframe": (0, 2), "visits": (0, 2),
+              "duration": (0, 1), "approach": (0, 1)}
+    raw_criteria = result.get("criteria") if isinstance(result.get("criteria"), dict) else {}
+    raw_evidence = result.get("criterion_evidence") if isinstance(result.get("criterion_evidence"), dict) else {}
+    raw_unknown = result.get("criterion_unknown_reason") if isinstance(result.get("criterion_unknown_reason"), dict) else {}
+    criteria, criterion_evidence, criterion_unknown = {}, {}, {}
+    derived = {
+        "departure": {"sideways": 0, "diagonal": 1, "sharp": 2}.get(result["departure"]),
+        "approach": {"fast": 1, "diagonal": 0, "sideways": 0}.get(result["approach"]),
+    }
+    for name in names:
+        value = raw_criteria.get(name)
+        evidence_text = raw_evidence.get(name, "")
+        unknown_text = raw_unknown.get(name, "")
+        if not isinstance(evidence_text, str):
+            evidence_text = ""
+        if not isinstance(unknown_text, str):
+            unknown_text = ""
+        minimum, maximum = limits[name]
+        valid = (isinstance(value, int) and not isinstance(value, bool)
+                 and minimum <= value <= maximum)
+        if name in derived:
+            valid = valid and derived[name] is not None and value == derived[name]
+        # A point value without criterion-specific visible evidence is unsafe.
+        if not valid or not evidence_text.strip():
+            value = None
+        criteria[name] = value
+        criterion_evidence[name] = evidence_text[:300]
+        criterion_unknown[name] = (
+            "" if value is not None else
+            (unknown_text.strip() or "Not clearly visible or not supported by criterion-specific chart evidence.")[:240]
+        )
     return {
         "departure": result["departure"],
         "approach": result["approach"],
         "zone_readability": result["zone_readability"],
         "zone_boundary_agreement": result["zone_boundary_agreement"],
+        "criteria": criteria,
+        "criterion_evidence": criterion_evidence,
+        "criterion_unknown_reason": criterion_unknown,
         "confidence": float(confidence),
         "evidence": result["evidence"][:500],
         "unknown_reason": result["unknown_reason"][:300],
@@ -302,7 +343,17 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
         "instrument-point one-candle reaction on touch as supporting context; "
         "mention it in evidence only if visible, never turn it into a seventh "
         "score or assume its price conversion. If the chart does not show enough "
-        "context, use uncertain/unclear and explain why. Confidence is model confidence only, "
+        "context, use uncertain/unclear and explain why. "
+        "Also return all six original PDF criteria as point values in criteria: "
+        "departure (0-2), risk_reward (0-2), multi_timeframe (0-2), visits (0-2), "
+        "duration (0-1), approach (0-1). Return null for ANY criterion whose required "
+        "evidence is not clearly visible in the supplied chart. Do not infer R:R "
+        "without visible entry, stop and opposing target; do not infer MTF alignment "
+        "without visible aligned timeframes; do not infer visits/duration beyond the "
+        "visible history. Provide criterion_evidence and criterion_unknown_reason "
+        "objects with exactly those six keys. A non-null point requires specific "
+        "visible evidence for that criterion. The six criteria and their weights "
+        "must remain exactly as stated in the PDF. Confidence is model confidence only, "
         "not strategy points. Do not output score, direction, entry, stop, target, "
         "pending order, or trading advice. "
         "VISUAL EXAMPLE CALIBRATION: use the EURAUD Demand multi-timeframe "
@@ -326,12 +377,31 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
             "approach": {"type": "string", "enum": sorted(APPROACH_LABELS)},
             "zone_readability": {"type": "string", "enum": sorted(READABILITY_LABELS)},
             "zone_boundary_agreement": {"type": "string", "enum": sorted(BOUNDARY_AGREEMENT_LABELS)},
+            "criteria": {"type": "object", "properties": {
+                "departure": {"type": ["integer", "null"], "minimum": 0, "maximum": 2},
+                "risk_reward": {"type": ["integer", "null"], "minimum": 0, "maximum": 2},
+                "multi_timeframe": {"type": ["integer", "null"], "minimum": 0, "maximum": 2},
+                "visits": {"type": ["integer", "null"], "minimum": 0, "maximum": 2},
+                "duration": {"type": ["integer", "null"], "minimum": 0, "maximum": 1},
+                "approach": {"type": ["integer", "null"], "minimum": 0, "maximum": 1},
+            }, "required": ["departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach"], "additionalProperties": False},
+            "criterion_evidence": {"type": "object", "properties": {
+                "departure": {"type": "string"}, "risk_reward": {"type": "string"},
+                "multi_timeframe": {"type": "string"}, "visits": {"type": "string"},
+                "duration": {"type": "string"}, "approach": {"type": "string"},
+            }, "required": ["departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach"], "additionalProperties": False},
+            "criterion_unknown_reason": {"type": "object", "properties": {
+                "departure": {"type": "string"}, "risk_reward": {"type": "string"},
+                "multi_timeframe": {"type": "string"}, "visits": {"type": "string"},
+                "duration": {"type": "string"}, "approach": {"type": "string"},
+            }, "required": ["departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach"], "additionalProperties": False},
             "confidence": {"type": "number", "minimum": 0, "maximum": 1},
             "evidence": {"type": "string"},
             "unknown_reason": {"type": "string"},
         },
         "required": [
             "departure", "approach", "zone_readability", "zone_boundary_agreement",
+            "criteria", "criterion_evidence", "criterion_unknown_reason",
             "confidence", "evidence", "unknown_reason",
         ],
         "additionalProperties": False,

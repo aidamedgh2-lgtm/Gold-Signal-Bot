@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 
 from services.chart_detector import detect_visual_zones
-from services.second_pass_review import assess_candidate_second_pass
+from services.second_pass_review import assess_candidate_second_pass, unavailable_review
 from services.gemini_http import request_usage
 from services.vision_provider import provider_usage
 from backtest.pdf_replay_execution import (
@@ -333,13 +333,6 @@ def main():
     for checkpoint_index, point in enumerate(checkpoints, 1):
         print(f"Checkpoint {checkpoint_index}/{count}: {point.isoformat()}")
         for interval, label, _delta in TFS:
-            if ai_provider_blocked:
-                records.append({
-                    "checkpoint": checkpoint_index, "time_utc": point.isoformat(),
-                    "tf": label, "status": "AI_PROVIDER_BLOCKED",
-                    "error": "Skipped after the independent vision reviewer became unavailable",
-                })
-                continue
             available = [
                 bar for bar in histories[label]
                 if candle_close_time(bar, interval) <= point
@@ -364,18 +357,23 @@ def main():
                     })
                 for zone in zones:
                     candidate = {**zone, "tf": label, "created": zone["origin_start"]}
-                    review = assess_candidate_second_pass(
-                        window, candidate,
-                        gemini_api_key=AI, gemini_model=REVIEW_MODEL,
-                        openrouter_api_key=OPENROUTER_AI,
-                        openrouter_model=OPENROUTER_MODEL,
-                        groq_api_key=GROQ_AI,
-                    )
+                    if ai_provider_blocked:
+                        review = unavailable_review(
+                            "independent_review_provider_unavailable_after_previous_failure"
+                        )
+                    else:
+                        review = assess_candidate_second_pass(
+                            window, candidate,
+                            gemini_api_key=AI, gemini_model=REVIEW_MODEL,
+                            openrouter_api_key=OPENROUTER_AI,
+                            openrouter_model=OPENROUTER_MODEL,
+                            groq_api_key=GROQ_AI,
+                        )
                     review_status = classify_visual_review(zone, review)
                     agreed = review_status == "VISUAL_REVIEW_AGREED"
                     if review_status == "REVIEW_UNAVAILABLE":
                         ai_provider_blocked = True
-                        print("Independent visual reviewer unavailable; stopping further AI reviews and marking replay incomplete.")
+                        print("Independent visual reviewer unavailable; continuing primary detection, but all unreviewed candidates remain unscored.")
                     origin_index = next(
                         (i for i, bar in enumerate(available)
                          if bar["time"] == (zone.get("origin_end") or zone["origin_start"])),

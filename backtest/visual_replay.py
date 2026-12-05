@@ -16,7 +16,7 @@ from pathlib import Path
 
 from services.chart_detector import detect_visual_zones
 from services.second_pass_review import assess_candidate_second_pass, unavailable_review
-from services.vision_review import assess_candidate
+from services.vision_review import assess_candidate, render_candidate_chart
 from services.gemini_http import request_usage
 from services.vision_provider import provider_usage
 from backtest.pdf_replay_execution import (
@@ -309,6 +309,64 @@ def attach_execution_evidence(records, outcomes):
     return records
 
 
+
+def build_case_diagnostics(records):
+    """Produce an auditable, case-level index without relaxing PDF entry rules."""
+    explanations = {
+        "approach_unresolved": "The source-zone return is not complete or its path cannot yet be classified; criterion 6 remains unscored.",
+        "confirmation_missing": "No valid closed M15 confirmation was evidenced after the return; the setup cannot enter.",
+        "d1_h4_duration_disagreement_or_missing_bars": "D1/H4 base-duration evidence is missing or inconsistent; duration points remain unknown.",
+        "prior_opposing_destination_missing": "No eligible, historically reached opposing destination was evidenced; R:R cannot be calculated.",
+        "risk_reward_below_minimum_1_2": "The measured reward/risk is below the mandatory 1:2 minimum; reject the setup.",
+    }
+    cases = []
+    accepted_statuses = ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+    for row in records:
+        if row.get("status") not in accepted_statuses:
+            continue
+        blockers = list(row.get("evaluation_blockers") or [])
+        reason = row.get("evaluation_reason")
+        if reason and reason not in blockers:
+            blockers.append(reason)
+        cases.append({
+            "case_id": row.get("case_id"),
+            "checkpoint": row.get("checkpoint"),
+            "time_utc": row.get("time_utc"),
+            "timeframe": row.get("tf"),
+            "direction": row.get("direction"),
+            "zone": {"low": row.get("low"), "high": row.get("high")},
+            "origin": {"start": row.get("origin_start"), "end": row.get("origin_end")},
+            "visual_review": {
+                "provider": row.get("review_provider"),
+                "model": row.get("review_model"),
+                "independent": row.get("review_independent", False),
+                "departure": row.get("review_departure"),
+                "approach": row.get("approach"),
+                "readability": row.get("readability"),
+                "boundary_agreement": row.get("zone_boundary_agreement"),
+                "confidence": row.get("review_confidence"),
+                "evidence": row.get("review_evidence"),
+                "unknown_reason": row.get("unknown_reason"),
+            },
+            "criteria": row.get("final_criteria") or row.get("partial_criteria"),
+            "score": row.get("final_score_total"),
+            "evaluation_status": row.get("evaluation_status"),
+            "blockers": blockers,
+            "blocker_explanations": [explanations.get(item, "Requires case-level review; no rule is changed automatically.") for item in blockers],
+            "mtf_aligned_timeframes": row.get("mtf_aligned_timeframes", []),
+            "m15_confirmation": row.get("m15_confirmation"),
+            "chart_path": row.get("chart_path", ""),
+            "chart_error": row.get("chart_error", ""),
+        })
+    return {
+        "schema_version": 1,
+        "case_count": len(cases),
+        "accepted_visual_cases": len(cases),
+        "gemini_single_provider_is_not_independent": True,
+        "cases": cases,
+        "interpretation": "Diagnostics only. Unknown criteria remain unscored; no strategy threshold or entry rule is altered.",
+    }
+
 def main():
     # Create the output directory before any network/AI work so partial evidence
     # is always uploadable, even when a provider quota is exhausted.
@@ -390,6 +448,22 @@ def main():
                         review = unavailable_review(f"gemini_assessment_failed: {str(exc)[:250]}")
                     review_status = classify_visual_review(zone, review)
                     agreed = review_status in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+                    case_id = (
+                        f"cp{checkpoint_index:02d}_{label}_{zone['direction']}_"
+                        f"{str(zone['origin_start']).replace(':', '-').replace(' ', '_')}"
+                    )
+                    chart_rel_path = ""
+                    chart_error = ""
+                    try:
+                        chart_dir = OUT / "charts"
+                        chart_dir.mkdir(parents=True, exist_ok=True)
+                        chart_name = case_id + ".png"
+                        (chart_dir / chart_name).write_bytes(
+                            render_candidate_chart(window, candidate)
+                        )
+                        chart_rel_path = "charts/" + chart_name
+                    except Exception as chart_exc:
+                        chart_error = str(chart_exc)[:300]
                     if review_status == "REVIEW_UNAVAILABLE":
                         ai_provider_blocked = True
                         print("Gemini visual assessment unavailable; candidates remain unscored.")
@@ -433,6 +507,9 @@ def main():
                         duration_points_value=duration["score"],
                     )
                     records.append({
+                        "case_id": case_id,
+                        "chart_path": chart_rel_path,
+                        "chart_error": chart_error,
                         "checkpoint": checkpoint_index,
                         "time_utc": point.isoformat(),
                         "tf": label,
@@ -602,6 +679,10 @@ def main():
 
     execution_outcomes = scenario_results["baseline_cost"]["setups"]
     attach_execution_evidence(records, execution_outcomes)
+    case_diagnostics = build_case_diagnostics(records)
+    (OUT / "case_diagnostics.json").write_text(
+        json.dumps(case_diagnostics, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     from services.ai_feedback_ledger import build_agreement_feedback_report
     agreement_feedback = build_agreement_feedback_report(records)
     (OUT / "agreement_feedback.json").write_text(

@@ -57,6 +57,7 @@ class ChartDetectorTests(unittest.TestCase):
         self.assertIn("pages 81-88", prompt)
         self.assertIn("PDF-MTF-01A", prompt)
         self.assertIn("PDF-APPROACH-01A", prompt)
+        self.assertEqual(generate.call_args.args[1], b"combined-reference")
 
 
     def test_rendered_image_is_cropped_to_plot_and_calibration_matches(self):

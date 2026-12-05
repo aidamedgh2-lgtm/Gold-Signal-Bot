@@ -29,7 +29,9 @@ def compare_ai_code_assessments(ai_assessment, code_evaluation):
     differences, compared = [], []
     evidence = (ai_assessment or {}).get("criterion_evidence", {})
     for criterion in CRITERIA:
-        ai_value, code_value = ai_criteria.get(criterion), code_criteria.get(criterion)
+        ai_value = ai_criteria.get(criterion)
+        code_key = {"risk_reward": "rr", "multi_timeframe": "mtf"}.get(criterion, criterion)
+        code_value = code_criteria.get(code_key)
         if ai_value is None or code_value is None:
             differences.append({
                 "criterion": criterion, "ai_result": ai_value,
@@ -55,12 +57,18 @@ def compare_ai_code_assessments(ai_assessment, code_evaluation):
         and not differences
         and (ai_assessment or {}).get("status") == "complete"
         and (code_evaluation or {}).get("status") in ("eligible", "monitor", "reject")
+        and (ai_assessment or {}).get("independent") is True
     )
     base_score = (code_evaluation or {}).get("score")
     ai_score = (ai_assessment or {}).get("score")
     bonus_score = base_score + 1 if agreed and isinstance(base_score, (int, float)) else base_score
     return {
-        "status": "AGREED" if agreed else "DISAGREEMENT" if differences else "UNRESOLVED",
+        "status": (
+            "AGREED" if agreed else
+            "MATCH_NON_INDEPENDENT" if len(compared) == len(CRITERIA) and not differences
+            and (ai_assessment or {}).get("status") == "complete" else
+            "DISAGREEMENT" if differences else "UNRESOLVED"
+        ),
         "consensus_bonus": 1 if agreed else 0,
         "base_score_out_of_10": base_score,
         "code_score_out_of_10": base_score,
@@ -74,5 +82,12 @@ def compare_ai_code_assessments(ai_assessment, code_evaluation):
         ),
         "criteria_compared": compared,
         "differences": differences,
-        "reason": "ALL_SIX_CRITERIA_MATCH" if agreed else "ONE_OR_MORE_CRITERIA_DIFFER_OR_ARE_UNKNOWN",
+        "independent_comparison": (ai_assessment or {}).get("independent") is True,
+        "reason": (
+            "ALL_SIX_CRITERIA_MATCH" if agreed else
+            "ALL_SIX_MATCH_BUT_AI_REVIEW_IS_NOT_INDEPENDENT"
+            if len(compared) == len(CRITERIA) and not differences
+            and (ai_assessment or {}).get("status") == "complete" else
+            "ONE_OR_MORE_CRITERIA_DIFFER_OR_ARE_UNKNOWN"
+        ),
     }

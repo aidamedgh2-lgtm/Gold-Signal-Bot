@@ -146,7 +146,9 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
                                tick_size: float | None,
                                cost_per_side: float | None,
                                target_policy: str = "unresolved",
-                               historical_candidate_records: Sequence[Mapping] | None = None) -> list[dict]:
+                               historical_candidate_records: Sequence[Mapping] | None = None,
+                               mtf_tolerance_alpha: float = 0.0,
+                               mtf_tolerance_method: str = "mean") -> list[dict]:
     """Score each agreed candidate and simulate only fully qualified score 9/10.
 
     closed_bars_by_tf must contain only candles closed by checkpoint_time.
@@ -170,6 +172,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "departure": row["detector_departure"],
             "origin_start": row["origin_start"], "origin_end": row.get("origin_end", row["origin_start"]),
             "origin_end_close": row.get("origin_end_close"),
+            "reference_candle_range": row.get("reference_candle_range"),
             "planned_entry": None,
             "planned_stop": None,
         }
@@ -203,6 +206,8 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             candidates_by_timeframe=candidates_by_tf,
             opposing_zone=target, tick_size=tick_size,
             confirmation=confirmation, stop_buffer=stop_buffer,
+            mtf_tolerance_alpha=mtf_tolerance_alpha,
+            mtf_tolerance_method=mtf_tolerance_method,
         )
         simulation = None
         if evaluation.get("status") == "eligible":

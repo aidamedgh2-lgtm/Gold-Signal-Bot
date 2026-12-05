@@ -43,7 +43,7 @@ class VisionReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "zone boundary agreement"):
             validate_visual_result({
                 "departure": "sharp", "approach": "fast",
-                "zone_readability": "clear", "zone_boundary_agreement": "agree", "confidence": 0.9,
+                "zone_readability": "clear", "confidence": 0.9,
                 "evidence": "x", "unknown_reason": "",
             })
 

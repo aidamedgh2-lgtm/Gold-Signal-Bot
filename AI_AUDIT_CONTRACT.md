@@ -101,3 +101,5 @@ The user has explicitly approved an operational comparison method that is separa
 - The second-pass reviewer must use a different provider from the detector. No same-provider fallback is allowed. If an independent reviewer is unavailable, mark the candidate unresolved and fail closed. Record actual provider/model; do not claim model independence when the actual model identity matches.
 - Python remains responsible for calibrated price/time mapping and numeric overlap. AI cannot override numeric constraints or supply missing market prices.
 - This extension does not change the six PDF criteria, their point weights, or decision thresholds.
+
+- A visual review is not complete merely because the model repeats the detector's departure label. It must also return `zone_boundary_agreement=agree` after independently judging whether the proposed complete base rectangle is supported. `disagree` or `uncertain` blocks scoring and MTF approval.

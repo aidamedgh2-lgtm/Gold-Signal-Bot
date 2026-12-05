@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 from services.vision_provider import generate_json_with_fallback
+from services.groq_http import generate_json as generate_groq_json
 from services.pdf_visual_reference import compose_pdf_reference
 
 import matplotlib
@@ -247,7 +248,8 @@ def validate_visual_result(result):
 
 
 def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
-                             openrouter_api_key=None, openrouter_model=None):
+                             openrouter_api_key=None, openrouter_model=None,
+                             groq_api_key=None):
     if not isinstance(zone, dict) or zone.get("departure") not in DEPARTURE_LABELS:
         raise ValueError("A validated candidate zone is required for visual review")
     reference = load_strategy_reference()
@@ -334,12 +336,15 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
         ],
         "additionalProperties": False,
     }
-    payload = generate_json_with_fallback(
-        instructions, vision_image, schema,
-        gemini_api_key=api_key, gemini_model=model,
-        openrouter_api_key=openrouter_api_key, openrouter_model=openrouter_model,
-        timeout=45,
-    )
+    if groq_api_key:
+        payload = generate_groq_json(instructions, vision_image, schema, groq_api_key, timeout=45)
+    else:
+        payload = generate_json_with_fallback(
+            instructions, vision_image, schema,
+            gemini_api_key=api_key, gemini_model=model,
+            openrouter_api_key=openrouter_api_key, openrouter_model=openrouter_model,
+            timeout=45,
+        )
     result = validate_visual_result(payload)
     result["vision_provider"] = payload.get("_vision_provider", "unknown")
     result["vision_model"] = payload.get("_vision_model", model)
@@ -349,7 +354,8 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
 
 
 def assess_candidate(bars, zone, api_key=None, model=MODEL,
-                     openrouter_api_key=None, openrouter_model=None):
+                     openrouter_api_key=None, openrouter_model=None,
+                     groq_api_key=None):
     origin_time = zone.get("origin_end", zone.get("created"))
     times = [bar["time"] for bar in bars]
     try:
@@ -362,6 +368,7 @@ def assess_candidate(bars, zone, api_key=None, model=MODEL,
     review = review_chart_with_vision(
         render_candidate_chart(bars, zone), api_key, model, zone=zone,
         openrouter_api_key=openrouter_api_key, openrouter_model=openrouter_model,
+        groq_api_key=groq_api_key,
     )
     # Criterion 6 concerns the completed return into the source zone.
     # A move that has not touched the zone cannot yet be classified.

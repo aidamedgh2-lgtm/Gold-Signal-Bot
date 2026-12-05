@@ -18,7 +18,8 @@ def _origin_index(bars:Sequence[Mapping],origin_time:str)->int:
 
 def _evaluate_pdf_candidate_core(*,zone:Mapping,visual_review:Mapping,timeframe:str,
  bars_by_timeframe:Mapping[str,Sequence[Mapping]],candidates_by_timeframe:Mapping[str,Sequence[Mapping]],
- opposing_zone:Mapping|None,tick_size:float|None,confirmation:Mapping|None=None,stop_buffer:float|None=None)->dict:
+ opposing_zone:Mapping|None,tick_size:float|None,confirmation:Mapping|None=None,stop_buffer:float|None=None,
+ mtf_tolerance_alpha:float=0.0,mtf_tolerance_method:str="mean")->dict:
     if visual_review.get("zone_readability")!="clear": return {"status":"incomplete","reason":"zone_not_visually_clear","score":None}
     if visual_review.get("departure")!=zone.get("departure"): return {"status":"incomplete","reason":"visual_departure_disagreement","score":None}
     if visual_review.get("departure") in ("sideways","uncertain"): return {"status":"rejected","reason":"non_directional_departure","score":None}
@@ -58,7 +59,8 @@ def _evaluate_pdf_candidate_core(*,zone:Mapping,visual_review:Mapping,timeframe:
         d1=[b for b in bars_by_timeframe["D1"] if _utc(b.get("time",""))>=origin_close_dt]
         h4=[b for b in bars_by_timeframe["H4"] if _utc(b.get("time",""))>=origin_close_dt]
         duration=duration_points_by_timeframe(d1,h4,float(zone["low"]),float(zone["high"]))
-        mtf=matching_lower_timeframes(timeframe,zone,candidates_by_timeframe)
+        mtf=matching_lower_timeframes(timeframe,zone,candidates_by_timeframe,
+          tolerance_alpha=mtf_tolerance_alpha,tolerance_method=mtf_tolerance_method)
         if duration["score"] is None:
             return {"status":"incomplete","reason":"d1_h4_duration_disagreement_or_missing_bars","score":None,"visits":visits,"duration":duration,"mtf":mtf}
         entry=confirmation_close
@@ -96,6 +98,8 @@ def evaluate_pdf_candidate(*, zone: Mapping, visual_review: Mapping, timeframe: 
         candidates_by_timeframe=candidates_by_timeframe,
         opposing_zone=opposing_zone, tick_size=tick_size,
         confirmation=confirmation, stop_buffer=stop_buffer,
+        mtf_tolerance_alpha=mtf_tolerance_alpha,
+        mtf_tolerance_method=mtf_tolerance_method,
     )
     blockers = []
     if visual_review.get("zone_readability") != "clear": blockers.append("zone_not_visually_clear")

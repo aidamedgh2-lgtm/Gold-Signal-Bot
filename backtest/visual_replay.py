@@ -332,6 +332,7 @@ def main():
                         review.get("review_independent") is True
                         and review["departure"] == zone["departure"]
                         and review["zone_readability"] == "clear"
+                        and review.get("zone_boundary_agreement") == "agree"
                     )
                     agreed = labels_agree
                     review_status = (
@@ -393,6 +394,7 @@ def main():
                         "review_departure": review["departure"],
                         "approach": review["approach"],
                         "readability": review["zone_readability"],
+                        "zone_boundary_agreement": review.get("zone_boundary_agreement", "uncertain"),
                         "detector_confidence": zone["confidence"],
                         "detector_provider": zone.get("detector_provider", "unknown"),
                         "detector_model": zone.get("detector_model", "unknown"),

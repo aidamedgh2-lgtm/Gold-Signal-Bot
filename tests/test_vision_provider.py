@@ -86,5 +86,54 @@ class VisionProviderFallbackTests(unittest.TestCase):
         gemini.assert_not_called()
 
 
+class OpenRouterHTTPResponse:
+    def __init__(self, payload):
+        self.payload = json.dumps(payload).encode("utf-8")
+    def __enter__(self): return self
+    def __exit__(self, *args): return False
+    def read(self): return self.payload
+
+
+class OpenRouterVisionRequestTests(unittest.TestCase):
+    def test_nemotron_request_disables_reasoning_and_keeps_json_output(self):
+        payload = {
+            "choices": [{
+                "message": {"content": json.dumps({
+                    "departure": "sharp", "approach": "fast",
+                    "zone_readability": "clear", "zone_boundary_agreement": "agree",
+                    "confidence": 0.9, "evidence": "visible base", "unknown_reason": "",
+                })},
+                "finish_reason": "stop",
+            }],
+            "model": "nvidia/nemotron-3.5-super-vl:free",
+        }
+        with patch("services.vision_provider.urllib.request.urlopen",
+                   return_value=OpenRouterHTTPResponse(payload)) as mocked:
+            result = vision_provider._generate_openrouter_json(
+                "inspect chart", b"png", {"type": "object"}, "router-key",
+                "nvidia/nemotron-3.5-super-vl:free",
+            )
+        request = mocked.call_args.args[0]
+        body = json.loads(request.data.decode("utf-8"))
+        self.assertFalse(body["provider"]["options"]["chat_template_kwargs"]["enable_thinking"])
+        self.assertEqual(body["response_format"]["type"], "json_object")
+        self.assertEqual(result["departure"], "sharp")
+
+    def test_empty_reasoning_only_response_reports_finish_reason(self):
+        payload = {
+            "choices": [{
+                "message": {"content": None, "reasoning": "internal reasoning"},
+                "finish_reason": "length",
+            }],
+        }
+        with patch("services.vision_provider.urllib.request.urlopen",
+                   return_value=OpenRouterHTTPResponse(payload)):
+            with self.assertRaisesRegex(RuntimeError, "finish_reason=length"):
+                vision_provider._generate_openrouter_json(
+                    "inspect chart", b"png", {"type": "object"}, "router-key",
+                    "nvidia/nemotron-3.5-super-vl:free",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -271,6 +271,8 @@ def compare_mtf_tolerance_variants(parent_tf: str, parent_zone: Mapping,
             results.append({
                 "method": method, "alpha": float(alpha),
                 "points": result["points"],
+                "eligible": result["eligible"],
+                "rejection_reason": result["rejection_reason"],
                 "aligned_timeframes": result["aligned_timeframes"],
                 "common_price_range": result["common_price_range"],
                 "tolerance": result["tolerance"],

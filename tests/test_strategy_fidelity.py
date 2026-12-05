@@ -67,10 +67,19 @@ class FidelityTests(unittest.TestCase):
 
     def test_diagonal_impulse_can_align_when_visual_zone_matches(self):
         parent = {"direction": "DEMAND", "low": 2300, "high": 2310, "departure": "diagonal"}
-        diagonal_lower = {"H1": [{"direction": "DEMAND", "low": 2302, "high": 2308, "departure": "diagonal"}]}
+        diagonal_lower = {"H1": [{"direction": "DEMAND", "low": 2302, "high": 2308, "departure": "sharp"}]}
         result = matching_lower_timeframes("H4", parent, diagonal_lower)
         self.assertEqual(result["aligned_timeframes"], ["H4", "H1"])
         self.assertEqual(result["points"], 1)
+
+    def test_diagonal_parent_is_not_confirmed_by_diagonal_lower_frame(self):
+        parent = {"direction": "DEMAND", "low": 2300, "high": 2310, "departure": "diagonal"}
+        candidates = {"H1": [{
+            "direction": "DEMAND", "low": 2302, "high": 2308, "departure": "diagonal"
+        }]}
+        result = matching_lower_timeframes("H4", parent, candidates)
+        self.assertEqual(result["aligned_timeframes"], ["H4"])
+        self.assertEqual(result["points"], 0)
 
     def test_sideways_parent_is_hard_rejected(self):
         parent = {"direction": "DEMAND", "low": 2300, "high": 2310, "departure": "sideways"}

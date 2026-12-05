@@ -375,5 +375,32 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.assertIsNone(summary["performance"]["win_rate_pct"])
 
 
+    def test_stop_buffer_is_independent_of_cost_sensitivity_scenario(self):
+        baseline = evaluate_replay_checkpoint(
+            records=self.records, closed_bars_by_tf=self.closed,
+            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0.16, stop_buffer_min=0.32,
+            target_policy="first_reached_opposing_zone",
+        )
+        stress = evaluate_replay_checkpoint(
+            records=self.records, closed_bars_by_tf=self.closed,
+            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0.32, stop_buffer_min=0.32,
+            target_policy="first_reached_opposing_zone",
+        )
+        baseline_h4 = next(row for row in baseline if row["timeframe"] == "H4")
+        stress_h4 = next(row for row in stress if row["timeframe"] == "H4")
+        self.assertEqual(baseline_h4["stop_buffer"], 0.32)
+        self.assertEqual(stress_h4["stop_buffer"], 0.32)
+        self.assertEqual(
+            baseline_h4["evaluation"].get("stop"),
+            stress_h4["evaluation"].get("stop"),
+        )
+        self.assertEqual(
+            baseline_h4["evaluation"].get("risk_reward"),
+            stress_h4["evaluation"].get("risk_reward"),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

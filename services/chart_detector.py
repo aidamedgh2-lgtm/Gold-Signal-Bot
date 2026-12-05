@@ -149,10 +149,16 @@ def validate_zone_result(payload, bars, calibration=None):
         evidence = item.get("evidence")
         if not isinstance(evidence, str) or not evidence.strip():
             raise ValueError("Visual evidence is required")
+        reference_candle = bars[mapped["origin_end_index"]]
+        reference_range = float(reference_candle["high"]) - float(reference_candle["low"])
+        if not math.isfinite(reference_range) or reference_range <= 0:
+            raise ValueError("last base candle has an invalid High-Low range")
         accepted.append({
             "direction": direction, **mapped,
             "origin_start_index": mapped["origin_start_index"],
             "origin_end_index": mapped["origin_end_index"],
+            "reference_candle_time": reference_candle["time"],
+            "reference_candle_range": reference_range,
             "departure": departure, "confidence": float(confidence),
             "evidence": evidence[:500], "boundary_status": "clear",
             "boundary_method": "calibrated_visual_base_rectangle",
@@ -194,6 +200,15 @@ def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-l
         "Candidates may be imperfect, smaller, or fail. Detect only what is " 
         "visible; the example calibrates recognition but awards no points and " 
         "is not a template to copy.\\n\\n"
+        "INDEPENDENT VISUAL ANALYSIS: inspect this timeframe chart directly. "
+        "Do not accept a zone merely because an OHLC detector or another model "
+        "proposed it. Identify the base, the final base candle immediately before "
+        "the directional departure, the departure direction and its visual shape. "
+        "Use the PDF's EURAUD multi-timeframe example (pages 81-88) to understand "
+        "same-area recognition across timeframes, and the pages 139-141 return-path "
+        "illustrations only when judging a completed approach. Explain visible "
+        "evidence and return no zone when the example's underlying characteristics "
+        "are absent. Do not infer unseen timeframes from this single chart.\\n\\n"
         "GOVERNING PDF STRATEGY REFERENCE:\\n" + _load_reference()
     )
     schema = {

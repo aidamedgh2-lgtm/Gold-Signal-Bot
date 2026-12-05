@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import patch
 
+from services.pdf_visual_reference import REFERENCE_IMAGE, compose_pdf_reference
 from services.vision_review import (
     validate_visual_result, load_strategy_reference, review_chart_with_vision,
     render_candidate_chart, approach_window_start, approach_path_window,
@@ -177,6 +178,22 @@ class VisionReviewTests(unittest.TestCase):
         prompt = generate.call_args.args[0]
         self.assertIn("not a strict geometric template", prompt)
         self.assertIn("approach MUST be uncertain", prompt)
+
+    def test_original_pdf_visual_examples_are_composed_with_candidate(self):
+        self.assertTrue(REFERENCE_IMAGE.is_file())
+        chart = render_candidate_chart(
+            [{"time": f"2026-01-{i:02d} 00:00:00", "open": 100+i,
+              "high": 104+i, "low": 98+i, "close": 102+i}
+             for i in range(1, 25)],
+            {"created": "2026-01-09 00:00:00", "origin_start": "2026-01-07 00:00:00",
+             "origin_end": "2026-01-09 00:00:00", "low": 104, "high": 111,
+             "tf": "H1", "direction": "DEMAND"},
+        )
+        combined = compose_pdf_reference(chart)
+        self.assertTrue(combined.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+        with __import__("PIL.Image", fromlist=["Image"]).open(__import__("io").BytesIO(combined)) as image:
+            self.assertGreater(image.height, 700)
+            self.assertGreaterEqual(image.width, 800)
 
     def test_reference_is_loaded_from_repository(self):
         reference = load_strategy_reference()

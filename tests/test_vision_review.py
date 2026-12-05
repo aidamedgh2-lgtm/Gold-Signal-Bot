@@ -48,6 +48,14 @@ class VisionReviewTests(unittest.TestCase):
                 "evidence": "x", "unknown_reason": "",
             })
 
+    def test_numeric_string_confidence_is_normalized(self):
+        result = validate_visual_result({
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree",
+            "confidence": "0.91", "evidence": "x", "unknown_reason": "",
+        })
+        self.assertEqual(result["confidence"], 0.91)
+
     def test_invalid_confidence_is_rejected(self):
         with self.assertRaises(ValueError):
             validate_visual_result({

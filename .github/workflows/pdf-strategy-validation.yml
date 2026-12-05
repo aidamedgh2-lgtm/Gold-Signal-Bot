@@ -74,6 +74,10 @@ jobs:
           GOLD_TICK_SIZE: ""
           PDF_COST_PER_SIDE: ""
         run: python -m backtest.visual_replay
+      - name: Compare weekly trend alignment against countertrend candidates
+        env:
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+        run: python -m backtest.weekly_trend_experiment
       - name: Upload historical evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -59,7 +59,7 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
     opposite = "SUPPLY" if zone["direction"] == "DEMAND" else "DEMAND"
     possible = []
     for candidate in candidates:
-        if candidate.get("status") != "VISUAL_REVIEW_AGREED" or candidate.get("direction") != opposite:
+        if candidate.get("status") not in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED") or candidate.get("direction") != opposite:
             continue
         created_open = str(candidate.get("origin_end") or candidate.get("origin_start", ""))
         if not created_open:
@@ -157,7 +157,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
     """
     candidates_by_tf: dict[str, list[Mapping]] = {}
     for row in records:
-        if row.get("status") == "VISUAL_REVIEW_AGREED" and row.get("direction") in ("DEMAND", "SUPPLY"):
+        if row.get("status") in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED") and row.get("direction") in ("DEMAND", "SUPPLY"):
             candidates_by_tf.setdefault(str(row["tf"]), []).append(row)
 
     current_candidates = [row for rows in candidates_by_tf.values() for row in rows]
@@ -184,6 +184,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "evidence": row.get("review_evidence", ""),
             "unknown_reason": row.get("unknown_reason", ""),
             "review_independent": row.get("review_independent") is True,
+            "review_status": row.get("status"),
             "zone_boundary_agreement": row.get("zone_boundary_agreement", "uncertain"),
         }
         # Target history must be drawn from candles already closed at the

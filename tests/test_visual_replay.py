@@ -3,6 +3,8 @@ import io
 import urllib.error
 import importlib.util
 import json
+import os
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -90,13 +92,20 @@ class ReplayEvidenceAttachmentTests(unittest.TestCase):
 
 class VisualReplayFetchTests(unittest.TestCase):
     def setUp(self):
-        # Network tests mock Twelve Data responses; provide a dummy key so the
-        # production missing-key guard does not short-circuit the mocked request.
+        # Keep mocked network tests isolated from persistent market-data snapshots.
+        self._cache_tmp = tempfile.TemporaryDirectory()
+        self._original_cache_dir = os.environ.get("HISTORICAL_DATA_CACHE_DIR")
+        os.environ["HISTORICAL_DATA_CACHE_DIR"] = self._cache_tmp.name
         self._original_api_key = visual_replay.KEY
         visual_replay.KEY = "test-api-key"
 
     def tearDown(self):
         visual_replay.KEY = self._original_api_key
+        if self._original_cache_dir is None:
+            os.environ.pop("HISTORICAL_DATA_CACHE_DIR", None)
+        else:
+            os.environ["HISTORICAL_DATA_CACHE_DIR"] = self._original_cache_dir
+        self._cache_tmp.cleanup()
 
     def _values(self, now, invalid=False):
         delta = dt.timedelta(minutes=15)

@@ -33,6 +33,26 @@ class VisualReviewClassificationTests(unittest.TestCase):
         )
         self.assertEqual(status, "REVIEW_UNAVAILABLE")
 
+    def test_gemini_single_provider_assessment_is_accepted_but_not_independent(self):
+        status = visual_replay.classify_visual_review(
+            {"departure": "sharp", "detector_provider": "gemini",
+             "detector_model": "gemini-3.5-flash-lite"},
+            {"review_independent": False, "vision_provider": "gemini",
+             "vision_model": "gemini-3.5-flash-lite", "departure": "sharp",
+             "zone_readability": "clear", "zone_boundary_agreement": "agree"},
+        )
+        self.assertEqual(status, "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+
+    def test_gemini_single_provider_disagreement_is_not_approved(self):
+        status = visual_replay.classify_visual_review(
+            {"departure": "sharp", "detector_provider": "gemini",
+             "detector_model": "gemini-3.5-flash-lite"},
+            {"review_independent": False, "vision_provider": "gemini",
+             "vision_model": "gemini-3.5-flash-lite", "departure": "diagonal",
+             "zone_readability": "clear", "zone_boundary_agreement": "agree"},
+        )
+        self.assertEqual(status, "GEMINI_SINGLE_PROVIDER_DISAGREES")
+
     def test_successful_independent_disagreement_is_counted(self):
         status = visual_replay.classify_visual_review(
             {"departure": "sharp"},

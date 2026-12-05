@@ -220,6 +220,14 @@ def summarize_replay_execution(outcomes: Sequence[Mapping]) -> dict:
         "visual_candidates_agreed": len(outcomes),
         "complete_scores": sum(e.get("score") is not None for e in evaluations),
         "score_9_or_10": len(eligible),
+        "blocker_counts": {
+            blocker: sum(1 for row in evaluations if blocker in row.get("blockers", []))
+            for blocker in sorted({b for row in evaluations for b in row.get("blockers", [])})
+        },
+        "primary_reason_counts": {
+            reason: sum(1 for row in evaluations if row.get("reason") == reason)
+            for reason in sorted({row.get("reason") for row in evaluations if row.get("reason")})
+        },
         "m15_confirmed_setups": sum(1 for row in outcomes if row.get("m15_confirmation", {}).get("confirmed")),
         "m15_confirmation_missing": sum(1 for row in outcomes if not row.get("m15_confirmation", {}).get("confirmed")),
         "simulated_setups": len(simulations),

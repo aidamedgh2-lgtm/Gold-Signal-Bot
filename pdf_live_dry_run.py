@@ -120,6 +120,7 @@ def main() -> None:
             review.get("review_independent") is True
             and review["departure"] == item["departure"]
             and review["zone_readability"] == "clear"
+            and review.get("zone_boundary_agreement") == "agree"
         )
         reviewed.append({
             **item, "status": "VISUAL_REVIEW_AGREED" if agrees else "REVIEW_DISAGREES",

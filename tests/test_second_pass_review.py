@@ -90,6 +90,13 @@ class SecondPassReviewTests(unittest.TestCase):
         self.assertFalse(result["review_independent"])
         self.assertEqual(result["error"], "review_model_matches_detector_model")
 
+    def test_unavailable_review_helper_is_fail_closed(self):
+        from services.second_pass_review import unavailable_review
+        result = unavailable_review("provider quota exhausted")
+        self.assertFalse(result["review_independent"])
+        self.assertEqual(result["vision_provider"], "unavailable")
+        self.assertEqual(result["error"], "provider quota exhausted")
+
     def test_unknown_detector_provider_fails_closed(self):
         zone = dict(self.zone, detector_provider="unknown")
         result = assess_candidate_second_pass(self.bars, zone, gemini_api_key="g", openrouter_api_key="o")

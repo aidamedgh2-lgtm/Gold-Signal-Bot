@@ -4,6 +4,7 @@ Vision identifies the complete base/zone rectangle; software maps its pixel
 bounds to OHLC chart coordinates and candle times without inventing prices.
 """
 import io
+import json
 import math
 from PIL import Image
 from services.vision_provider import generate_json_with_fallback
@@ -209,6 +210,8 @@ def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-l
         "illustrations only when judging a completed approach. Explain visible "
         "evidence and return no zone when the example's underlying characteristics "
         "are absent. Do not infer unseen timeframes from this single chart.\\n\\n"
+        "LABELLED PDF EXAMPLE METADATA (use as calibration labels, not price data):\\n"
+        + _load_visual_examples() + "\\n\\n"
         "GOVERNING PDF STRATEGY REFERENCE:\\n" + _load_reference()
     )
     schema = {
@@ -237,6 +240,37 @@ def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-l
         zone["detector_provider"] = detector_provider
         zone["detector_model"] = payload.get("_vision_model", model)
     return zones
+
+def _load_visual_examples():
+    """Load source-labelled example descriptions without inventing chart prices."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "golden_cases"
+    manifest_path = root / "manifest.json"
+    annotations_path = root / "visual_annotations.json"
+    if not manifest_path.is_file() or not annotations_path.is_file():
+        raise RuntimeError("PDF-labelled visual examples are missing")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    annotations = json.loads(annotations_path.read_text(encoding="utf-8"))
+    cases = []
+    for item in manifest.get("cases", []):
+        cases.append({
+            key: item[key] for key in (
+                "case_id", "criterion", "source_pages", "visual_reference",
+                "expected_class", "expected_points", "expected_matching_frame_count",
+                "expected_behavior", "label_status", "unresolved",
+            ) if key in item
+        })
+    labels = []
+    for item in annotations.get("annotations", []):
+        labels.append({
+            key: item[key] for key in (
+                "case_id", "source_page", "role", "timeframe_label",
+                "expected_class", "expected_points", "status", "evidence",
+            ) if key in item
+        })
+    return json.dumps({"source_cases": cases, "visual_labels": labels},
+                      ensure_ascii=False, separators=(",", ":"))
+
 
 def _load_reference():
     from pathlib import Path

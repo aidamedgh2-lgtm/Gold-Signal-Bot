@@ -85,16 +85,50 @@ def hierarchical_mtf_points(aligned_timeframes: Iterable[str]) -> int:
     return 0
 
 
+def _positive_range(value, name):
+    if value is None:
+        return None
+    number = _finite_number(value, name)
+    if number <= 0:
+        raise ValueError(f"{name} must be positive")
+    return number
+
+
+def zone_tolerance(range_a: float, range_b: float, alpha: float,
+                   method: str = "mean") -> float:
+    """Return a symmetric gap allowance from the two zones' final base candles.
+
+    The range is High-Low of the last candle in the visually identified base,
+    immediately before the departure. Alpha is a calibration parameter, not a
+    PDF-defined constant. 'min' is conservative; 'mean' is less restrictive.
+    """
+    a = _positive_range(range_a, "reference range A")
+    b = _positive_range(range_b, "reference range B")
+    factor = _finite_number(alpha, "tolerance alpha")
+    if not 0 <= factor <= 1:
+        raise ValueError("tolerance alpha must be between 0 and 1")
+    if method == "min":
+        scale = min(a, b)
+    elif method == "mean":
+        scale = (a + b) / 2.0
+    else:
+        raise ValueError("tolerance method must be 'min' or 'mean'")
+    return factor * scale
+
+
 def matching_lower_timeframes(parent_tf: str, parent_zone: Mapping,
                               candidates_by_tf: Mapping[str, Sequence[Mapping]],
-                              tolerance: float = 0.0) -> dict:
-    """Find the largest same-price cluster across any distinct timeframes.
+                              tolerance: float | None = None,
+                              tolerance_alpha: float = 0.0,
+                              tolerance_method: str = "mean") -> dict:
+    """Find the largest common-price cluster across distinct timeframes.
 
-    Each timeframe contributes at most once. A candidate must represent the
-    same zone type and have a visually agreed, directional origin impulse.
-    Zones are aligned when their intervals share a common price after applying
-    the caller-supplied tolerance (split equally across interval boundaries).
-    No timeframe adjacency or parent/lower hierarchy is required.
+    AI-reviewed zones are compared only with the same supply/demand direction.
+    When tolerance_alpha > 0, each candidate cluster gets a pair-range-based
+    allowance derived from the High-Low range of each timeframe's final base
+    candle. A single common price must remain after the allowance; chained
+    pairwise overlaps do not count. The default alpha remains zero until
+    historical calibration establishes a defensible setting.
     """
     if parent_tf not in TIMEFRAME_ORDER:
         raise ValueError(f"unknown parent timeframe: {parent_tf}")
@@ -102,11 +136,16 @@ def matching_lower_timeframes(parent_tf: str, parent_zone: Mapping,
     high = _finite_number(parent_zone["high"], "zone high")
     direction = parent_zone.get("direction")
     departure = parent_zone.get("departure", parent_zone.get("detector_departure"))
-    tol = _finite_number(tolerance, "tolerance")
+    alpha = _finite_number(tolerance_alpha, "tolerance alpha")
+    if not 0 <= alpha <= 1:
+        raise ValueError("tolerance alpha must be between 0 and 1")
+    fixed_tolerance = None if tolerance is None else _finite_number(tolerance, "tolerance")
+    if fixed_tolerance is not None and fixed_tolerance < 0:
+        raise ValueError("tolerance cannot be negative")
+    if tolerance_method not in ("min", "mean"):
+        raise ValueError("tolerance method must be 'min' or 'mean'")
     if direction not in ("DEMAND", "SUPPLY") or low >= high:
         raise ValueError("invalid parent zone")
-    if tol < 0:
-        raise ValueError("tolerance cannot be negative")
     if departure not in ("sharp", "diagonal", "sideways", "uncertain"):
         raise ValueError("parent departure classification missing or invalid")
     if departure in ("sideways", "uncertain"):
@@ -114,14 +153,16 @@ def matching_lower_timeframes(parent_tf: str, parent_zone: Mapping,
             "eligible": False, "rejection_reason": "parent_departure_not_directional",
             "aligned_timeframes": [], "matched_lower_timeframes": [],
             "matched_timeframes": [], "points": 0, "common_price_range": None,
+            "tolerance": 0.0, "tolerance_method": tolerance_method,
         }
 
-    # Keep the parent candidate fixed, then collect independently detected
-    # zones from every other timeframe (larger or smaller than the parent).
-    intervals = {parent_tf: [(low - tol / 2.0, high + tol / 2.0)]}
+    parent_range = _positive_range(parent_zone.get("reference_candle_range"),
+                                   "parent reference candle range")
+    groups = {}
     for tf, rows in candidates_by_tf.items():
         if tf not in TIMEFRAME_ORDER or tf == parent_tf:
             continue
+        accepted = []
         for candidate in rows:
             if candidate.get("direction") != direction:
                 continue
@@ -134,35 +175,63 @@ def matching_lower_timeframes(parent_tf: str, parent_zone: Mapping,
             c_high = _finite_number(candidate["high"], "candidate high")
             if c_low >= c_high:
                 continue
-            intervals.setdefault(tf, []).append((c_low - tol / 2.0, c_high + tol / 2.0))
+            c_range = _positive_range(candidate.get("reference_candle_range"),
+                                      "candidate reference candle range")
+            accepted.append((c_low, c_high, c_range))
+        if accepted:
+            groups[tf] = accepted
 
-    # Sweep all interval endpoints. A timeframe is counted once wherever at
-    # least one of its independently reviewed zones covers the same price.
-    endpoints = sorted({point for rows in intervals.values() for interval in rows for point in interval})
+    ordered_tfs = sorted(groups, key=TIMEFRAME_ORDER.__getitem__)
     best_frames = [parent_tf]
-    best_range = None
-    for price in endpoints:
-        matched = []
-        for tf, rows in intervals.items():
-            if any(left <= price <= right for left, right in rows):
-                matched.append(tf)
-        if len(matched) > len(best_frames):
-            best_frames = sorted(matched, key=lambda item: TIMEFRAME_ORDER[item])
-            active = []
-            for tf in best_frames:
-                active.extend((left, right) for left, right in intervals[tf]
-                              if left <= price <= right)
-            best_range = (max(left for left, _ in active), min(right for _, right in active))
-        elif len(matched) == len(best_frames) and len(matched) > 1:
-            active = []
-            for tf in matched:
-                active.extend((left, right) for left, right in intervals[tf]
-                              if left <= price <= right)
-            candidate_range = (max(left for left, _ in active), min(right for _, right in active))
-            if best_range is None or candidate_range[1] - candidate_range[0] > best_range[1] - best_range[0]:
-                best_frames = sorted(matched, key=lambda item: TIMEFRAME_ORDER[item])
-                best_range = candidate_range
+    best_range = [low, high]
+    best_tolerance = 0.0
+    selected = []
 
+    def evaluate_selection():
+        nonlocal best_frames, best_range, best_tolerance
+        if not selected:
+            return
+        ranges = [parent_range] + [item[3] for item in selected]
+        if fixed_tolerance is not None:
+            allowance = fixed_tolerance
+        elif alpha > 0 and all(value is not None for value in ranges):
+            if tolerance_method == "min":
+                scale = min(ranges)
+            else:
+                scale = sum(ranges) / len(ranges)
+            allowance = alpha * scale
+        else:
+            # Missing reference-candle evidence never creates a guessed margin.
+            allowance = 0.0
+        half = allowance / 2.0
+        left = max([low - half] + [item[1] - half for item in selected])
+        right = min([high + half] + [item[2] + half for item in selected])
+        if left > right:
+            return
+        frames = [parent_tf] + [item[0] for item in selected]
+        frames.sort(key=TIMEFRAME_ORDER.__getitem__)
+        width = right - left
+        best_width = best_range[1] - best_range[0]
+        if len(frames) > len(best_frames) or (
+            len(frames) == len(best_frames) and width > best_width
+        ):
+            best_frames = frames
+            best_range = [left, right]
+            best_tolerance = allowance
+
+    def search(index):
+        if index >= len(ordered_tfs):
+            evaluate_selection()
+            return
+        # A timeframe with no selected zone is allowed to be skipped.
+        search(index + 1)
+        tf = ordered_tfs[index]
+        for c_low, c_high, c_range in groups[tf]:
+            selected.append((tf, c_low, c_high, c_range))
+            search(index + 1)
+            selected.pop()
+
+    search(0)
     points = 2 if len(best_frames) >= 3 else 1 if len(best_frames) == 2 else 0
     return {
         "eligible": True,
@@ -171,9 +240,33 @@ def matching_lower_timeframes(parent_tf: str, parent_zone: Mapping,
         "matched_lower_timeframes": [tf for tf in best_frames if TIMEFRAME_ORDER[tf] > TIMEFRAME_ORDER[parent_tf]],
         "matched_timeframes": best_frames,
         "points": points,
-        "common_price_range": list(best_range) if best_range else [low, high],
-        "tolerance": tol,
+        "common_price_range": best_range,
+        "tolerance": best_tolerance,
+        "tolerance_method": "fixed" if fixed_tolerance is not None else tolerance_method,
+        "tolerance_alpha": alpha,
     }
+
+
+def compare_mtf_tolerance_variants(parent_tf: str, parent_zone: Mapping,
+                                   candidates_by_tf: Mapping[str, Sequence[Mapping]],
+                                   alphas=(0.05, 0.10, 0.15),
+                                   methods=("min", "mean")) -> list[dict]:
+    """Diagnostic sweep; never changes the production/default tolerance."""
+    results = []
+    for method in methods:
+        for alpha in alphas:
+            result = matching_lower_timeframes(
+                parent_tf, parent_zone, candidates_by_tf,
+                tolerance_alpha=alpha, tolerance_method=method,
+            )
+            results.append({
+                "method": method, "alpha": float(alpha),
+                "points": result["points"],
+                "aligned_timeframes": result["aligned_timeframes"],
+                "common_price_range": result["common_price_range"],
+                "tolerance": result["tolerance"],
+            })
+    return results
 
 def _touches(bar: Mapping[str, float], zone_low: float, zone_high: float) -> bool:
     return float(bar["low"]) <= zone_high and float(bar["high"]) >= zone_low

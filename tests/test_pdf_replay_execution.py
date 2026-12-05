@@ -16,7 +16,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
                 "detector_departure": "sharp", "review_departure": "sharp",
                 "approach": "fast", "readability": "clear",
                 "review_confidence": 0.95, "review_evidence": "clear",
-                "unknown_reason": "", "review_independent": True, "zone_boundary_agreement": "agree", "review_independent": True,
+                "unknown_reason": "", "review_independent": True, "zone_boundary_agreement": "agree", "review_independent": True, "zone_boundary_agreement": "agree",
             },
             {
                 "tf": "M15", "status": "VISUAL_REVIEW_AGREED", "direction": "DEMAND",

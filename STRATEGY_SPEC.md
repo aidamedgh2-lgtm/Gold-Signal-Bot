@@ -38,3 +38,7 @@ Source: user's original 143-page PDF, «المضغوط (1).pdf». See [STRATEGY_
 - No broker order execution.
 - GitHub Actions schedules are best-effort, not guaranteed always-on 24/5 monitoring.
 - Keep trade signals gated until zone detection and all six criteria pass criterion-level golden-case validation.
+
+## Visual calibration example from the source PDF
+Pages 81–88 show an EURAUD Demand example analyzed MN1 → W1 → D1. The author drops MN1 when the zone is not clearly drawable, then uses approximate W1/D1 alignment, waits for the return, and describes an initial reaction of about 100 instrument points followed by roughly 600 points overall. This is a flexible visual reference, not a mandatory template or a guaranteed outcome. Do not require every candidate to reproduce the same timeframe stack, geometry, candle sequence, point reaction, or extension. Do not award points merely for resembling the example; score all six criteria from each candidate's own evidence. The example does not establish a complete six-criterion score or validated entry/stop/target.
+

@@ -71,8 +71,9 @@ jobs:
           REPLAY_DAYS: "60"
           REPLAY_SNAPSHOTS: "12"
           PDF_TARGET_POLICY: first_reached_opposing_zone
-          GOLD_TICK_SIZE: ""
-          PDF_COST_PER_SIDE: ""
+          GOLD_TICK_SIZE: "0.01"
+          PDF_COST_PER_SIDE: "0.16"
+          PDF_COST_PER_SIDE_STRESS: "0.32"
         run: python -m backtest.visual_replay
       - name: Compare weekly trend alignment against countertrend candidates
         env:

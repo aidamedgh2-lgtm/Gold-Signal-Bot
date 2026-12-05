@@ -161,6 +161,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
             ]}, "2026-01-03 23:00:00", "first_reached_opposing_zone",
         )
         self.assertEqual(selected["origin_start"], "2026-01-02 12:00:00")
+        self.assertEqual([item["low"] for item in selected["target_levels"]], [103.0, 105.0])
 
     def test_target_path_skips_initial_departure_candles_that_overlap_origin_zone(self):
         demand = {

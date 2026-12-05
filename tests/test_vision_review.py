@@ -32,6 +32,47 @@ class VisionReviewTests(unittest.TestCase):
         self.assertEqual(result["zone_readability"], "unclear")
         self.assertEqual(result["zone_boundary_agreement"], "uncertain")
 
+    def test_six_criteria_keep_unseen_values_unknown(self):
+        result = validate_visual_result({
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree",
+            "criteria": {
+                "departure": 2, "risk_reward": 2, "multi_timeframe": None,
+                "visits": 1, "duration": None, "approach": 1,
+            },
+            "criterion_evidence": {
+                "departure": "Steep departure is visible.", "risk_reward": "Visible entry, stop and target.",
+                "multi_timeframe": "", "visits": "One visible return.", "duration": "",
+                "approach": "Direct impulsive return is visible.",
+            },
+            "criterion_unknown_reason": {
+                "departure": "", "risk_reward": "", "multi_timeframe": "No aligned timeframe panel.",
+                "visits": "", "duration": "Base duration cannot be verified from this crop.", "approach": "",
+            },
+            "confidence": 0.9, "evidence": "Chart evidence.", "unknown_reason": "",
+        })
+        self.assertEqual(result["criteria"]["departure"], 2)
+        self.assertEqual(result["criteria"]["risk_reward"], 2)
+        self.assertIsNone(result["criteria"]["multi_timeframe"])
+        self.assertIsNone(result["criteria"]["duration"])
+        self.assertTrue(result["criterion_unknown_reason"]["duration"])
+
+    def test_points_without_criterion_specific_evidence_become_unknown(self):
+        result = validate_visual_result({
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree",
+            "criteria": {
+                "departure": 2, "risk_reward": 2, "multi_timeframe": 2,
+                "visits": 2, "duration": 1, "approach": 1,
+            },
+            "criterion_evidence": {key: "" for key in (
+                "departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach"
+            )},
+            "criterion_unknown_reason": {},
+            "confidence": 0.9, "evidence": "No criterion-specific evidence.", "unknown_reason": "",
+        })
+        self.assertTrue(all(value is None for value in result["criteria"].values()))
+
     def test_invalid_labels_are_rejected(self):
         with self.assertRaises(ValueError):
             validate_visual_result({

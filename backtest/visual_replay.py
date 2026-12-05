@@ -610,12 +610,16 @@ def main():
     # Full scoring and forward simulation are wired here. Unknown inputs remain blocked.
     tick_raw = os.getenv("GOLD_TICK_SIZE", "").strip()
     cost_raw = os.getenv("PDF_COST_PER_SIDE", "").strip()
+    stop_buffer_raw = os.getenv("PDF_STOP_BUFFER_MIN", "").strip()
     tick_size = float(tick_raw) if tick_raw else None
     cost_per_side = float(cost_raw) if cost_raw else None
+    stop_buffer_min = float(stop_buffer_raw) if stop_buffer_raw else None
     if tick_size is not None and (not math.isfinite(tick_size) or tick_size <= 0):
         raise SystemExit("GOLD_TICK_SIZE must be finite and positive")
     if cost_per_side is not None and (not math.isfinite(cost_per_side) or cost_per_side < 0):
         raise SystemExit("PDF_COST_PER_SIDE must be finite and non-negative")
+    if stop_buffer_min is not None and (not math.isfinite(stop_buffer_min) or stop_buffer_min <= 0):
+        raise SystemExit("PDF_STOP_BUFFER_MIN must be finite and positive")
     target_policy = os.getenv("PDF_TARGET_POLICY", "unresolved").strip()
     if target_policy not in ("unresolved", "first_reached_opposing_zone"):
         raise SystemExit("Unsupported PDF_TARGET_POLICY")
@@ -647,6 +651,7 @@ def main():
                 records=checkpoint_records, closed_bars_by_tf=closed_by_tf,
                 future_m15_bars=histories["M15"], checkpoint_time=checkpoint_text,
                 tick_size=tick_size, cost_per_side=scenario_cost,
+                stop_buffer_min=stop_buffer_min,
                 target_policy=target_policy,
                 mtf_tolerance_alpha=MTF_TOLERANCE_ALPHA,
                 mtf_tolerance_method=MTF_TOLERANCE_METHOD,
@@ -702,9 +707,10 @@ def main():
     execution_summary["independent_ai_assessment_ready"] = agreement_feedback["pipeline_readiness"]["independent_six_criterion_ai_assessment_available"]
     execution_summary.update({
         "target_policy": target_policy, "tick_size": tick_size,
-        "cost_per_side": cost_per_side, "execution_timeframe": "M15",
+        "cost_per_side": cost_per_side, "stop_buffer_min": stop_buffer_min,
+        "execution_timeframe": "M15",
         "price_data": "Twelve Data XAU/USD reference feed, not HFM XAUUSDc quotes",
-        "cost_model_note": "Baseline uses half of HFM published minimum Cent XAUUSD spread per side; stress scenario doubles that spread. Variable historical spread and slippage are unavailable, so results are proxy estimates, not broker-exact.",
+        "cost_model_note": "Baseline uses half of HFM published minimum Cent XAUUSD spread per side; stress scenario doubles that spread. Variable historical spread and slippage are unavailable, so results are proxy estimates, not broker-exact. Stop-buffer floor is configured separately and remains identical across cost scenarios.",
     })
     (OUT / "execution.json").write_text(
         json.dumps({"summary": execution_summary, "setups": execution_outcomes, "scenarios": scenario_results},

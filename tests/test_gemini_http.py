@@ -50,9 +50,9 @@ class GeminiClientTests(unittest.TestCase):
 
     def test_fresh_review_bypasses_memory_and_disk_caches(self):
         response = {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]}
-        with patch.dict(os.environ, {"VISION_CACHE_BYPASS": "1"}), \\
-             patch("services.gemini_http.urllib.request.urlopen",
-                   return_value=FakeResponse(response)) as mocked:
+        with patch.dict(os.environ, {"VISION_CACHE_BYPASS": "1"}):
+            with patch("services.gemini_http.urllib.request.urlopen",
+                       return_value=FakeResponse(response)) as mocked:
             first = generate_json("fresh prompt", b"fresh chart", {"type": "object"}, "key", "model")
             second = generate_json("fresh prompt", b"fresh chart", {"type": "object"}, "key", "model")
         self.assertEqual(first, {"ok": True})

@@ -138,9 +138,14 @@ class ChartDetectorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             map_normalized_bbox_to_market([0.01, 0.3, 0.4, 0.4], CAL, BARS)
 
-    def test_malformed_or_unordered_bbox_is_rejected(self):
+    def test_reversed_bbox_corners_are_normalized_without_changing_zone(self):
+        forward = map_normalized_bbox_to_market([0.2, 0.3, 0.4, 0.4], CAL, BARS)
+        reversed_corners = map_normalized_bbox_to_market([0.4, 0.4, 0.2, 0.3], CAL, BARS)
+        self.assertEqual(reversed_corners, forward)
+
+    def test_zero_area_bbox_is_rejected(self):
         with self.assertRaises(ValueError):
-            map_normalized_bbox_to_market([0.4, 0.3, 0.2, 0.4], CAL, BARS)
+            map_normalized_bbox_to_market([0.2, 0.3, 0.2, 0.4], CAL, BARS)
 
     def test_unknown_departure_is_not_scored(self):
         result = validate_zone_result({"zones": [{

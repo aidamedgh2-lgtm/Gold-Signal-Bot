@@ -193,6 +193,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "review_status": row.get("status"),
             "zone_boundary_agreement": row.get("zone_boundary_agreement", "uncertain"),
         }
+        ai_assessment = row.get("ai_assessment")
         # Target history must be drawn from candles already closed at the
         # checkpoint. future_m15_bars is strictly post-checkpoint execution
         # data and can never prove that an opposing zone was reached earlier.
@@ -265,6 +266,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "target_origin": target.get("origin_start") if target else None,
             "evaluation": evaluation,
             "m15_confirmation": confirmation,
+            "ai_assessment": ai_assessment,
             "stop_buffer": stop_buffer,
             "simulation": simulation,
         })

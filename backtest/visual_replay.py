@@ -303,15 +303,15 @@ def main():
         histories, count, replay_start=replay_start, replay_end=replay_end
     )
     records = []
-    ai_quota_blocked = False
+    ai_provider_blocked = False
     for checkpoint_index, point in enumerate(checkpoints, 1):
         print(f"Checkpoint {checkpoint_index}/{count}: {point.isoformat()}")
         for interval, label, _delta in TFS:
-            if ai_quota_blocked:
+            if ai_provider_blocked:
                 records.append({
                     "checkpoint": checkpoint_index, "time_utc": point.isoformat(),
-                    "tf": label, "status": "AI_QUOTA_BLOCKED",
-                    "error": "Skipped after provider returned a quota/rate-limit response",
+                    "tf": label, "status": "AI_PROVIDER_BLOCKED",
+                    "error": "Skipped after the independent vision reviewer became unavailable",
                 })
                 continue
             available = [
@@ -346,6 +346,9 @@ def main():
                     )
                     review_status = classify_visual_review(zone, review)
                     agreed = review_status == "VISUAL_REVIEW_AGREED"
+                    if review_status == "REVIEW_UNAVAILABLE":
+                        ai_provider_blocked = True
+                        print("Independent visual reviewer unavailable; stopping further AI reviews and marking replay incomplete.")
                     origin_index = next(
                         (i for i, bar in enumerate(available)
                          if bar["time"] == (zone.get("origin_end") or zone["origin_start"])),
@@ -440,8 +443,8 @@ def main():
                         or "GEMINI_BUDGET_EXHAUSTED" in message
                         or "OPENROUTER_BUDGET_EXHAUSTED" in message
                         or "VISION_TOTAL_BUDGET_EXHAUSTED" in message):
-                    ai_quota_blocked = True
-                    print("AI quota circuit breaker activated; remaining checkpoints will be recorded as blocked.")
+                    ai_provider_blocked = True
+                    print("AI provider circuit breaker activated; remaining checkpoints will be recorded as blocked.")
 
     # Only zones independently approved against the PDF reference may
     # participate in cross-timeframe matching or tolerance calibration.
@@ -668,7 +671,7 @@ def main():
             + (["Win rate", "Profit factor", "Net R"] 
                if execution_summary["performance"]["closed_trades"] == 0 else [])
         ),
-        "ai_quota_blocked": ai_quota_blocked,
+        "ai_provider_blocked": ai_provider_blocked,
         "warning": execution_summary["warning"],
     }
     (OUT / "summary.json").write_text(
@@ -681,7 +684,7 @@ def main():
         )
     if ai_quota_blocked:
         raise SystemExit(
-            "Replay incomplete: all configured vision providers were unavailable; evidence was saved."
+            "Replay incomplete: independent vision review became unavailable; evidence was saved."
         )
 
 

@@ -38,8 +38,8 @@ jobs:
           python -m unittest discover -s tests -v
 
   historical-replay:
-    # Run historical replay only for the explicitly approved validation branch.
-    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'validate/multicandle-zone-target-fix' }}
+    # Historical market-data replay is opt-in; enable repository variable PDF_HISTORICAL_REPLAY_ENABLED=true only after strategy edits are frozen.
+    if: ${{ vars.PDF_HISTORICAL_REPLAY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

@@ -105,6 +105,38 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.assertEqual(h4["target_origin"], prior_target["origin_start"])
         self.assertEqual(h4["evaluation"]["status"], "eligible")
 
+    def test_gemini_single_provider_candidate_is_scored_and_keeps_non_independent_label(self):
+        records = [dict(row) for row in self.records]
+        records[0]["status"] = "GEMINI_SINGLE_PROVIDER_ACCEPTED"
+        records[0]["review_independent"] = False
+        prior_target = dict(records[2])
+        prior_target["status"] = "GEMINI_SINGLE_PROVIDER_ACCEPTED"
+        prior_target["review_independent"] = False
+        outcomes = evaluate_replay_checkpoint(
+            records=records[:2], closed_bars_by_tf=self.closed,
+            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+            historical_candidate_records=[prior_target],
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertEqual(h4["target_origin"], prior_target["origin_start"])
+        self.assertEqual(h4["evaluation"]["status"], "eligible")
+        self.assertFalse(h4["evaluation"]["visual_review"]["review_independent"])
+
+    def test_gemini_disagreement_and_unavailable_records_are_not_execution_candidates(self):
+        records = [dict(row) for row in self.records]
+        records[0]["status"] = "GEMINI_SINGLE_PROVIDER_DISAGREES"
+        records[1]["status"] = "REVIEW_UNAVAILABLE"
+        outcomes = evaluate_replay_checkpoint(
+            records=records, closed_bars_by_tf=self.closed,
+            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+        )
+        self.assertNotIn("H4", [row["timeframe"] for row in outcomes])
+        self.assertNotIn("M15", [row["timeframe"] for row in outcomes])
+
     def test_missing_cost_blocks_simulation_not_score(self):
         outcomes = evaluate_replay_checkpoint(
             records=self.records, closed_bars_by_tf=self.closed,

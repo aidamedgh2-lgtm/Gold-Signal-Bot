@@ -17,9 +17,9 @@ from services.gemini_http import generate_json as generate_gemini_json, request_
 _TOTAL_REQUESTS = 0
 _TOTAL_BUDGET = max(1, int(os.environ.get("VISION_MAX_TOTAL_REQUESTS", "280")))
 _OPENROUTER_REQUESTS = 0
-_OPENROUTER_BUDGET = max(1, int(os.environ.get("OPENROUTER_MAX_REQUESTS", "30")))
+_OPENROUTER_BUDGET = max(1, int(os.environ.get("OPENROUTER_MAX_REQUESTS", "48")))
 _DISABLED_PROVIDERS = set()
-_OPENROUTER_MODEL_DEFAULT = "openrouter/free"
+_OPENROUTER_MODEL_DEFAULT = "nvidia/nemotron-3.5-super-vl:free"
 
 
 def provider_usage():
@@ -82,6 +82,7 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
         raise RuntimeError("OPENROUTER_API_KEY is missing")
     body = {
         "model": model,
+        "provider": {"options": {"chat_template_kwargs": {"enable_thinking": false}}},
         "messages": [{
             "role": "user",
             "content": [
@@ -93,7 +94,7 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
         }],
         "response_format": {"type": "json_object"},
         "temperature": 0.2,
-        "max_tokens": 1200,
+        "max_tokens": 1600,
     }
     request = urllib.request.Request(
         "https://openrouter.ai/api/v1/chat/completions",

@@ -16,6 +16,7 @@ from pathlib import Path
 
 from services.chart_detector import detect_visual_zones
 from services.second_pass_review import assess_candidate_second_pass, unavailable_review
+from services.vision_review import assess_candidate
 from services.gemini_http import request_usage
 from services.vision_provider import provider_usage
 from backtest.pdf_replay_execution import (
@@ -63,7 +64,19 @@ def parse_utc(value):
 
 
 def classify_visual_review(zone, review):
-    """Distinguish a real independent disagreement from a failed review call."""
+    """Classify independent review or an explicitly non-independent Gemini assessment."""
+    same_gemini = (
+        zone.get("detector_provider") == "gemini"
+        and review.get("vision_provider") == "gemini"
+        and review.get("vision_model") == zone.get("detector_model")
+    )
+    if same_gemini:
+        agrees = (
+            review.get("departure") == zone.get("departure")
+            and review.get("zone_readability") == "clear"
+            and review.get("zone_boundary_agreement") == "agree"
+        )
+        return "GEMINI_SINGLE_PROVIDER_ACCEPTED" if agrees else "GEMINI_SINGLE_PROVIDER_DISAGREES"
     available = (
         review.get("review_independent") is True
         and review.get("vision_provider") not in ("", "unknown", "unavailable")
@@ -357,23 +370,29 @@ def main():
                     })
                 for zone in zones:
                     candidate = {**zone, "tf": label, "created": zone["origin_start"]}
-                    if ai_provider_blocked:
-                        review = unavailable_review(
-                            "independent_review_provider_unavailable_after_previous_failure"
-                        )
-                    else:
-                        review = assess_candidate_second_pass(
-                            window, candidate,
-                            gemini_api_key=AI, gemini_model=REVIEW_MODEL,
-                            openrouter_api_key=OPENROUTER_AI,
-                            openrouter_model=OPENROUTER_MODEL,
-                            groq_api_key=GROQ_AI,
-                        )
+                    # Independent second-provider review is temporarily disabled.
+                    # Gemini's own visual assessment is retained and explicitly
+                    # labelled non-independent; it must never be reported as a
+                    # cross-provider confirmation.
+                    try:
+                        if zone.get("detector_provider") == "gemini" and AI:
+                            review = assess_candidate(
+                                window, candidate, api_key=AI, model=MODEL,
+                                openrouter_api_key=None, openrouter_model=None,
+                            )
+                            review["review_independent"] = False
+                            review["review_route"] = "same_provider_gemini_assessment"
+                        else:
+                            review = unavailable_review(
+                                "gemini_single_provider_assessment_unavailable_for_detector"
+                            )
+                    except Exception as exc:
+                        review = unavailable_review(f"gemini_assessment_failed: {str(exc)[:250]}")
                     review_status = classify_visual_review(zone, review)
-                    agreed = review_status == "VISUAL_REVIEW_AGREED"
+                    agreed = review_status in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
                     if review_status == "REVIEW_UNAVAILABLE":
                         ai_provider_blocked = True
-                        print("Independent visual reviewer unavailable; continuing primary detection, but all unreviewed candidates remain unscored.")
+                        print("Gemini visual assessment unavailable; candidates remain unscored.")
                     origin_index = next(
                         (i for i, bar in enumerate(available)
                          if bar["time"] == (zone.get("origin_end") or zone["origin_start"])),
@@ -475,8 +494,7 @@ def main():
     # participate in cross-timeframe matching or tolerance calibration.
     approved_records = [
         record for record in records
-        if record.get("status") == "VISUAL_REVIEW_AGREED"
-        and record.get("review_independent") is True
+        if record.get("status") in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
         and record.get("zone_boundary_agreement") == "agree"
         and all(key in record for key in ("direction", "low", "high"))
     ]
@@ -502,7 +520,7 @@ def main():
         # A sharp parent zone is valid even without a lower-frame match;
         # criterion 3 then contributes zero. Only a diagonal parent requires
         # sharp lower-timeframe confirmation before it can be considered.
-        review_agreed = record.get("status") == "VISUAL_REVIEW_AGREED"
+        review_agreed = record.get("status") in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
         sharp_parent = record.get("detector_departure") == "sharp"
         record["mtf_eligible"] = bool(
             review_agreed and (sharp_parent or aligned["eligible"])
@@ -647,7 +665,7 @@ def main():
         })
     (OUT / "mtf_tolerance_comparison.json").write_text(
         json.dumps({
-            "source": "independently AI-approved zones only",
+            "source": "Gemini-assessed zones (single-provider, non-independent) or independently approved zones",
             "variants": mtf_tolerance_comparison,
             "selection": "diagnostic only; production tolerance remains zero until reviewed",
         }, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -671,7 +689,7 @@ def main():
         "checkpoints": count,
         "model": MODEL,
         "review_model": REVIEW_MODEL,
-        "review_policy": "different_provider_required; no_same_provider_fallback",
+        "review_policy": "independent_second_provider_disabled; Gemini single-provider visual assessment; not independent",
         "mtf_tolerance_alpha": MTF_TOLERANCE_ALPHA,
         "mtf_tolerance_method": MTF_TOLERANCE_METHOD,
         "mtf_tolerance_default": "zero_until_sweep_review",

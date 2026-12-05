@@ -83,7 +83,10 @@ def render_candidate_chart(bars, zone):
         raise ValueError("zone origin range is reversed")
 
     approach_start, approach_end, approach_state = approach_path_window(bars, zone, origin_end)
-    approach_count = approach_end - approach_start + 1
+    # Keep nearby context while marking the exact extreme-to-first-touch segment.
+    panel_start = max(origin_end, approach_start - 3)
+    panel_end = min(len(bars) - 1, approach_end + 3)
+    approach_count = panel_end - panel_start + 1
     # Give long return legs more horizontal pixels instead of compressing
     # corrective candles into an unreadable strip.
     figure_width = min(28, max(14, 0.22 * approach_count))
@@ -97,11 +100,11 @@ def render_candidate_chart(bars, zone):
         (axes[0], bars[origin_window_start:origin_window_end],
          "Origin and departure (complete multi-candle zone shaded)",
          origin_window_start, True),
-        (axes[1], bars[approach_start:approach_end + 1],
-         "Focused return leg: pre-touch extreme to first zone touch"
+        (axes[1], bars[panel_start:panel_end + 1],
+         "Return path: dashed = pre-touch extreme; dotted = first zone touch"
          if approach_state == "first_return"
-         else "Focused return path from pre-touch extreme to latest closed candle",
-         approach_start, False),
+         else "Return not completed: approach criterion cannot yet be scored",
+         panel_start, False),
     ]
     for ax, subset, title, global_start, show_origin_rectangle in panels:
         if not subset:
@@ -121,21 +124,28 @@ def render_candidate_chart(bars, zone):
                 range(len(subset)), closes, linewidth=1.15,
                 marker=".", markersize=3, alpha=0.9,
             )
-            # Explicitly mark the pre-touch extreme and first source-zone touch.
-            ax.axvline(0, linestyle="--", linewidth=0.9, alpha=0.8)
+            # Mark the exact judged segment and retain nearby candles as context.
+            extreme_x = approach_start - global_start
+            ax.axvline(extreme_x, linestyle="--", linewidth=1.0, alpha=0.9)
+            ax.annotate(
+                "pre-touch extreme",
+                xy=(extreme_x, closes[extreme_x]), xytext=(8, 12),
+                textcoords="offset points", fontsize=8,
+            )
             if approach_state == "first_return":
-                ax.axvline(len(subset) - 1, linestyle=":", linewidth=1.1, alpha=0.9)
+                touch_x = approach_end - global_start
+                ax.axvline(touch_x, linestyle=":", linewidth=1.1, alpha=0.9)
                 ax.annotate(
                     "first source-zone touch",
-                    xy=(len(subset) - 1, closes[-1]),
+                    xy=(touch_x, closes[touch_x]),
                     xytext=(-8, 12), textcoords="offset points",
                     ha="right", fontsize=8,
                 )
-            ax.annotate(
-                "pre-touch extreme",
-                xy=(0, closes[0]), xytext=(8, 12),
-                textcoords="offset points", fontsize=8,
-            )
+            else:
+                ax.text(
+                    0.02, 0.96, "NO COMPLETED RETURN — DO NOT SCORE",
+                    transform=ax.transAxes, va="top", fontsize=9,
+                )
         if show_origin_rectangle:
             local_start = origin_start - global_start
             local_end = origin_end - global_start
@@ -210,12 +220,12 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
         "literally; do not import other trading methods.\\n\\n"
         + reference
         + "\\n\\nTASK: inspect the attached XAU/USD chart. The upper panel shows "
-        "the complete candidate zone origin and departure. The lower panel is a "
-        "focused return-leg view: when price has returned, it starts at the last "
-        "pre-touch extreme and ends at the first touch of the source zone; when no "
-        "return has occurred, it shows the path from the pre-touch extreme to the "
-        "latest closed candle. It is intentionally magnified so the return shape "
-        "is not compressed by unrelated candles. Classify only what is visible. "
+        "the complete candidate zone origin and departure. The lower panel shows "
+        "the return path with nearby context; the dashed line marks the last "
+        "pre-touch extreme and the dotted line marks the first touch of the source "
+        "zone. Judge only the segment between those markers. If no first-touch "
+        "marker exists, the return is incomplete and approach MUST be uncertain. "
+        "Do not score an unfinished move toward the zone. Classify only what is visible. "
         "departure: sideways, diagonal, "
         "sharp, uncertain. approach: fast, diagonal, sideways, uncertain. "
         "zone_readability: clear only if the candidate zone boundaries are visually "
@@ -228,11 +238,15 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
         "complete shaded multi-candle base is visually supported and whether the "
         "departure begins from that base. Reject it as unclear if ambiguous. "
         "Sharp means steep/near-vertical visual shape, "
-        "not merely high ATR or a large candle. Fast approach earns the PDF's "
-        "one point only when the return path visibly resembles the 7-or-8 shape "
-        "shown on pages 139-141 and is rocket-like/impulsive into the zone; do not "
-        "award it merely for one large candle or ATR. If the full return path is "
-        "not visible, use uncertain. The big-picture section describes a 100 "
+        "not merely high ATR or a large candle. For criterion 6, fast means a "
+        "visibly steep, direct, impulsive return toward the zone; diagonal means "
+        "a sustained but gradual sloping return; sideways means choppy, oscillating "
+        "or non-directional travel. The 7-or-8 drawing on pages 139-141 is a visual "
+        "illustration of a fast return, not a strict geometric template: do not "
+        "require an exact digit outline, and do not ignore a clearly impulsive return "
+        "solely because its outline differs. Conversely, do not call a gradual or "
+        "choppy return fast. Do not award the point merely for one large candle or "
+        "ATR. The big-picture section describes a 100 "
         "instrument-point one-candle reaction on touch as supporting context; "
         "mention it in evidence only if visible, never turn it into a seventh "
         "score or assume its price conversion. If the chart does not show enough "
@@ -278,7 +292,25 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
 
 def assess_candidate(bars, zone, api_key=None, model=MODEL,
                      openrouter_api_key=None, openrouter_model=None):
-    return review_chart_with_vision(
+    origin_time = zone.get("origin_end", zone.get("created"))
+    times = [bar["time"] for bar in bars]
+    try:
+        origin_end_index = times.index(origin_time)
+    except ValueError as exc:
+        raise ValueError("complete zone origin end is not present in chart data") from exc
+    _anchor, _end, approach_state = approach_path_window(
+        bars, zone, origin_end_index
+    )
+    review = review_chart_with_vision(
         render_candidate_chart(bars, zone), api_key, model, zone=zone,
         openrouter_api_key=openrouter_api_key, openrouter_model=openrouter_model,
     )
+    # Criterion 6 concerns the completed return into the source zone.
+    # A move that has not touched the zone cannot yet be classified.
+    if approach_state != "first_return":
+        review["approach"] = "uncertain"
+        reason = "The price has not yet completed a return to the source zone."
+        review["unknown_reason"] = (
+            (review.get("unknown_reason", "").strip() + " " + reason).strip()
+        )[:300]
+    return review

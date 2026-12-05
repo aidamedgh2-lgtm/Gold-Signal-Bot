@@ -45,21 +45,36 @@ class AgreementTests(unittest.TestCase):
         result = compare_ai_code_assessments(ai, self.code)
         self.assertEqual(result["consensus_bonus"], 0)
 
-    def test_feedback_report_aggregates_recurring_criteria(self):
-        rows = [{
-            "checkpoint": 2, "time_utc": "2026-12-05T10:00:00Z", "tf": "H4",
-            "ai_code_agreement": {
-                "status": "DISAGREEMENT",
-                "differences": [{
+    def test_feedback_report_finds_recurring_criterion(self):
+        rows = []
+        for checkpoint in (2, 3):
+            rows.append({
+                "checkpoint": checkpoint, "tf": "H4",
+                "ai_code_agreement": {"status": "DISAGREEMENT", "differences": [{
                     "criterion": "approach", "ai_result": 1, "code_result": 0,
                     "where": "criteria.approach", "why": "Different visual reading",
                     "resolution": "Review chart segment",
-                }],
-            },
-        }]
+                }]},
+            })
         report = build_agreement_feedback_report(rows)
-        self.assertEqual(report["disagreements_by_criterion"]["approach"], 1)
+        self.assertEqual(report["disagreements_by_criterion"]["approach"], 2)
+        self.assertEqual(report["recurring_review_targets"][0]["criterion"], "approach")
         self.assertFalse(report["learning_policy"]["automatically_changes_model_or_prompts"])
+        self.assertFalse(report["learning_policy"]["fine_tuning_performed"])
+
+    def test_missing_independent_assessment_is_reported(self):
+        report = build_agreement_feedback_report([{"ai_code_agreement": {
+            "status": "NOT_COMPARABLE", "reason": "AI_OR_CODE_CRITERIA_MISSING",
+        }}])
+        self.assertFalse(report["pipeline_readiness"]["independent_six_criterion_ai_assessment_available"])
+        self.assertEqual(report["pipeline_readiness"]["missing_ai_or_code_assessments"], 1)
+
+    def test_single_occurrence_is_not_recurring(self):
+        report = build_agreement_feedback_report([{"ai_code_agreement": {
+            "status": "DISAGREEMENT",
+            "differences": [{"criterion": "visits", "ai_result": 2, "code_result": 1}],
+        }}])
+        self.assertEqual(report["recurring_review_targets"], [])
 
 
 if __name__ == "__main__":

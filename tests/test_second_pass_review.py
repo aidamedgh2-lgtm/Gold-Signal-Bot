@@ -16,7 +16,7 @@ class SecondPassReviewTests(unittest.TestCase):
     def test_gemini_detection_requires_openrouter_reviewer(self, mocked):
         mocked.return_value = {
             "departure": "sharp", "approach": "fast",
-            "zone_readability": "clear", "vision_provider": "openrouter",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree", "vision_provider": "openrouter",
             "vision_model": "nvidia/model:free",
         }
         result = assess_candidate_second_pass(

@@ -126,7 +126,7 @@ def build_checkpoints(histories, n, replay_start=None, replay_end=None):
     return [start + (end - start) * i / (n - 1) for i in range(n)]
 
 
-def fetch(interval, delta, days, now, context_days=0, outputsize=PAGE_SIZE):
+def _fetch_twelvedata(interval, delta, days, now, context_days=0, outputsize=PAGE_SIZE):
     """Fetch every required closed candle using descending cursor pagination."""
     start = now - dt.timedelta(days=days + context_days)
     cursor_end = now
@@ -225,6 +225,29 @@ def fetch(interval, delta, days, now, context_days=0, outputsize=PAGE_SIZE):
     print(f"{interval}: {len(bars)} closed candles across {request_count} request(s)")
     return bars
 
+
+
+def fetch(interval, delta, days, now, context_days=0, outputsize=PAGE_SIZE):
+    """Reuse a validated local Twelve Data snapshot before making API requests."""
+    from services.historical_data_cache import load_snapshot, save_snapshot
+
+    cache_root = Path(os.getenv("HISTORICAL_DATA_CACHE_DIR", ".cache/market-data"))
+    cache_path = cache_root / f"xauusd_{interval}.json"
+    required_start = now - dt.timedelta(days=days + context_days)
+    cached = load_snapshot(
+        cache_path, interval=interval, required_start=required_start,
+        latest_allowed_age=max(delta * 2, dt.timedelta(days=1)),
+        now=now,
+    )
+    if cached is not None:
+        bars = cached
+        print(f"{interval}: reused {len(bars)} cached candles; Twelve Data requests: 0")
+        return bars
+
+    bars = _fetch_twelvedata(interval, delta, days, now, context_days, outputsize)
+    save_snapshot(cache_path, interval=interval, bars=bars, fetched_at=now)
+    print(f"{interval}: saved {len(bars)} candles to {cache_path}")
+    return bars
 
 
 def attach_execution_evidence(records, outcomes):

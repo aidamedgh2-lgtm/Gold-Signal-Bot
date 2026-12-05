@@ -185,6 +185,15 @@ def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-l
         "direction, or origin are unclear, return no zone. No score, entry, stop, "
         "target, forecast, or recommendation. Empty array when no defensible "
         "zone exists.\\n\\n"
+        "VISUAL CALIBRATION: use the EURAUD Demand example on pages 81–88 " 
+        "as a flexible reference for multi-timeframe recognition. Start from " 
+        "the largest useful timeframe and look for the same approximate price " 
+        "area with a compatible impulse on smaller timeframes; skip a timeframe " 
+        "when no clear zone exists there. Do not require the same shape, candle " 
+        "sequence, timeframe stack, 100-point reaction, or 600-point extension. " 
+        "Candidates may be imperfect, smaller, or fail. Detect only what is " 
+        "visible; the example calibrates recognition but awards no points and " 
+        "is not a template to copy.\\n\\n"
         "GOVERNING PDF STRATEGY REFERENCE:\\n" + _load_reference()
     )
     schema = {

@@ -17,6 +17,7 @@ import urllib.request
 from pathlib import Path
 
 from services.chart_detector import detect_visual_zones
+from strategy_fidelity import compare_mtf_tolerance_variants
 from services.second_pass_review import assess_candidate_second_pass
 from services.pdf_strategy_engine import evaluate_pdf_candidate
 from services.m15_confirmation import evaluate_m15_confirmation
@@ -28,6 +29,8 @@ SYMBOL = os.getenv("GOLD_SYMBOL", "XAU/USD")
 MODEL = os.getenv("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
 REVIEW_MODEL = os.getenv("GEMINI_VISION_REVIEW_MODEL", MODEL).strip()
 OPENROUTER_MODEL = os.getenv("OPENROUTER_VISION_MODEL", "openrouter/free")
+MTF_TOLERANCE_ALPHA = float(os.getenv("MTF_TOLERANCE_ALPHA", "0.0"))
+MTF_TOLERANCE_METHOD = os.getenv("MTF_TOLERANCE_METHOD", "mean").strip().lower()
 TIMEFRAMES = [
     ("1month", "MN1"), ("1week", "W1"), ("1day", "D1"),
     ("4h", "H4"), ("1h", "H1"), ("15min", "M15"),
@@ -114,7 +117,8 @@ def main() -> None:
             openrouter_model=OPENROUTER_MODEL,
         )
         agrees = (
-            review["departure"] == item["departure"]
+            review.get("review_independent") is True
+            and review["departure"] == item["departure"]
             and review["zone_readability"] == "clear"
         )
         reviewed.append({
@@ -157,6 +161,11 @@ def main() -> None:
             candidates_by_timeframe=candidates_by_tf,
             opposing_zone=opposing, tick_size=tick_size,
             confirmation=confirmation, stop_buffer=stop_buffer,
+            mtf_tolerance_alpha=MTF_TOLERANCE_ALPHA,
+            mtf_tolerance_method=MTF_TOLERANCE_METHOD,
+        )
+        result["mtf_tolerance_calibration"] = compare_mtf_tolerance_variants(
+            item["tf"], item, candidates_by_tf
         )
         result["m15_confirmation"] = confirmation
         result["entry_ready"] = bool(
@@ -176,11 +185,14 @@ def main() -> None:
         "provider": "Twelve Data closed candles",
         "vision_model": MODEL,
         "review_model": REVIEW_MODEL,
-        "review_policy": "alternate_provider_preferred_with_disclosed_fallback",
+        "review_policy": "different_provider_required_no_same_provider_fallback",
         "gemini_review_fallback_model": REVIEW_MODEL,
         "openrouter_model": OPENROUTER_MODEL,
         "vision_provider_usage": provider_usage(),
         "timeframes": [tf for _, tf in TIMEFRAMES],
+        "mtf_tolerance_alpha": MTF_TOLERANCE_ALPHA,
+        "mtf_tolerance_method": MTF_TOLERANCE_METHOD,
+        "mtf_tolerance_production_default": "zero_until_historical_calibration_is_authorized",
         "closed_bars_per_timeframe": {tf: len(bars) for tf, bars in bars_by_tf.items()},
         "tick_size_configured": tick_size is not None,
         "cost_per_side_configured": cost_per_side is not None,

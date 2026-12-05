@@ -49,6 +49,8 @@ class ChartDetectorTests(unittest.TestCase):
         self.assertIn("awards no points", prompt)
         self.assertIn("INDEPENDENT VISUAL ANALYSIS", prompt)
         self.assertIn("pages 81-88", prompt)
+        self.assertIn("PDF-MTF-01A", prompt)
+        self.assertIn("PDF-APPROACH-01A", prompt)
 
 
     def test_rendered_image_is_cropped_to_plot_and_calibration_matches(self):

@@ -27,11 +27,12 @@ class ChartDetectorTests(unittest.TestCase):
     @patch("services.chart_detector.validate_zone_result")
     @patch("services.chart_detector.generate_json_with_fallback")
     @patch("services.chart_detector.render_market_chart")
-    def test_detected_zone_retains_actual_provider_metadata(self, compose, render, generate, validate):
+    def test_detected_zone_retains_actual_provider_metadata(self, render, generate, validate, compose):
         render.return_value = (b"image", CAL)
         generate.return_value = {"zones": [], "_vision_provider": "gemini"}
         validate.return_value = [{"direction": "DEMAND", "departure": "sharp", "origin_end": "2026-01-09 00:00:00"}]
         result = detect_visual_zones(BARS, "H1", api_key="gemini-key")
+        self.assertEqual(generate.call_args.args[1], b"combined-reference")
         self.assertEqual(result[0]["detector_provider"], "gemini")
         self.assertEqual(result[0]["origin_end_close"], "2026-01-09 01:00:00")
 

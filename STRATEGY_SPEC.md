@@ -7,7 +7,7 @@ Source: user's original 143-page PDF, «المضغوط (1).pdf». See [STRATEGY_
 | Criterion | Maximum | Rule |
 |---|---:|---|
 | Departure shape | 2 | Horizontal/sideways 0; smooth diagonal about 45° = 1; steep/near-vertical about 70–90° = 2 |
-| Reward/risk | 2 | Stop beyond departure zone; target at opposing destination reached in prior move. 3:1=2, 2:1=1, 1:1=0 |
+| Reward/risk | 2 | Stop beyond departure zone; reconstruct opposing zones reached along the original impulse as staged targets; score RR against the farthest prior destination, not an arbitrary or merely nearest zone. 3:1=2, 2:1=1, 1:1=0 |
 | Big picture / MTF | 2 | Start at largest frame and compare same approximate zone on successive smaller frames. 3+ ordered hierarchical matches=2; 2=1; 1=0 |
 | Zone visits | 2 | Fresh/unvisited or first return=2; second return=1; third or later=0 |
 | Time inside/touching zone | 1 | Count touching/inside candles on D1 and H4; <=4=1; >=5=0 |
@@ -18,6 +18,8 @@ Source: user's original 143-page PDF, «المضغوط (1).pdf». See [STRATEGY_
 - 7–8: monitor; wait for price action, correction, or retest. 8 is not a pending-order threshold.
 - 0–6: no entry under this method.
 - Any unknown criterion means no final total or trade recommendation.
+- Reconstruct target 1/2/3 only from opposing zones actually reached during the original impulse before the first return to the source zone. The farthest evidenced destination is the final RR target. Never fabricate missing intermediate zones or relabel fewer than three evidenced levels as three.
+- The PDF example moves the stop to entry after target 1. This is staged trade management, not an additional scoring point; do not claim staged-trade performance until the simulator models it.
 
 ## Fidelity constraints
 - Departure and approach are separate visual judgments.

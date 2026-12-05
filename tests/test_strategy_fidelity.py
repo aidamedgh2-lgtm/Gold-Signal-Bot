@@ -254,5 +254,27 @@ class FidelityTests(unittest.TestCase):
         self.assertEqual(decision_for_score(6), "reject")
         self.assertEqual(decision_for_score(None), "incomplete")
 
+
+    def test_gemini_single_provider_accepted_zones_can_align_across_timeframes(self):
+        parent = {
+            "low": 100.0, "high": 102.0, "direction": "DEMAND",
+            "departure": "sharp", "reference_candle_range": 2.0,
+        }
+        candidates = {
+            "H1": [{
+                "low": 100.5, "high": 101.5, "direction": "DEMAND",
+                "departure": "sharp", "status": "GEMINI_SINGLE_PROVIDER_ACCEPTED",
+                "reference_candle_range": 1.0,
+            }],
+            "M15": [{
+                "low": 100.8, "high": 101.2, "direction": "DEMAND",
+                "departure": "sharp", "status": "GEMINI_SINGLE_PROVIDER_ACCEPTED",
+                "reference_candle_range": 0.5,
+            }],
+        }
+        result = matching_lower_timeframes("H4", parent, candidates)
+        self.assertEqual(result["aligned_timeframes"], ["H4", "H1", "M15"])
+        self.assertEqual(result["points"], 2)
+
 if __name__ == "__main__":
     unittest.main()

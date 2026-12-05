@@ -65,4 +65,23 @@ class EngineTests(unittest.TestCase):
         r=self.evaluate(confirmation=bad)
         self.assertEqual(r["reason"], "confirmation_direction_mismatch")
 
+    def test_reports_all_independent_blockers_without_relaxing_gate(self):
+        uncertain = dict(self.review, approach="uncertain")
+        result = self.evaluate(
+            visual_review=uncertain, opposing_zone=None,
+            confirmation=None, stop_buffer=None,
+        )
+        self.assertEqual(result["status"], "incomplete")
+        self.assertEqual(result["reason"], "approach_unresolved")
+        self.assertEqual(
+            set(result["blockers"]),
+            {
+                "approach_unresolved",
+                "prior_opposing_destination_missing",
+                "confirmation_missing",
+                "positive_stop_buffer_missing",
+            },
+        )
+        self.assertEqual(result["primary_blocker"], "approach_unresolved")
+
 if __name__=="__main__": unittest.main()

@@ -96,25 +96,29 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
         if len(bounds) > 1:
             return None
 
-    # The PDF's final destination is the farthest opposing zone reached by
-    # the original impulse before the first return to the source zone.
-    # Intermediate opposing zones become staged targets 1 and 2.
+    # Target 1 is the first opposing zone actually reached by price. Preserve
+    # that zone as the primary object for reporting/backward compatibility.
+    # The complete evidenced ladder is separately price-ordered; the planner
+    # uses its farthest level as the final destination and intermediate levels
+    # as milestones for the agreed stop-to-entry management.
+    first_touched_time = min(touched_at for touched_at, _ in possible)
+    first_touched = next(item for touched_at, item in possible if touched_at == first_touched_time)
+    unique_by_bounds = {
+        (float(item["low"]), float(item["high"])): item for _, item in possible
+    }
     if zone["direction"] == "DEMAND":
-        ordered = sorted(
-            { (float(item["low"]), float(item["high"])): item for _, item in possible }.values(),
-            key=lambda item: float(item["low"]),
-        )
+        ordered = sorted(unique_by_bounds.values(), key=lambda item: float(item["low"]))
     else:
-        ordered = sorted(
-            { (float(item["low"]), float(item["high"])): item for _, item in possible }.values(),
-            key=lambda item: float(item["high"]), reverse=True,
-        )
-    if not ordered:
-        return None
-    destination = dict(ordered[-1])
+        ordered = sorted(unique_by_bounds.values(), key=lambda item: float(item["high"]), reverse=True)
+    if len(ordered) == 1:
+        # Keep object identity and the original candidate shape when no ladder
+        # exists; one evidenced destination is not a staged trade.
+        return first_touched
+    destination = dict(first_touched)
     destination["target_levels"] = ordered
     destination["target_evidence"] = {
-        "policy": "opposing_zones_reached_during_original_impulse_before_source_return",
+        "policy": "first_reached_opposing_zone_then_farthest_evidenced_destination",
+        "first_target_origin": first_touched.get("origin_start"),
         "count": len(ordered),
         "all_reached_before_checkpoint": True,
     }

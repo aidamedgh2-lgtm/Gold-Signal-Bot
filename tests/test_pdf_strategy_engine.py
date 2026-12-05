@@ -4,7 +4,7 @@ from services.pdf_strategy_engine import evaluate_pdf_candidate
 class EngineTests(unittest.TestCase):
     def setUp(self):
         self.zone={"direction":"DEMAND","low":100.0,"high":101.0,"departure":"sharp","origin_start":"2026-01-01 00:00:00"}
-        self.review={"departure":"sharp","approach":"fast","zone_readability":"clear","confidence":0.95,"evidence":"clear"}
+        self.review={"departure":"sharp","approach":"fast","zone_readability":"clear","confidence":0.95,"evidence":"clear","review_independent":True}
         self.bars={
           "H4":[{"time":"2026-01-01 00:00:00","low":100,"high":101},{"time":"2026-01-01 04:00:00","low":102,"high":103},{"time":"2026-01-01 08:00:00","low":102,"high":103}],
           "D1":[{"time":"2026-01-01 00:00:00","low":100,"high":101},{"time":"2026-01-02 00:00:00","low":102,"high":103}],
@@ -67,6 +67,13 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(exact["mtf"]["points"], 0)
         self.assertEqual(tolerant["mtf"]["points"], 1)
         self.assertAlmostEqual(tolerant["mtf"]["tolerance"], 1.0)
+
+    def test_missing_independent_visual_review_blocks_plan(self):
+        review = dict(self.review, review_independent=False)
+        result = self.evaluate(visual_review=review)
+        self.assertEqual(result["status"], "incomplete")
+        self.assertEqual(result["reason"], "independent_visual_review_missing")
+        self.assertIn("independent_visual_review_missing", result["blockers"])
 
     def test_missing_confirmation_blocks_plan(self):
         r=self.evaluate(confirmation=None)

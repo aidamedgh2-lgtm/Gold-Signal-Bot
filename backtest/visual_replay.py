@@ -267,6 +267,25 @@ def fetch(interval, delta, days, now, context_days=0, outputsize=PAGE_SIZE):
     return bars
 
 
+def historical_candidates_for_checkpoint(records, checkpoint_index):
+    """Deduplicate only zones observed at or before this checkpoint.
+
+    A candidate first detected at a later checkpoint is deliberately excluded;
+    target evidence therefore cannot leak from the future.
+    """
+    accepted = {"VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED"}
+    unique = {}
+    for row in records:
+        if row.get("status") not in accepted or int(row.get("checkpoint", 0)) > int(checkpoint_index):
+            continue
+        key = (
+            row.get("tf"), row.get("direction"), row.get("origin_start"),
+            float(row.get("low")), float(row.get("high")),
+        )
+        unique.setdefault(key, row)
+    return list(unique.values())
+
+
 def attach_execution_evidence(records, outcomes):
     """Write the deterministic full-score result back to its source replay row."""
     indexed = {}
@@ -399,9 +418,20 @@ def main():
     checkpoints = build_checkpoints(
         histories, count, replay_start=replay_start, replay_end=replay_end
     )
+    checkpoint_entries = list(enumerate(checkpoints, 1))
+    sample_raw = os.getenv("REPLAY_SAMPLE_CHECKPOINT_INDICES", "").strip()
+    if sample_raw:
+        try:
+            selected = sorted({int(item.strip()) for item in sample_raw.split(",") if item.strip()})
+        except ValueError as exc:
+            raise SystemExit("REPLAY_SAMPLE_CHECKPOINT_INDICES must be comma-separated integers") from exc
+        if not selected or any(index < 1 or index > len(checkpoints) for index in selected):
+            raise SystemExit(f"Sample checkpoint indices must be between 1 and {len(checkpoints)}")
+        checkpoint_entries = [(index, point) for index, point in checkpoint_entries if index in selected]
+        print(f"Selected replay checkpoints: {selected} of {len(checkpoints)}")
     records = []
     ai_provider_blocked = False
-    for checkpoint_index, point in enumerate(checkpoints, 1):
+    for checkpoint_index, point in checkpoint_entries:
         print(f"Checkpoint {checkpoint_index}/{count}: {point.isoformat()}")
         for interval, label, _delta in TFS:
             available = [
@@ -538,6 +568,19 @@ def main():
                         "review_error": review.get("error", ""),
                         "detector_fallback_reason": zone.get("fallback_reason", ""),
                         "review_confidence": review["confidence"],
+                        "ai_assessment": {
+                            "status": (
+                                "complete" if isinstance(review.get("criteria"), dict)
+                                and all(review["criteria"].get(key) is not None for key in (
+                                    "departure", "risk_reward", "multi_timeframe",
+                                    "visits", "duration", "approach",
+                                )) else "partial"
+                            ),
+                            "independent": review.get("review_independent") is True,
+                            "criteria": review.get("criteria", {}),
+                            "criterion_evidence": review.get("criterion_evidence", {}),
+                            "criterion_unknown_reason": review.get("criterion_unknown_reason", {}),
+                        },
                         "evidence": zone["evidence"],
                         "review_evidence": review["evidence"],
                         "unknown_reason": review["unknown_reason"],
@@ -655,11 +698,9 @@ def main():
                 target_policy=target_policy,
                 mtf_tolerance_alpha=MTF_TOLERANCE_ALPHA,
                 mtf_tolerance_method=MTF_TOLERANCE_METHOD,
-                historical_candidate_records=[
-                    row for row in records
-                    if row.get("checkpoint", checkpoint_index) <= checkpoint_index
-                    and row.get("status") in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
-                ],
+                historical_candidate_records=historical_candidates_for_checkpoint(
+                    records, checkpoint_index
+                ),
             )
             for outcome in evaluated:
                 outcome["checkpoint"] = checkpoint_index
@@ -773,7 +814,8 @@ def main():
         ],
         "symbol": SYMBOL,
         "requested_replay_days": days,
-        "checkpoints": count,
+        "checkpoints": len(checkpoints),
+        "selected_checkpoint_indices": [index for index, _point in checkpoint_entries],
         "model": MODEL,
         "review_model": REVIEW_MODEL,
         "review_policy": "independent_second_provider_disabled; Gemini single-provider visual assessment; not independent",

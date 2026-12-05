@@ -34,6 +34,21 @@ class ChartDetectorTests(unittest.TestCase):
         self.assertEqual(result[0]["detector_provider"], "gemini")
         self.assertEqual(result[0]["origin_end_close"], "2026-01-09 01:00:00")
 
+    @patch("services.chart_detector._load_reference", return_value="PDF strategy reference")
+    @patch("services.chart_detector.generate_json_with_fallback")
+    @patch("services.chart_detector.render_market_chart")
+    def test_detector_prompt_uses_pdf_example_as_flexible_calibration(
+            self, render, generate, load_reference):
+        render.return_value = (b"image", CAL)
+        generate.return_value = {"zones": [], "_vision_provider": "gemini"}
+        detect_visual_zones(BARS, "H1", api_key="gemini-key")
+        prompt = generate.call_args.args[0]
+        self.assertIn("EURAUD Demand example", prompt)
+        self.assertIn("skip a timeframe", prompt)
+        self.assertIn("Candidates may be imperfect, smaller, or fail", prompt)
+        self.assertIn("awards no points", prompt)
+
+
     def test_rendered_image_is_cropped_to_plot_and_calibration_matches(self):
         image_bytes, calibration = render_market_chart(BARS, "H1")
         with Image.open(io.BytesIO(image_bytes)) as image:

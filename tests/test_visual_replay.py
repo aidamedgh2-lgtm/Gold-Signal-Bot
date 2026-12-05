@@ -97,6 +97,23 @@ class CaseDiagnosticsTests(unittest.TestCase):
         self.assertEqual(case["chart_path"], "charts/example.png")
 
 
+class HistoricalTargetCoverageTests(unittest.TestCase):
+    def test_historical_candidates_are_deduplicated_and_never_include_future_checkpoints(self):
+        earlier = {
+            "checkpoint": 2, "tf": "H1", "direction": "SUPPLY",
+            "origin_start": "2026-01-02 00:00:00", "low": 105.0, "high": 106.0,
+            "status": "VISUAL_REVIEW_AGREED",
+        }
+        duplicate = dict(earlier, checkpoint=3)
+        future = dict(earlier, checkpoint=5, origin_start="2026-01-04 00:00:00")
+        rejected = dict(earlier, checkpoint=1, status="REVIEW_DISAGREES")
+        selected = visual_replay.historical_candidates_for_checkpoint(
+            [earlier, duplicate, future, rejected], 3
+        )
+        self.assertEqual(selected, [earlier])
+        self.assertEqual(selected[0]["checkpoint"], 2)
+
+
 class ReplayEvidenceAttachmentTests(unittest.TestCase):
     def test_full_execution_score_is_attached_to_matching_replay_record(self):
         records = [{

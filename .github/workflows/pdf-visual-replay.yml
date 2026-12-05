@@ -39,6 +39,16 @@ on:
         description: "Verified adverse transaction cost per side in XAU/USD price units; leave blank to block net simulation"
         required: false
         type: string
+      sample_checkpoint_indices:
+        description: "1-based checkpoints to review (default sample: 1,6,12)"
+        required: false
+        default: "1,6,12"
+        type: string
+      vision_cache_bypass:
+        description: "Force fresh visual requests and bypass all cached visual decisions"
+        required: true
+        default: true
+        type: boolean
 
 concurrency:
   group: pdf-visual-replay-${{ github.ref }}
@@ -65,6 +75,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
       - name: Restore persistent vision cache
+        if: ${{ inputs.vision_cache_bypass != true }}
         uses: actions/cache@v4
         with:
           path: .cache/gemini-vision
@@ -91,16 +102,20 @@ jobs:
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
           OPENROUTER_VISION_MODEL: openrouter/free
           GEMINI_CACHE_DIR: .cache/gemini-vision
+          VISION_CACHE_BYPASS: ${{ inputs.vision_cache_bypass == true && '1' || '0' }}
+          REPLAY_SAMPLE_CHECKPOINT_INDICES: ${{ inputs.sample_checkpoint_indices }}
           GEMINI_MAX_REQUESTS: "250"
-          OPENROUTER_MAX_REQUESTS: "30"
+          OPENROUTER_MAX_REQUESTS: "48"
           VISION_MAX_TOTAL_REQUESTS: "280"
           MTF_TOLERANCE_ALPHA: "0.0"
           MTF_TOLERANCE_METHOD: "mean"
           REPLAY_DAYS: ${{ inputs.replay_days || '60' }}
-          REPLAY_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.replay_snapshots || '2' }}
+          REPLAY_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.replay_snapshots || '12' }}
           PDF_TARGET_POLICY: ${{ inputs.target_policy || 'first_reached_opposing_zone' }}
-          GOLD_TICK_SIZE: ${{ inputs.gold_tick_size || '' }}
-          PDF_COST_PER_SIDE: ${{ inputs.cost_per_side || '' }}
+          GOLD_TICK_SIZE: ${{ inputs.gold_tick_size || '0.01' }}
+          PDF_STOP_BUFFER_MIN: "0.32"
+          PDF_COST_PER_SIDE: ${{ inputs.cost_per_side || '0.16' }}
+          PDF_COST_PER_SIDE_STRESS: "0.32"
         run: python -m backtest.visual_replay
       - name: Save vision cache even after replay failure
         if: always()

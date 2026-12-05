@@ -20,6 +20,7 @@ def _evaluate_pdf_candidate_core(*,zone:Mapping,visual_review:Mapping,timeframe:
  bars_by_timeframe:Mapping[str,Sequence[Mapping]],candidates_by_timeframe:Mapping[str,Sequence[Mapping]],
  opposing_zone:Mapping|None,tick_size:float|None,confirmation:Mapping|None=None,stop_buffer:float|None=None,
  mtf_tolerance_alpha:float=0.0,mtf_tolerance_method:str="mean")->dict:
+    if visual_review.get("review_independent") is not True: return {"status":"incomplete","reason":"independent_visual_review_missing","score":None}
     if visual_review.get("zone_readability")!="clear": return {"status":"incomplete","reason":"zone_not_visually_clear","score":None}
     if visual_review.get("departure")!=zone.get("departure"): return {"status":"incomplete","reason":"visual_departure_disagreement","score":None}
     if visual_review.get("departure") in ("sideways","uncertain"): return {"status":"rejected","reason":"non_directional_departure","score":None}
@@ -104,6 +105,7 @@ def evaluate_pdf_candidate(*, zone: Mapping, visual_review: Mapping, timeframe: 
         mtf_tolerance_method=mtf_tolerance_method,
     )
     blockers = []
+    if visual_review.get("review_independent") is not True: blockers.append("independent_visual_review_missing")
     if visual_review.get("zone_readability") != "clear": blockers.append("zone_not_visually_clear")
     if visual_review.get("departure") != zone.get("departure"): blockers.append("visual_departure_disagreement")
     if visual_review.get("departure") in ("sideways", "uncertain"): blockers.append("non_directional_departure")

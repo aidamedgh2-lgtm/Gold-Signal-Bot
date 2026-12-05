@@ -96,6 +96,12 @@ class OpenRouterHTTPResponse:
 
 
 class OpenRouterVisionRequestTests(unittest.TestCase):
+    def test_default_reviewer_is_an_explicit_multimodal_model(self):
+        self.assertEqual(
+            vision_provider._OPENROUTER_MODEL_DEFAULT,
+            "nvidia/nemotron-3.5-super-vl:free",
+        )
+
     def test_nemotron_request_disables_reasoning_and_keeps_json_output(self):
         payload = {
             "choices": [{

@@ -242,6 +242,10 @@ def attach_execution_evidence(records, outcomes):
         record["stop"] = evaluation.get("stop")
         record["target"] = evaluation.get("target")
         record["m15_confirmation"] = outcome.get("m15_confirmation")
+        from services.ai_code_agreement import compare_ai_code_assessments
+        record["ai_code_agreement"] = compare_ai_code_assessments(
+            outcome.get("ai_assessment"), evaluation
+        )
     return records
 
 

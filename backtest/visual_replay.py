@@ -503,6 +503,9 @@ def main():
         json.dumps(agreement_feedback, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     execution_summary = summarize_replay_execution(execution_outcomes)
+    execution_summary["agreement_feedback_status_counts"] = agreement_feedback["status_counts"]
+    execution_summary["recurring_review_targets"] = agreement_feedback["recurring_review_targets"]
+    execution_summary["independent_ai_assessment_ready"] = agreement_feedback["pipeline_readiness"]["independent_six_criterion_ai_assessment_available"]
     execution_summary.update({
         "target_policy": target_policy, "tick_size": tick_size,
         "cost_per_side": cost_per_side, "execution_timeframe": "M15",

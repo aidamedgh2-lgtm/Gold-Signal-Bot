@@ -205,7 +205,10 @@ def generate_json_with_fallback(
             errors.append(f"{provider}: disabled after quota/rate-limit response")
             continue
         key = _cache_key(provider, model, prompt, image_bytes, schema)
-        cached = _cache_get(key)
+        # Historical validation can explicitly bypass old visual decisions.
+        # Normal runs keep the cache; fresh-review runs set VISION_CACHE_BYPASS=1.
+        bypass_cache = os.environ.get("VISION_CACHE_BYPASS", "").strip().lower() in ("1", "true", "yes")
+        cached = None if bypass_cache else _cache_get(key)
         if cached is not None:
             cached.setdefault("_vision_provider", provider)
             cached.setdefault("_vision_model", model)

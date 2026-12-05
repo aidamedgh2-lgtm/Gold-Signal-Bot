@@ -82,7 +82,7 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
         raise RuntimeError("OPENROUTER_API_KEY is missing")
     body = {
         "model": model,
-        "provider": {"options": {"chat_template_kwargs": {"enable_thinking": false}}},
+        "provider": {"options": {"chat_template_kwargs": {"enable_thinking": False}}},
         "messages": [{
             "role": "user",
             "content": [

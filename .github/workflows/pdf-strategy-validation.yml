@@ -52,6 +52,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
+      - name: Restore historical market-data cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/market-data
+          key: xauusd-historical-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            xauusd-historical-v1-
       - name: Restore vision cache
         uses: actions/cache@v4
         with:
@@ -83,6 +90,12 @@ jobs:
         env:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
         run: python -m backtest.weekly_trend_experiment
+      - name: Save historical market-data cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/market-data
+          key: xauusd-historical-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload historical evidence
         if: always()
         uses: actions/upload-artifact@v4

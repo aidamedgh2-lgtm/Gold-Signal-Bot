@@ -490,8 +490,8 @@ def main():
                     ai_provider_blocked = True
                     print("AI provider circuit breaker activated; remaining checkpoints will be recorded as blocked.")
 
-    # Only zones independently approved against the PDF reference may
-    # participate in cross-timeframe matching or tolerance calibration.
+    # Accepted visual records may participate in diagnostics. Gemini's
+    # same-provider assessment remains explicitly non-independent.
     approved_records = [
         record for record in records
         if record.get("status") in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
@@ -576,7 +576,7 @@ def main():
                 historical_candidate_records=[
                     row for row in records
                     if row.get("checkpoint", checkpoint_index) <= checkpoint_index
-                    and row.get("status") == "VISUAL_REVIEW_AGREED"
+                    and row.get("status") in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
                 ],
             )
             for outcome in evaluated:

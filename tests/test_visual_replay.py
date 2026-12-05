@@ -22,6 +22,34 @@ class FakeResponse:
     def read(self): return self.payload
 
 
+class VisualReviewClassificationTests(unittest.TestCase):
+    def test_provider_failure_is_not_counted_as_visual_disagreement(self):
+        status = visual_replay.classify_visual_review(
+            {"departure": "sharp"},
+            {"review_independent": False, "vision_provider": "unavailable",
+             "departure": "uncertain", "zone_readability": "unclear"},
+        )
+        self.assertEqual(status, "REVIEW_UNAVAILABLE")
+
+    def test_successful_independent_disagreement_is_counted(self):
+        status = visual_replay.classify_visual_review(
+            {"departure": "sharp"},
+            {"review_independent": True, "vision_provider": "openrouter",
+             "departure": "diagonal", "zone_readability": "clear",
+             "zone_boundary_agreement": "agree"},
+        )
+        self.assertEqual(status, "REVIEW_DISAGREES")
+
+    def test_only_complete_independent_agreement_is_approved(self):
+        status = visual_replay.classify_visual_review(
+            {"departure": "sharp"},
+            {"review_independent": True, "vision_provider": "openrouter",
+             "departure": "sharp", "zone_readability": "clear",
+             "zone_boundary_agreement": "agree"},
+        )
+        self.assertEqual(status, "VISUAL_REVIEW_AGREED")
+
+
 class ReplayEvidenceAttachmentTests(unittest.TestCase):
     def test_full_execution_score_is_attached_to_matching_replay_record(self):
         records = [{

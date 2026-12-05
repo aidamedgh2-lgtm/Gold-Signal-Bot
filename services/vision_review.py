@@ -448,4 +448,6 @@ def assess_candidate(bars, zone, api_key=None, model=MODEL,
         review["unknown_reason"] = (
             (review.get("unknown_reason", "").strip() + " " + reason).strip()
         )[:300]
+        review.setdefault("criteria", {})["approach"] = None
+        review.setdefault("criterion_unknown_reason", {})["approach"] = reason
     return review

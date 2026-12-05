@@ -470,32 +470,62 @@ def main():
     if target_policy not in ("unresolved", "first_reached_opposing_zone"):
         raise SystemExit("Unsupported PDF_TARGET_POLICY")
 
-    execution_outcomes = []
-    for checkpoint_index, point in enumerate(checkpoints, 1):
-        checkpoint_records = [row for row in records if row.get("checkpoint") == checkpoint_index]
-        closed_by_tf = {}
-        for interval, label, _delta in TFS:
-            closed_by_tf[label] = [
-                bar for bar in histories[label]
-                if candle_close_time(bar, interval) <= point
-            ]
-        checkpoint_text = point.strftime("%Y-%m-%d %H:%M:%S")
-        evaluated = evaluate_replay_checkpoint(
-            records=checkpoint_records, closed_bars_by_tf=closed_by_tf,
-            future_m15_bars=histories["M15"], checkpoint_time=checkpoint_text,
-            tick_size=tick_size, cost_per_side=cost_per_side,
-            target_policy=target_policy,
-            historical_candidate_records=[
-                row for row in records
-                if row.get("checkpoint", checkpoint_index) <= checkpoint_index
-                and row.get("status") == "VISUAL_REVIEW_AGREED"
-            ],
-        )
-        for outcome in evaluated:
-            outcome["checkpoint"] = checkpoint_index
-            outcome["checkpoint_time_utc"] = point.isoformat()
-        execution_outcomes.extend(evaluated)
+    # Compare an optimistic published-minimum-spread floor with a 2x spread stress case.
+    # cost_per_side is the adverse half-spread charged on both entry and exit.
+    stress_raw = os.getenv("PDF_COST_PER_SIDE_STRESS", "").strip()
+    stress_cost = float(stress_raw) if stress_raw else None
+    if stress_cost is not None and (not math.isfinite(stress_cost) or stress_cost < 0):
+        raise SystemExit("PDF_COST_PER_SIDE_STRESS must be finite and non-negative")
+    scenarios = [("baseline_cost", cost_per_side)]
+    if stress_cost is not None and stress_cost != cost_per_side:
+        scenarios.append(("stress_cost", stress_cost))
 
+    scenario_results = {}
+    for scenario_name, scenario_cost in scenarios:
+        scenario_outcomes = []
+        executed_zone_keys = set()
+        for checkpoint_index, point in enumerate(checkpoints, 1):
+            checkpoint_records = [row for row in records if row.get("checkpoint") == checkpoint_index]
+            closed_by_tf = {}
+            for interval, label, _delta in TFS:
+                closed_by_tf[label] = [
+                    bar for bar in histories[label]
+                    if candle_close_time(bar, interval) <= point
+                ]
+            checkpoint_text = point.strftime("%Y-%m-%d %H:%M:%S")
+            evaluated = evaluate_replay_checkpoint(
+                records=checkpoint_records, closed_bars_by_tf=closed_by_tf,
+                future_m15_bars=histories["M15"], checkpoint_time=checkpoint_text,
+                tick_size=tick_size, cost_per_side=scenario_cost,
+                target_policy=target_policy,
+                historical_candidate_records=[
+                    row for row in records
+                    if row.get("checkpoint", checkpoint_index) <= checkpoint_index
+                    and row.get("status") == "VISUAL_REVIEW_AGREED"
+                ],
+            )
+            for outcome in evaluated:
+                outcome["checkpoint"] = checkpoint_index
+                outcome["checkpoint_time_utc"] = point.isoformat()
+                evaluation = outcome.get("evaluation") or {}
+                if evaluation.get("status") == "eligible":
+                    identity = (
+                        outcome.get("timeframe"), outcome.get("origin_start"),
+                        outcome.get("direction"), float(outcome.get("zone_low")),
+                        float(outcome.get("zone_high")),
+                    )
+                    # A zone reappearing at later checkpoints must not create duplicate trades.
+                    if identity in executed_zone_keys:
+                        continue
+                    executed_zone_keys.add(identity)
+                scenario_outcomes.append(outcome)
+        scenario_results[scenario_name] = {
+            "cost_per_side": scenario_cost,
+            "summary": summarize_replay_execution(scenario_outcomes),
+            "setups": scenario_outcomes,
+        }
+
+    execution_outcomes = scenario_results["baseline_cost"]["setups"]
     attach_execution_evidence(records, execution_outcomes)
     from services.ai_feedback_ledger import build_agreement_feedback_report
     agreement_feedback = build_agreement_feedback_report(records)
@@ -503,6 +533,14 @@ def main():
         json.dumps(agreement_feedback, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     execution_summary = summarize_replay_execution(execution_outcomes)
+    execution_summary["cost_sensitivity"] = {
+        name: {
+            "cost_per_side": item["cost_per_side"],
+            "performance": item["summary"]["performance"],
+            "eligible_setups": item["summary"]["score_9_or_10"],
+        }
+        for name, item in scenario_results.items()
+    }
     execution_summary["agreement_feedback_status_counts"] = agreement_feedback["status_counts"]
     execution_summary["recurring_review_targets"] = agreement_feedback["recurring_review_targets"]
     execution_summary["independent_ai_assessment_ready"] = agreement_feedback["pipeline_readiness"]["independent_six_criterion_ai_assessment_available"]
@@ -510,9 +548,10 @@ def main():
         "target_policy": target_policy, "tick_size": tick_size,
         "cost_per_side": cost_per_side, "execution_timeframe": "M15",
         "price_data": "Twelve Data XAU/USD reference feed, not HFM XAUUSDc quotes",
+        "cost_model_note": "Baseline uses half of HFM published minimum Cent XAUUSD spread per side; stress scenario doubles that spread. Variable historical spread and slippage are unavailable, so results are proxy estimates, not broker-exact.",
     })
     (OUT / "execution.json").write_text(
-        json.dumps({"summary": execution_summary, "setups": execution_outcomes},
+        json.dumps({"summary": execution_summary, "setups": execution_outcomes, "scenarios": scenario_results},
                    ensure_ascii=False, indent=2), encoding="utf-8"
     )
 

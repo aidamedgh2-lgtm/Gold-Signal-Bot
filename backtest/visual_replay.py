@@ -326,10 +326,10 @@ def main():
                         openrouter_model=OPENROUTER_MODEL,
                     )
                     labels_agree = (
-                        review["departure"] == zone["departure"]
+                        review.get("review_independent") is True
+                        and review["departure"] == zone["departure"]
                         and review["zone_readability"] == "clear"
                     )
-                    # The configured backup is failover, not a mandatory second approver.
                     agreed = labels_agree
                     review_status = (
                         "VISUAL_REVIEW_AGREED" if agreed else "REVIEW_DISAGREES"
@@ -385,6 +385,8 @@ def main():
                         "origin_end": zone["origin_end"],
                         "origin_end_close": zone.get("origin_end_close"),
                         "detector_departure": zone["departure"],
+                        "reference_candle_time": zone.get("reference_candle_time"),
+                        "reference_candle_range": zone.get("reference_candle_range"),
                         "review_departure": review["departure"],
                         "approach": review["approach"],
                         "readability": review["zone_readability"],
@@ -394,6 +396,7 @@ def main():
                         "review_provider": review.get("vision_provider", "unknown"),
                         "review_model": review.get("vision_model", "unknown"),
                         "review_route": review.get("review_route", "unknown"),
+                        "review_independent": review.get("review_independent") is True,
                         "review_fallback_reason": review.get("review_fallback_reason", ""),
                         "review_error": review.get("error", ""),
                         "detector_fallback_reason": zone.get("fallback_reason", ""),
@@ -582,7 +585,7 @@ def main():
         "checkpoints": count,
         "model": MODEL,
         "review_model": REVIEW_MODEL,
-        "review_policy": "primary_provider_with_backup_failover; no_mandatory_independent_approval",
+        "review_policy": "different_provider_required; no_same_provider_fallback",
         "openrouter_model": OPENROUTER_MODEL,
         "timeframes": [label for _interval, label, _delta in TFS],
         "replay_start_utc": replay_start.isoformat(),

@@ -117,7 +117,7 @@ class ChartDetectorTests(unittest.TestCase):
                 self.assertEqual(result, [])
 
     def test_invalid_origin_index_is_rejected(self):
-        for bbox in ([-0.1, 0.3, 0.4, 0.4], [0.4, 0.3, 0.2, 0.4],
+        for bbox in ([-0.1, 0.3, 0.4, 0.4],
                      [0.2, 0.3, 1.1, 0.4], [0.2, 0.3, 0.4]):
             with self.subTest(bbox=bbox):
                 with self.assertRaises(ValueError):
@@ -126,6 +126,15 @@ class ChartDetectorTests(unittest.TestCase):
                         "departure": "sharp", "confidence": 0.9,
                         "evidence": "Visible impulse"
                     }]}, BARS, CAL)
+
+    def test_inverted_horizontal_bbox_is_normalized(self):
+        result = validate_zone_result({"zones": [{
+            "direction": "SUPPLY", "bbox": [0.4, 0.3, 0.2, 0.4],
+            "departure": "sharp", "confidence": 0.9,
+            "evidence": "Visible impulse"
+        }]}, BARS, CAL)
+        self.assertEqual(len(result), 1)
+        self.assertLess(result[0]["low"], result[0]["high"])
 
     def test_missing_calibration_is_rejected(self):
         with self.assertRaises(ValueError):

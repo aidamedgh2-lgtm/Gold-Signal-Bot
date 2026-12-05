@@ -238,9 +238,13 @@ def matching_lower_timeframes(parent_tf: str, parent_zone: Mapping,
 
     search(0)
     points = 2 if len(best_frames) >= 3 else 1 if len(best_frames) == 2 else 0
+    diagonal_confirmed = (
+        departure != "diagonal"
+        or any(TIMEFRAME_ORDER[tf] > TIMEFRAME_ORDER[parent_tf] for tf in best_frames)
+    )
     return {
-        "eligible": True,
-        "rejection_reason": "",
+        "eligible": diagonal_confirmed,
+        "rejection_reason": "" if diagonal_confirmed else "diagonal_parent_requires_sharp_lower_confirmation",
         "aligned_timeframes": best_frames,
         "matched_lower_timeframes": [tf for tf in best_frames if TIMEFRAME_ORDER[tf] > TIMEFRAME_ORDER[parent_tf]],
         "matched_timeframes": best_frames,

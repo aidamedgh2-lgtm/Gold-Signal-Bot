@@ -15,7 +15,7 @@ def assess_candidate_second_pass(
     gemini_api_key=None,
     gemini_model="gemini-3.5-flash-lite",
     openrouter_api_key=None,
-    openrouter_model="openrouter/free",
+    openrouter_model="nvidia/nemotron-3.5-super-vl:free",
 ):
     detector_provider = str(
         zone.get("detector_provider") or zone.get("vision_provider") or ""

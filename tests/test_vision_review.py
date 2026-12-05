@@ -35,7 +35,7 @@ class VisionReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_visual_result({
                 "departure": "buy", "approach": "fast",
-                "zone_readability": "clear", "confidence": 0.9,
+                "zone_readability": "clear", "zone_boundary_agreement": "agree", "confidence": 0.9,
                 "evidence": "x", "unknown_reason": "",
             })
 
@@ -43,7 +43,7 @@ class VisionReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "zone boundary agreement"):
             validate_visual_result({
                 "departure": "sharp", "approach": "fast",
-                "zone_readability": "clear", "confidence": 0.9,
+                "zone_readability": "clear", "zone_boundary_agreement": "agree", "confidence": 0.9,
                 "evidence": "x", "unknown_reason": "",
             })
 
@@ -51,7 +51,7 @@ class VisionReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_visual_result({
                 "departure": "sharp", "approach": "fast",
-                "zone_readability": "clear", "confidence": 1.5,
+                "zone_readability": "clear", "zone_boundary_agreement": "agree", "confidence": 1.5,
                 "evidence": "x", "unknown_reason": "",
             })
 
@@ -109,7 +109,7 @@ class VisionReviewTests(unittest.TestCase):
     def test_review_prompt_does_not_collapse_zone_to_one_candle(self, generate):
         generate.return_value = {
             "departure": "sharp", "approach": "fast",
-            "zone_readability": "clear", "confidence": 0.9,
+            "zone_readability": "clear", "zone_boundary_agreement": "agree", "confidence": 0.9,
             "evidence": "Complete base is visible.",
             "unknown_reason": "",
         }
@@ -131,7 +131,7 @@ class VisionReviewTests(unittest.TestCase):
     def test_approach_cannot_be_scored_before_price_returns_to_zone(self, review):
         review.return_value = {
             "departure": "sharp", "approach": "fast",
-            "zone_readability": "clear", "confidence": 0.9,
+            "zone_readability": "clear", "zone_boundary_agreement": "agree", "confidence": 0.9,
             "evidence": "The move toward the zone looks impulsive.",
             "unknown_reason": "",
         }
@@ -157,7 +157,7 @@ class VisionReviewTests(unittest.TestCase):
     def test_approach_prompt_uses_7_or_8_as_visual_reference_not_exact_gate(self, generate):
         generate.return_value = {
             "departure": "sharp", "approach": "fast",
-            "zone_readability": "clear", "confidence": 0.9,
+            "zone_readability": "clear", "zone_boundary_agreement": "agree", "confidence": 0.9,
             "evidence": "Steep impulsive return.",
             "unknown_reason": "",
         }

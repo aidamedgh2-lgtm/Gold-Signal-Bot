@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 from services.vision_provider import generate_json_with_fallback
+from services.pdf_visual_reference import compose_pdf_reference
 
 import matplotlib
 matplotlib.use("Agg")
@@ -245,7 +246,12 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
     if not isinstance(zone, dict) or zone.get("departure") not in DEPARTURE_LABELS:
         raise ValueError("A validated candidate zone is required for visual review")
     reference = load_strategy_reference()
+    vision_image = compose_pdf_reference(image_bytes)
     instructions = (
+        "The attached image has two panels: PDF SOURCE EXAMPLES at the top and "
+        "CURRENT CANDIDATE CHART below. Compare the candidate against the source "
+        "examples while independently judging its own base and return. Never copy "
+        "example prices or zones. "
         "You are a visual auditor for the user's original Supply & Demand method. "
         "The following PDF-derived reference is the governing rulebook. Follow it "
         "literally; do not import other trading methods.\\n\\n"
@@ -324,7 +330,7 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
         "additionalProperties": False,
     }
     payload = generate_json_with_fallback(
-        instructions, image_bytes, schema,
+        instructions, vision_image, schema,
         gemini_api_key=api_key, gemini_model=model,
         openrouter_api_key=openrouter_api_key, openrouter_model=openrouter_model,
         timeout=45,

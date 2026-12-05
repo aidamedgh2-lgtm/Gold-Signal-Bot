@@ -53,8 +53,8 @@ class GeminiClientTests(unittest.TestCase):
         with patch.dict(os.environ, {"VISION_CACHE_BYPASS": "1"}):
             with patch("services.gemini_http.urllib.request.urlopen",
                        return_value=FakeResponse(response)) as mocked:
-            first = generate_json("fresh prompt", b"fresh chart", {"type": "object"}, "key", "model")
-            second = generate_json("fresh prompt", b"fresh chart", {"type": "object"}, "key", "model")
+                first = generate_json("fresh prompt", b"fresh chart", {"type": "object"}, "key", "model")
+                second = generate_json("fresh prompt", b"fresh chart", {"type": "object"}, "key", "model")
         self.assertEqual(first, {"ok": True})
         self.assertEqual(second, {"ok": True})
         self.assertEqual(mocked.call_count, 2)

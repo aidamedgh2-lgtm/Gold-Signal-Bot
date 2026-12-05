@@ -201,9 +201,21 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             zone, target_candidates, historical_m15_bars, closed_bars_by_tf,
             checkpoint_time, target_policy
         )
+        # Search the full, chronologically closed M15 history from the source
+        # base close. This recovers retests/confirmations that occurred before
+        # the current replay checkpoint instead of incorrectly treating them
+        # as a new post-checkpoint entry. future_m15_bars contains only closed
+        # candles (the data fetcher enforces this); the first valid confirmation
+        # therefore has a historically observable candle close.
+        origin_close = str(zone.get("origin_end_close") or
+                           timeframe_candle_close(zone["origin_end"], str(zone["tf"])))
         confirmation = find_first_m15_confirmation(
-            future_m15_bars, zone, after_time=checkpoint_time
+            future_m15_bars, zone, after_time=origin_close
         )
+        if confirmation.get("confirmed"):
+            confirmation["candle_close_time"] = timeframe_candle_close(
+                confirmation["candle_time"], "M15"
+            )
         atr = _atr14(future_m15_bars, confirmation.get("candle_time", "")) if confirmation.get("confirmed") else None
         # Stop placement is a strategy parameter, not a transaction-cost scenario.
         # Keep it identical in baseline/stress P&L runs; cost_per_side is charged
@@ -234,7 +246,11 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
                     "target": evaluation["target"],
                     "target_levels": evaluation.get("target_levels"),
                     "score": evaluation["score"],
-                    "checkpoint_time": confirmation["candle_time"],
+                    # Entry occurs at the confirmation candle CLOSE.
+                    # The simulator starts with bars opening strictly after
+                    # this boundary, so the confirmation candle cannot fill
+                    # or resolve its own trade.
+                    "checkpoint_time": confirmation["candle_close_time"],
                 }
                 simulation = simulate_pending_order(
                     setup=setup, bars=future_m15_bars, cost_per_side=cost_per_side

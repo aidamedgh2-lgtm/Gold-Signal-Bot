@@ -190,7 +190,7 @@ class VisionReviewTests(unittest.TestCase):
              "tf": "H1", "direction": "DEMAND"},
         )
         combined = compose_pdf_reference(chart)
-        self.assertTrue(combined.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+        self.assertEqual(combined[:8], bytes((137, 80, 78, 71, 13, 10, 26, 10)))
         with __import__("PIL.Image", fromlist=["Image"]).open(__import__("io").BytesIO(combined)) as image:
             self.assertGreater(image.height, 700)
             self.assertGreaterEqual(image.width, 800)

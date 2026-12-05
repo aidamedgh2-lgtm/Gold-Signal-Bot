@@ -328,15 +328,23 @@ def main():
                         openrouter_api_key=OPENROUTER_AI,
                         openrouter_model=OPENROUTER_MODEL,
                     )
-                    labels_agree = (
+                    # Provider failures are not visual disagreements. Keep them
+                    # separate so unavailable reviews cannot poison agreement statistics.
+                    review_available = (
                         review.get("review_independent") is True
-                        and review["departure"] == zone["departure"]
-                        and review["zone_readability"] == "clear"
+                        and review.get("vision_provider") not in ("", "unknown", "unavailable")
+                    )
+                    labels_agree = (
+                        review_available
+                        and review.get("departure") == zone["departure"]
+                        and review.get("zone_readability") == "clear"
                         and review.get("zone_boundary_agreement") == "agree"
                     )
                     agreed = labels_agree
                     review_status = (
-                        "VISUAL_REVIEW_AGREED" if agreed else "REVIEW_DISAGREES"
+                        "VISUAL_REVIEW_AGREED" if agreed
+                        else "REVIEW_DISAGREES" if review_available
+                        else "REVIEW_UNAVAILABLE"
                     )
                     origin_index = next(
                         (i for i, bar in enumerate(available)

@@ -145,6 +145,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
                                checkpoint_time: str,
                                tick_size: float | None,
                                cost_per_side: float | None,
+                               stop_buffer_min: float | None = None,
                                target_policy: str = "unresolved",
                                historical_candidate_records: Sequence[Mapping] | None = None,
                                mtf_tolerance_alpha: float = 0.0,
@@ -155,6 +156,11 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
     future_m15_bars is execution data; the simulator filters to bars strictly
     after checkpoint_time, preventing look-ahead.
     """
+    if stop_buffer_min is not None:
+        stop_buffer_min = float(stop_buffer_min)
+        if not (stop_buffer_min > 0 and stop_buffer_min == stop_buffer_min and abs(stop_buffer_min) != float("inf")):
+            raise ValueError("stop_buffer_min must be finite and positive")
+
     candidates_by_tf: dict[str, list[Mapping]] = {}
     for row in records:
         if row.get("status") in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED") and row.get("direction") in ("DEMAND", "SUPPLY"):
@@ -199,8 +205,11 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             future_m15_bars, zone, after_time=checkpoint_time
         )
         atr = _atr14(future_m15_bars, confirmation.get("candle_time", "")) if confirmation.get("confirmed") else None
-        # Volatility-aware buffer: 0.1 x M15 ATR, floored by verified tick/cost.
-        buffer_inputs = [float(x) for x in (tick_size, cost_per_side, (atr * 0.1 if atr else None)) if x is not None and float(x) > 0]
+        # Stop placement is a strategy parameter, not a transaction-cost scenario.
+        # Keep it identical in baseline/stress P&L runs; cost_per_side is charged
+        # only by the execution simulator. The floor is the verified full-spread
+        # buffer, independent of the half-spread cost charged on each side.
+        buffer_inputs = [float(x) for x in (tick_size, stop_buffer_min, (atr * 0.1 if atr else None)) if x is not None and float(x) > 0]
         stop_buffer = max(buffer_inputs) if buffer_inputs else None
         evaluation = evaluate_pdf_candidate(
             zone=zone, visual_review=review, timeframe=str(row["tf"]),

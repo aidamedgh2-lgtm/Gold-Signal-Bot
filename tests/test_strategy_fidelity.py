@@ -3,7 +3,7 @@ from strategy_fidelity import (
     approach_points, count_zone_visits, decision_for_score, departure_strength_points,
     duration_points, duration_points_by_timeframe, hierarchical_mtf_points,
     reward_risk_points, score_six_criteria, visit_points,
-    matching_lower_timeframes, timeframe_candle_close,
+    matching_lower_timeframes, timeframe_candle_close, zone_tolerance, compare_mtf_tolerance_variants,
 )
 
 def bar(low, high):
@@ -120,6 +120,56 @@ class FidelityTests(unittest.TestCase):
         result = matching_lower_timeframes("H4", parent, candidates)
         self.assertEqual(result["points"], 1)
         self.assertEqual(len(result["aligned_timeframes"]), 2)
+
+    def test_reference_candle_tolerance_min_and_mean_formulas(self):
+        self.assertAlmostEqual(zone_tolerance(10.0, 20.0, 0.10, "min"), 1.0)
+        self.assertAlmostEqual(zone_tolerance(10.0, 20.0, 0.10, "mean"), 1.5)
+
+    def test_dynamic_tolerance_uses_final_base_candle_ranges(self):
+        parent = {
+            "direction": "DEMAND", "low": 2300.0, "high": 2310.0,
+            "departure": "sharp", "reference_candle_range": 10.0,
+        }
+        candidates = {"MN1": [{
+            "direction": "DEMAND", "low": 2311.2, "high": 2320.0,
+            "departure": "sharp", "reference_candle_range": 20.0,
+        }]}
+        exact = matching_lower_timeframes("H4", parent, candidates)
+        min_margin = matching_lower_timeframes(
+            "H4", parent, candidates, tolerance_alpha=0.10, tolerance_method="min"
+        )
+        mean_margin = matching_lower_timeframes(
+            "H4", parent, candidates, tolerance_alpha=0.10, tolerance_method="mean"
+        )
+        self.assertEqual(exact["points"], 0)
+        self.assertEqual(min_margin["points"], 0)
+        self.assertEqual(mean_margin["points"], 1)
+        self.assertAlmostEqual(mean_margin["tolerance"], 1.5)
+
+    def test_missing_reference_ranges_never_create_dynamic_margin(self):
+        parent = {"direction": "SUPPLY", "low": 100.0, "high": 110.0, "departure": "sharp"}
+        candidates = {"MN1": [{
+            "direction": "SUPPLY", "low": 110.5, "high": 120.0, "departure": "sharp"
+        }]}
+        result = matching_lower_timeframes(
+            "H4", parent, candidates, tolerance_alpha=0.15, tolerance_method="mean"
+        )
+        self.assertEqual(result["tolerance"], 0.0)
+        self.assertEqual(result["points"], 0)
+
+    def test_tolerance_sweep_compares_both_formulas_and_three_alpha_values(self):
+        parent = {
+            "direction": "DEMAND", "low": 100.0, "high": 110.0,
+            "departure": "sharp", "reference_candle_range": 10.0,
+        }
+        candidates = {"MN1": [{
+            "direction": "DEMAND", "low": 110.8, "high": 120.0,
+            "departure": "sharp", "reference_candle_range": 20.0,
+        }]}
+        results = compare_mtf_tolerance_variants("H4", parent, candidates)
+        self.assertEqual(len(results), 6)
+        self.assertEqual({r["method"] for r in results}, {"min", "mean"})
+        self.assertEqual({r["alpha"] for r in results}, {0.05, 0.10, 0.15})
 
     def test_alignment_tolerance_is_explicit_and_applied_to_zone_edges(self):
         parent = {"direction": "SUPPLY", "low": 2400.0, "high": 2410.0, "departure": "sharp"}

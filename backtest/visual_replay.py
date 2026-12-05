@@ -596,11 +596,11 @@ def main():
         "cost_per_side": cost_per_side,
         "scope": "Visual detection, AI review, complete PDF scoring where all inputs are known, and M15 forward simulation where explicitly configured.",
         "not_computed": (
-            ["Final six-criterion /10 score", "Source-defined opposing target and reward/risk",
-             "Trade entry/stop levels", "Profit/loss, win rate or profitability"]
-            if execution_summary["complete_scores"] == 0 else
-            (["Profit/loss, win rate or profitability"]
-             if execution_summary["simulated_setups"] == 0 else [])
+            (["Final six-criterion /10 score", "Source-defined opposing target and reward/risk",
+              "Trade entry/stop levels"] if execution_summary["complete_scores"] == 0 else [])
+            + (["Trade simulation"] if execution_summary["simulated_setups"] == 0 else [])
+            + (["Win rate", "Profit factor", "Net R"] 
+               if execution_summary["performance"]["closed_trades"] == 0 else [])
         ),
         "ai_quota_blocked": ai_quota_blocked,
         "warning": execution_summary["warning"],

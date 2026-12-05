@@ -222,6 +222,11 @@ def validate_visual_result(result):
     if result.get("zone_boundary_agreement") not in BOUNDARY_AGREEMENT_LABELS:
         raise ValueError("invalid zone boundary agreement classification")
     confidence = result.get("confidence")
+    if isinstance(confidence, str):
+        try:
+            confidence = float(confidence.strip())
+        except ValueError:
+            raise ValueError("confidence must be numeric")
     if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
         raise ValueError("confidence must be numeric")
     if not 0 <= confidence <= 1:

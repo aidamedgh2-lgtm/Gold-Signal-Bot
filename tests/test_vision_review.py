@@ -105,8 +105,9 @@ class VisionReviewTests(unittest.TestCase):
         self.assertEqual(approach_window_start(0, 180), 0)
         self.assertEqual(approach_window_start(200, 180), 179)
 
+    @patch("services.vision_review.compose_pdf_reference", return_value=b"combined-reference")
     @patch("services.vision_review.generate_json_with_fallback")
-    def test_review_prompt_does_not_collapse_zone_to_one_candle(self, generate):
+    def test_review_prompt_does_not_collapse_zone_to_one_candle(self, generate, compose):
         generate.return_value = {
             "departure": "sharp", "approach": "fast",
             "zone_readability": "clear", "zone_boundary_agreement": "agree", "confidence": 0.9,
@@ -122,6 +123,9 @@ class VisionReviewTests(unittest.TestCase):
         }
         review_chart_with_vision(b"chart", "test-key", zone=zone)
         prompt = generate.call_args.args[0]
+        self.assertEqual(generate.call_args.args[1], b"combined-reference")
+        self.assertIn("PDF SOURCE EXAMPLES", prompt)
+        self.assertIn("CURRENT CANDIDATE CHART", prompt)
         self.assertIn("multiple adjacent base candles", prompt)
         self.assertIn("COMPLETE origin/base zone", prompt)
         self.assertIn("independently inspect the visible base", prompt)
@@ -153,8 +157,9 @@ class VisionReviewTests(unittest.TestCase):
         self.assertEqual(result["approach"], "uncertain")
         self.assertIn("not yet completed a return", result["unknown_reason"])
 
+    @patch("services.vision_review.compose_pdf_reference", return_value=b"combined-reference")
     @patch("services.vision_review.generate_json_with_fallback")
-    def test_approach_prompt_uses_7_or_8_as_visual_reference_not_exact_gate(self, generate):
+    def test_approach_prompt_uses_7_or_8_as_visual_reference_not_exact_gate(self, generate, compose):
         generate.return_value = {
             "departure": "sharp", "approach": "fast",
             "zone_readability": "clear", "zone_boundary_agreement": "agree", "confidence": 0.9,

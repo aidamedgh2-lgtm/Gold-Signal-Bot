@@ -51,6 +51,19 @@ class VisionProviderFallbackTests(unittest.TestCase):
 
     @patch("services.vision_provider.generate_gemini_json")
     @patch("services.vision_provider._generate_openrouter_json")
+    def test_successful_gemini_response_is_reused_from_cache(self, openrouter, gemini):
+        gemini.return_value = {"zones": []}
+        args = ("cached prompt", b"cached image", self.schema)
+        with patch.dict(os.environ, {"VISION_CACHE_BYPASS": ""}):
+            first = generate_json_with_fallback(*args, gemini_api_key="gemini-key")
+            second = generate_json_with_fallback(*args, gemini_api_key="gemini-key")
+        self.assertEqual(first, second)
+        self.assertEqual(first["_vision_provider"], "gemini")
+        gemini.assert_called_once()
+        openrouter.assert_not_called()
+
+    @patch("services.vision_provider.generate_gemini_json")
+    @patch("services.vision_provider._generate_openrouter_json")
     def test_gemini_success_does_not_call_openrouter(self, openrouter, gemini):
         gemini.return_value = {"zones": []}
         result = generate_json_with_fallback(

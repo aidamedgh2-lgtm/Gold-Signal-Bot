@@ -106,15 +106,16 @@ def alignment_bucket(zone_direction, weekly_trend):
 
 def forward_metrics(bars, confirmation_time, direction, horizons=(4, 16, 96)):
     confirmation = stamp(confirmation_time)
+    confirmation_bar = next((b for b in bars if stamp(b["time"]) == confirmation), None)
     future = [b for b in bars if stamp(b["time"]) > confirmation]
     result = {}
     sign = 1 if direction == "DEMAND" else -1
     for count in horizons:
         sample = future[:count]
-        if len(sample) < count:
+        if confirmation_bar is None or len(sample) < count:
             result[f"{count}_bars"] = None
             continue
-        entry = float(sample[0]["open"])
+        entry = float(confirmation_bar["close"])
         last_close = float(sample[-1]["close"])
         signed_close = (last_close - entry) * sign
         favorable = max((float(b["high"]) - entry) * sign if sign > 0

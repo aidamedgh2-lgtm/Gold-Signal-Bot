@@ -56,7 +56,7 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(result["target_management"]["target_1"], 102.0)
         self.assertEqual(result["target_management"]["target_2"], 104.0)
         self.assertEqual(result["target_management"]["target_3"], 107.0)
-        self.assertTrue(result["target_management"]["move_stop_to_entry_after_target_1")
+        self.assertTrue(result["target_management"]["move_stop_to_entry_after_target_1"])
 
     def test_target_ladder_uses_farthest_reached_destination_for_rr(self):
         ladder = {

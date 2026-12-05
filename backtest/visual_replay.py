@@ -24,6 +24,7 @@ from backtest.pdf_replay_execution import (
 from strategy_fidelity import (
     matching_lower_timeframes, count_zone_visits,
     duration_points_by_timeframe, score_six_criteria,
+    compare_mtf_tolerance_variants,
 )
 
 API = "https://api.twelvedata.com/time_series"
@@ -441,6 +442,11 @@ def main():
         if not all(key in record for key in ("direction", "low", "high")):
             continue
         aligned = matching_lower_timeframes(
+            record["tf"], record, by_checkpoint.get(record["checkpoint"], {}),
+            tolerance_alpha=MTF_TOLERANCE_ALPHA,
+            tolerance_method=MTF_TOLERANCE_METHOD,
+        )
+        record["mtf_tolerance_sweep"] = compare_mtf_tolerance_variants(
             record["tf"], record, by_checkpoint.get(record["checkpoint"], {})
         )
         record["mtf_aligned_timeframes"] = aligned["aligned_timeframes"]
@@ -501,6 +507,8 @@ def main():
                 future_m15_bars=histories["M15"], checkpoint_time=checkpoint_text,
                 tick_size=tick_size, cost_per_side=scenario_cost,
                 target_policy=target_policy,
+                mtf_tolerance_alpha=MTF_TOLERANCE_ALPHA,
+                mtf_tolerance_method=MTF_TOLERANCE_METHOD,
                 historical_candidate_records=[
                     row for row in records
                     if row.get("checkpoint", checkpoint_index) <= checkpoint_index
@@ -586,6 +594,9 @@ def main():
         "model": MODEL,
         "review_model": REVIEW_MODEL,
         "review_policy": "different_provider_required; no_same_provider_fallback",
+        "mtf_tolerance_alpha": MTF_TOLERANCE_ALPHA,
+        "mtf_tolerance_method": MTF_TOLERANCE_METHOD,
+        "mtf_tolerance_default": "zero_until_historical_calibration_is_authorized",
         "openrouter_model": OPENROUTER_MODEL,
         "timeframes": [label for _interval, label, _delta in TFS],
         "replay_start_utc": replay_start.isoformat(),

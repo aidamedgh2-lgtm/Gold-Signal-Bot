@@ -16,7 +16,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
                 "detector_departure": "sharp", "review_departure": "sharp",
                 "approach": "fast", "readability": "clear",
                 "review_confidence": 0.95, "review_evidence": "clear",
-                "unknown_reason": "", "review_independent": True,
+                "unknown_reason": "", "review_independent": True, "review_independent": True,
             },
             {
                 "tf": "M15", "status": "VISUAL_REVIEW_AGREED", "direction": "DEMAND",
@@ -115,6 +115,44 @@ class PdfReplayExecutionTests(unittest.TestCase):
         h4 = next(row for row in outcomes if row["timeframe"] == "H4")
         self.assertEqual(h4["evaluation"]["status"], "eligible")
         self.assertEqual(h4["simulation"]["status"], "BLOCKED_COST_MODEL_MISSING")
+
+    def test_historical_replay_passes_dynamic_mtf_tolerance_to_engine(self):
+        records = [dict(row) for row in self.records]
+        records[0]["reference_candle_range"] = 10.0
+        records[1]["low"] = 101.4
+        records[1]["high"] = 102.0
+        records[1]["reference_candle_range"] = 10.0
+        exact = evaluate_replay_checkpoint(
+            records=records, closed_bars_by_tf=self.closed,
+            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+        )
+        tolerant = evaluate_replay_checkpoint(
+            records=records, closed_bars_by_tf=self.closed,
+            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+            mtf_tolerance_alpha=0.10, mtf_tolerance_method="mean",
+        )
+        exact_h4 = next(row for row in exact if row["timeframe"] == "H4")
+        tolerant_h4 = next(row for row in tolerant if row["timeframe"] == "H4")
+        self.assertEqual(exact_h4["evaluation"]["mtf"]["points"], 0)
+        self.assertEqual(tolerant_h4["evaluation"]["mtf"]["points"], 1)
+        self.assertEqual(tolerant_h4["evaluation"]["score"], exact_h4["evaluation"]["score"] + 1)
+
+    def test_replay_requires_explicit_independent_review_metadata(self):
+        records = [dict(row) for row in self.records]
+        records[0]["review_independent"] = False
+        outcomes = evaluate_replay_checkpoint(
+            records=records, closed_bars_by_tf=self.closed,
+            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertEqual(h4["evaluation"]["status"], "incomplete")
+        self.assertEqual(h4["evaluation"]["reason"], "independent_visual_review_missing")
 
     def test_missing_m15_confirmation_blocks_forward_simulation(self):
         no_engulfing = [

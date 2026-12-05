@@ -497,6 +497,11 @@ def main():
         execution_outcomes.extend(evaluated)
 
     attach_execution_evidence(records, execution_outcomes)
+    from services.ai_feedback_ledger import build_agreement_feedback_report
+    agreement_feedback = build_agreement_feedback_report(records)
+    (OUT / "agreement_feedback.json").write_text(
+        json.dumps(agreement_feedback, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     execution_summary = summarize_replay_execution(execution_outcomes)
     execution_summary.update({
         "target_policy": target_policy, "tick_size": tick_size,

@@ -6,6 +6,7 @@ Unknown criteria remain unknown; this program never emits trade orders.
 import csv
 import datetime as dt
 import json
+import math
 import os
 import time
 import urllib.error
@@ -14,19 +15,27 @@ import urllib.request
 from pathlib import Path
 
 from services.chart_detector import detect_visual_zones
-from services.vision_review import assess_candidate
+from services.second_pass_review import assess_candidate_second_pass
+from services.gemini_http import request_usage
+from services.vision_provider import provider_usage
 from backtest.pdf_replay_execution import (
     evaluate_replay_checkpoint, summarize_replay_execution,
 )
 from strategy_fidelity import (
     matching_lower_timeframes, count_zone_visits,
     duration_points_by_timeframe, score_six_criteria,
+    compare_mtf_tolerance_variants,
 )
 
 API = "https://api.twelvedata.com/time_series"
 KEY = os.environ.get("TWELVEDATA_API_KEY", "").strip()
 AI = os.environ.get("GEMINI_API_KEY", "").strip()
+OPENROUTER_AI = os.environ.get("OPENROUTER_API_KEY", "").strip()
 MODEL = os.environ.get("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
+REVIEW_MODEL = os.environ.get("GEMINI_VISION_REVIEW_MODEL", MODEL)
+OPENROUTER_MODEL = os.environ.get("OPENROUTER_VISION_MODEL", "openrouter/free")
+MTF_TOLERANCE_ALPHA = float(os.environ.get("MTF_TOLERANCE_ALPHA", "0.0"))
+MTF_TOLERANCE_METHOD = os.environ.get("MTF_TOLERANCE_METHOD", "mean").strip().lower()
 SYMBOL = "XAU/USD"
 # PDF hierarchy: largest to smallest. These are all required for the MTF audit.
 TFS = [
@@ -200,16 +209,63 @@ def fetch(interval, delta, days, now, context_days=0, outputsize=PAGE_SIZE):
     return bars
 
 
+
+def attach_execution_evidence(records, outcomes):
+    """Write the deterministic full-score result back to its source replay row."""
+    indexed = {}
+    for outcome in outcomes:
+        key = (
+            outcome.get("checkpoint"), outcome.get("timeframe"),
+            outcome.get("origin_start"), outcome.get("direction"),
+            float(outcome.get("zone_low")), float(outcome.get("zone_high")),
+        )
+        indexed[key] = outcome
+
+    for record in records:
+        if not all(k in record for k in ("checkpoint", "tf", "origin_start", "direction", "low", "high")):
+            continue
+        key = (
+            record["checkpoint"], record["tf"], record["origin_start"],
+            record["direction"], float(record["low"]), float(record["high"]),
+        )
+        outcome = indexed.get(key)
+        if outcome is None:
+            continue
+        evaluation = outcome.get("evaluation") or {}
+        score = evaluation.get("score")
+        record["final_score_complete"] = score is not None
+        record["final_score_total"] = score
+        record["final_criteria"] = evaluation.get("criteria")
+        record["evaluation_status"] = evaluation.get("status", "unknown")
+        record["evaluation_reason"] = evaluation.get("reason")
+        record["evaluation_unknown"] = evaluation.get("unknown", [])
+        record["evaluation_blockers"] = evaluation.get("blockers", [])
+        record["rr_points"] = (evaluation.get("criteria") or {}).get("risk_reward")
+        record["entry"] = evaluation.get("entry")
+        record["stop"] = evaluation.get("stop")
+        record["target"] = evaluation.get("target")
+        record["m15_confirmation"] = outcome.get("m15_confirmation")
+        from services.ai_code_agreement import compare_ai_code_assessments
+        record["ai_code_agreement"] = compare_ai_code_assessments(
+            outcome.get("ai_assessment"), evaluation
+        )
+    return records
+
+
 def main():
-    if not KEY or not AI:
-        raise SystemExit("Missing TWELVEDATA_API_KEY or GEMINI_API_KEY")
+    # Create the output directory before any network/AI work so partial evidence
+    # is always uploadable, even when a provider quota is exhausted.
+    OUT.mkdir(parents=True, exist_ok=True)
+    if not KEY:
+        raise SystemExit("Missing TWELVEDATA_API_KEY")
+    if not AI and not OPENROUTER_AI:
+        raise SystemExit("Missing both free vision credentials: GEMINI_API_KEY and OPENROUTER_API_KEY")
     days = int(os.getenv("REPLAY_DAYS") or "90")
-    count = int(os.getenv("REPLAY_SNAPSHOTS") or "12")
+    count = int(os.getenv("REPLAY_SNAPSHOTS") or "2")
     if not 7 <= days <= 90 or not 2 <= count <= 12:
         raise SystemExit("Invalid replay window/snapshot count")
 
     now = dt.datetime.now(dt.timezone.utc)
-    replay_start = now - dt.timedelta(days=days)
     histories = {}
     for interval, label, delta in TFS:
         histories[label] = fetch(
@@ -218,11 +274,30 @@ def main():
         )
         time.sleep(8.5)
 
-    checkpoints = build_checkpoints(histories, count, replay_start=replay_start, replay_end=now)
+    # Anchor replay windows to the last common fully closed candle boundary,
+    # not wall-clock "now". Re-running on the same market-data close therefore
+    # produces identical checkpoints and can reuse the persistent vision cache.
+    end_labels = {"D1", "H4", "H1", "M15"}
+    replay_end = min(
+        max(candle_close_time(bar, interval) for bar in histories[label])
+        for interval, label, _delta in TFS if label in end_labels
+    )
+    replay_start = replay_end - dt.timedelta(days=days)
+    checkpoints = build_checkpoints(
+        histories, count, replay_start=replay_start, replay_end=replay_end
+    )
     records = []
+    ai_quota_blocked = False
     for checkpoint_index, point in enumerate(checkpoints, 1):
         print(f"Checkpoint {checkpoint_index}/{count}: {point.isoformat()}")
         for interval, label, _delta in TFS:
+            if ai_quota_blocked:
+                records.append({
+                    "checkpoint": checkpoint_index, "time_utc": point.isoformat(),
+                    "tf": label, "status": "AI_QUOTA_BLOCKED",
+                    "error": "Skipped after provider returned a quota/rate-limit response",
+                })
+                continue
             available = [
                 bar for bar in histories[label]
                 if candle_close_time(bar, interval) <= point
@@ -235,7 +310,10 @@ def main():
                 continue
             window = available[-180:]
             try:
-                zones = detect_visual_zones(window, label, AI, MODEL)
+                zones = detect_visual_zones(
+                    window, label, AI, MODEL,
+                    openrouter_api_key=OPENROUTER_AI, openrouter_model=OPENROUTER_MODEL,
+                )
                 time.sleep(4.5)
                 if not zones:
                     records.append({
@@ -244,14 +322,25 @@ def main():
                     })
                 for zone in zones:
                     candidate = {**zone, "tf": label, "created": zone["origin_start"]}
-                    review = assess_candidate(window, candidate, AI, MODEL)
-                    agreed = (
-                        review["departure"] == zone["departure"]
+                    review = assess_candidate_second_pass(
+                        window, candidate,
+                        gemini_api_key=AI, gemini_model=REVIEW_MODEL,
+                        openrouter_api_key=OPENROUTER_AI,
+                        openrouter_model=OPENROUTER_MODEL,
+                    )
+                    labels_agree = (
+                        review.get("review_independent") is True
+                        and review["departure"] == zone["departure"]
                         and review["zone_readability"] == "clear"
+                        and review.get("zone_boundary_agreement") == "agree"
+                    )
+                    agreed = labels_agree
+                    review_status = (
+                        "VISUAL_REVIEW_AGREED" if agreed else "REVIEW_DISAGREES"
                     )
                     origin_index = next(
                         (i for i, bar in enumerate(available)
-                         if bar["time"] == zone["origin_start"]),
+                         if bar["time"] == (zone.get("origin_end") or zone["origin_start"])),
                         None,
                     )
                     if origin_index is None:
@@ -259,16 +348,19 @@ def main():
                     visits = count_zone_visits(
                         available, zone["low"], zone["high"], origin_index
                     )
-                    origin_close = candle_close_time(
-                        available[origin_index], interval
+                    origin_close = parse_utc(
+                        zone.get("origin_end_close")
+                        or candle_close_time(available[origin_index], interval)
                     )
                     d1_after = [
                         bar for bar in histories["D1"]
-                        if origin_close < candle_close_time(bar, "1day") <= point
+                        if origin_close <= parse_utc(bar["time"])
+                        and candle_close_time(bar, "1day") <= point
                     ]
                     h4_after = [
                         bar for bar in histories["H4"]
-                        if origin_close < candle_close_time(bar, "4h") <= point
+                        if origin_close <= parse_utc(bar["time"])
+                        and candle_close_time(bar, "4h") <= point
                     ]
                     duration = duration_points_by_timeframe(
                         d1_after, h4_after, zone["low"], zone["high"]
@@ -289,17 +381,30 @@ def main():
                         "checkpoint": checkpoint_index,
                         "time_utc": point.isoformat(),
                         "tf": label,
-                        "status": "TWO_AI_AGREE" if agreed else "REVIEW_DISAGREES",
+                        "status": review_status,
                         "direction": zone["direction"],
                         "low": zone["low"],
                         "high": zone["high"],
                         "origin_start": zone["origin_start"],
                         "origin_end": zone["origin_end"],
+                        "origin_end_close": zone.get("origin_end_close"),
                         "detector_departure": zone["departure"],
+                        "reference_candle_time": zone.get("reference_candle_time"),
+                        "reference_candle_range": zone.get("reference_candle_range"),
                         "review_departure": review["departure"],
                         "approach": review["approach"],
                         "readability": review["zone_readability"],
+                        "zone_boundary_agreement": review.get("zone_boundary_agreement", "uncertain"),
                         "detector_confidence": zone["confidence"],
+                        "detector_provider": zone.get("detector_provider", "unknown"),
+                        "detector_model": zone.get("detector_model", "unknown"),
+                        "review_provider": review.get("vision_provider", "unknown"),
+                        "review_model": review.get("vision_model", "unknown"),
+                        "review_route": review.get("review_route", "unknown"),
+                        "review_independent": review.get("review_independent") is True,
+                        "review_fallback_reason": review.get("review_fallback_reason", ""),
+                        "review_error": review.get("error", ""),
+                        "detector_fallback_reason": zone.get("fallback_reason", ""),
                         "review_confidence": review["confidence"],
                         "evidence": zone["evidence"],
                         "review_evidence": review["evidence"],
@@ -321,26 +426,50 @@ def main():
                     "tf": label, "status": "ERROR", "error": str(exc)[:500],
                 })
                 print(f"{label}: {exc}")
+                message = str(exc).upper()
+                if ("429" in message or "RESOURCE_EXHAUSTED" in message
+                        or "QUOTA EXCEEDED" in message or "RATE LIMIT" in message
+                        or "GEMINI_BUDGET_EXHAUSTED" in message
+                        or "OPENROUTER_BUDGET_EXHAUSTED" in message
+                        or "VISION_TOTAL_BUDGET_EXHAUSTED" in message):
+                    ai_quota_blocked = True
+                    print("AI quota circuit breaker activated; remaining checkpoints will be recorded as blocked.")
 
+    # Only zones independently approved against the PDF reference may
+    # participate in cross-timeframe matching or tolerance calibration.
+    approved_records = [
+        record for record in records
+        if record.get("status") == "VISUAL_REVIEW_AGREED"
+        and record.get("review_independent") is True
+        and record.get("zone_boundary_agreement") == "agree"
+        and all(key in record for key in ("direction", "low", "high"))
+    ]
     by_checkpoint = {}
-    for record in records:
-        if all(key in record for key in ("direction", "low", "high")):
-            by_checkpoint.setdefault(record["checkpoint"], {}).setdefault(
-                record["tf"], []
-            ).append(record)
+    for record in approved_records:
+        by_checkpoint.setdefault(record["checkpoint"], {}).setdefault(
+            record["tf"], []
+        ).append(record)
 
-    for record in records:
-        if not all(key in record for key in ("direction", "low", "high")):
-            continue
+    for record in approved_records:
         aligned = matching_lower_timeframes(
+            record["tf"], record, by_checkpoint.get(record["checkpoint"], {}),
+            tolerance_alpha=MTF_TOLERANCE_ALPHA,
+            tolerance_method=MTF_TOLERANCE_METHOD,
+        )
+        record["mtf_tolerance_sweep"] = compare_mtf_tolerance_variants(
             record["tf"], record, by_checkpoint.get(record["checkpoint"], {})
         )
         record["mtf_aligned_timeframes"] = aligned["aligned_timeframes"]
         record["mtf_matched_lower_timeframes"] = aligned["matched_lower_timeframes"]
         record["mtf_points"] = aligned["points"]
         record["partial_criteria"]["mtf"] = aligned["points"]
+        # A sharp parent zone is valid even without a lower-frame match;
+        # criterion 3 then contributes zero. Only a diagonal parent requires
+        # sharp lower-timeframe confirmation before it can be considered.
+        review_agreed = record.get("status") == "VISUAL_REVIEW_AGREED"
+        sharp_parent = record.get("detector_departure") == "sharp"
         record["mtf_eligible"] = bool(
-            aligned["eligible"] and record.get("status") == "TWO_AI_AGREE"
+            review_agreed and (sharp_parent or aligned["eligible"])
         )
         record["mtf_rejection_reason"] = (
             "" if record["mtf_eligible"]
@@ -352,47 +481,101 @@ def main():
     cost_raw = os.getenv("PDF_COST_PER_SIDE", "").strip()
     tick_size = float(tick_raw) if tick_raw else None
     cost_per_side = float(cost_raw) if cost_raw else None
-    if tick_size is not None and tick_size <= 0:
-        raise SystemExit("GOLD_TICK_SIZE must be positive")
-    if cost_per_side is not None and cost_per_side < 0:
-        raise SystemExit("PDF_COST_PER_SIDE cannot be negative")
+    if tick_size is not None and (not math.isfinite(tick_size) or tick_size <= 0):
+        raise SystemExit("GOLD_TICK_SIZE must be finite and positive")
+    if cost_per_side is not None and (not math.isfinite(cost_per_side) or cost_per_side < 0):
+        raise SystemExit("PDF_COST_PER_SIDE must be finite and non-negative")
     target_policy = os.getenv("PDF_TARGET_POLICY", "unresolved").strip()
     if target_policy not in ("unresolved", "first_reached_opposing_zone"):
         raise SystemExit("Unsupported PDF_TARGET_POLICY")
 
-    execution_outcomes = []
-    for checkpoint_index, point in enumerate(checkpoints, 1):
-        checkpoint_records = [row for row in records if row.get("checkpoint") == checkpoint_index]
-        closed_by_tf = {}
-        for interval, label, _delta in TFS:
-            closed_by_tf[label] = [
-                bar for bar in histories[label]
-                if candle_close_time(bar, interval) <= point
-            ]
-        checkpoint_text = point.strftime("%Y-%m-%d %H:%M:%S")
-        evaluated = evaluate_replay_checkpoint(
-            records=checkpoint_records, closed_bars_by_tf=closed_by_tf,
-            future_m15_bars=histories["M15"], checkpoint_time=checkpoint_text,
-            tick_size=tick_size, cost_per_side=cost_per_side,
-            target_policy=target_policy,
-        )
-        for outcome in evaluated:
-            outcome["checkpoint"] = checkpoint_index
-            outcome["checkpoint_time_utc"] = point.isoformat()
-        execution_outcomes.extend(evaluated)
+    # Compare an optimistic published-minimum-spread floor with a 2x spread stress case.
+    # cost_per_side is the adverse half-spread charged on both entry and exit.
+    stress_raw = os.getenv("PDF_COST_PER_SIDE_STRESS", "").strip()
+    stress_cost = float(stress_raw) if stress_raw else None
+    if stress_cost is not None and (not math.isfinite(stress_cost) or stress_cost < 0):
+        raise SystemExit("PDF_COST_PER_SIDE_STRESS must be finite and non-negative")
+    scenarios = [("baseline_cost", cost_per_side)]
+    if stress_cost is not None and stress_cost != cost_per_side:
+        scenarios.append(("stress_cost", stress_cost))
 
+    scenario_results = {}
+    for scenario_name, scenario_cost in scenarios:
+        scenario_outcomes = []
+        executed_zone_keys = set()
+        for checkpoint_index, point in enumerate(checkpoints, 1):
+            checkpoint_records = [row for row in records if row.get("checkpoint") == checkpoint_index]
+            closed_by_tf = {}
+            for interval, label, _delta in TFS:
+                closed_by_tf[label] = [
+                    bar for bar in histories[label]
+                    if candle_close_time(bar, interval) <= point
+                ]
+            checkpoint_text = point.strftime("%Y-%m-%d %H:%M:%S")
+            evaluated = evaluate_replay_checkpoint(
+                records=checkpoint_records, closed_bars_by_tf=closed_by_tf,
+                future_m15_bars=histories["M15"], checkpoint_time=checkpoint_text,
+                tick_size=tick_size, cost_per_side=scenario_cost,
+                target_policy=target_policy,
+                mtf_tolerance_alpha=MTF_TOLERANCE_ALPHA,
+                mtf_tolerance_method=MTF_TOLERANCE_METHOD,
+                historical_candidate_records=[
+                    row for row in records
+                    if row.get("checkpoint", checkpoint_index) <= checkpoint_index
+                    and row.get("status") == "VISUAL_REVIEW_AGREED"
+                ],
+            )
+            for outcome in evaluated:
+                outcome["checkpoint"] = checkpoint_index
+                outcome["checkpoint_time_utc"] = point.isoformat()
+                evaluation = outcome.get("evaluation") or {}
+                if evaluation.get("status") == "eligible":
+                    identity = (
+                        outcome.get("timeframe"), outcome.get("origin_start"),
+                        outcome.get("direction"), float(outcome.get("zone_low")),
+                        float(outcome.get("zone_high")),
+                    )
+                    # A zone reappearing at later checkpoints must not create duplicate trades.
+                    if identity in executed_zone_keys:
+                        continue
+                    executed_zone_keys.add(identity)
+                scenario_outcomes.append(outcome)
+        scenario_results[scenario_name] = {
+            "cost_per_side": scenario_cost,
+            "summary": summarize_replay_execution(scenario_outcomes),
+            "setups": scenario_outcomes,
+        }
+
+    execution_outcomes = scenario_results["baseline_cost"]["setups"]
+    attach_execution_evidence(records, execution_outcomes)
+    from services.ai_feedback_ledger import build_agreement_feedback_report
+    agreement_feedback = build_agreement_feedback_report(records)
+    (OUT / "agreement_feedback.json").write_text(
+        json.dumps(agreement_feedback, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     execution_summary = summarize_replay_execution(execution_outcomes)
+    execution_summary["cost_sensitivity"] = {
+        name: {
+            "cost_per_side": item["cost_per_side"],
+            "performance": item["summary"]["performance"],
+            "eligible_setups": item["summary"]["score_9_or_10"],
+        }
+        for name, item in scenario_results.items()
+    }
+    execution_summary["agreement_feedback_status_counts"] = agreement_feedback["status_counts"]
+    execution_summary["recurring_review_targets"] = agreement_feedback["recurring_review_targets"]
+    execution_summary["independent_ai_assessment_ready"] = agreement_feedback["pipeline_readiness"]["independent_six_criterion_ai_assessment_available"]
     execution_summary.update({
         "target_policy": target_policy, "tick_size": tick_size,
         "cost_per_side": cost_per_side, "execution_timeframe": "M15",
         "price_data": "Twelve Data XAU/USD reference feed, not HFM XAUUSDc quotes",
+        "cost_model_note": "Baseline uses half of HFM published minimum Cent XAUUSD spread per side; stress scenario doubles that spread. Variable historical spread and slippage are unavailable, so results are proxy estimates, not broker-exact.",
     })
     (OUT / "execution.json").write_text(
-        json.dumps({"summary": execution_summary, "setups": execution_outcomes},
+        json.dumps({"summary": execution_summary, "setups": execution_outcomes, "scenarios": scenario_results},
                    ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
-    OUT.mkdir(exist_ok=True)
     (OUT / "replay.json").write_text(
         json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -402,34 +585,83 @@ def main():
         writer.writeheader()
         writer.writerows(records)
 
+    sweep_groups = {}
+    for record in approved_records:
+        for variant in record.get("mtf_tolerance_sweep", []):
+            key = (variant["method"], round(float(variant["alpha"]), 4))
+            group = sweep_groups.setdefault(key, {
+                "method": key[0], "alpha": key[1], "candidate_count": 0,
+                "eligible_count": 0, "points_total": 0,
+                "points_distribution": {"0": 0, "1": 0, "2": 0},
+                "matched_frame_count_total": 0,
+            })
+            group["candidate_count"] += 1
+            group["eligible_count"] += int(bool(variant.get("eligible")))
+            group["points_total"] += int(variant["points"])
+            group["points_distribution"][str(int(variant["points"]))] += 1
+            group["matched_frame_count_total"] += len(variant.get("aligned_timeframes", []))
+    mtf_tolerance_comparison = []
+    for key in sorted(sweep_groups):
+        group = sweep_groups[key]
+        n = group["candidate_count"]
+        mtf_tolerance_comparison.append({
+            **group,
+            "mean_mtf_points": round(group["points_total"] / n, 4) if n else None,
+            "mean_aligned_timeframes": round(group["matched_frame_count_total"] / n, 4) if n else None,
+        })
+    (OUT / "mtf_tolerance_comparison.json").write_text(
+        json.dumps({
+            "source": "independently AI-approved zones only",
+            "variants": mtf_tolerance_comparison,
+            "selection": "diagnostic only; production tolerance remains zero until reviewed",
+        }, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
     counts = {}
     for record in records:
         counts[record["status"]] = counts.get(record["status"], 0) + 1
     error_count = counts.get("ERROR", 0)
     summary = {
         "provider": "Twelve Data",
-        "vision_provider": "Google Gemini API",
+        "vision_provider": "Gemini primary with OpenRouter backup failover for both visual detection and visual assessment",
+        "vision_provider_usage": provider_usage(),
+        "gemini_request_usage": request_usage(),
+        "configured_vision_providers": [
+            name for name, configured in (("gemini", bool(AI)), ("openrouter", bool(OPENROUTER_AI)))
+            if configured
+        ],
         "symbol": SYMBOL,
         "requested_replay_days": days,
         "checkpoints": count,
         "model": MODEL,
+        "review_model": REVIEW_MODEL,
+        "review_policy": "different_provider_required; no_same_provider_fallback",
+        "mtf_tolerance_alpha": MTF_TOLERANCE_ALPHA,
+        "mtf_tolerance_method": MTF_TOLERANCE_METHOD,
+        "mtf_tolerance_default": "zero_until_sweep_review",
+        "mtf_tolerance_variants": mtf_tolerance_comparison,
+        "mtf_tolerance_sweep_candidates": len(approved_records),
+        "openrouter_model": OPENROUTER_MODEL,
         "timeframes": [label for _interval, label, _delta in TFS],
         "replay_start_utc": replay_start.isoformat(),
         "last_common_closed_checkpoint_utc": checkpoints[-1].isoformat(),
         "records": len(records),
         "status_counts": counts,
         "errors": error_count,
-        "scope": "Visual zone detection, independent visual review and hierarchical MTF matching only.",
-        "not_computed": [
-            "Final six-criterion /10 score",
-            "Source-defined opposing target and reward/risk",
-            "Trade entry/stop levels",
-            "Profit/loss, win rate or profitability",
-        ],
-        "warning": (
-            "This is a visual detector/reviewer replay, NOT a complete six-criterion "
-            "strategy backtest and NOT a P/L backtest. No profitability is inferred."
+        "execution_summary": execution_summary,
+        "target_policy": target_policy,
+        "tick_size": tick_size,
+        "cost_per_side": cost_per_side,
+        "scope": "Visual detection, AI review, complete PDF scoring where all inputs are known, and M15 forward simulation where explicitly configured.",
+        "not_computed": (
+            (["Final six-criterion /10 score", "Source-defined opposing target and reward/risk",
+              "Trade entry/stop levels"] if execution_summary["complete_scores"] == 0 else [])
+            + (["Trade simulation"] if execution_summary["simulated_setups"] == 0 else [])
+            + (["Win rate", "Profit factor", "Net R"] 
+               if execution_summary["performance"]["closed_trades"] == 0 else [])
         ),
+        "ai_quota_blocked": ai_quota_blocked,
+        "warning": execution_summary["warning"],
     }
     (OUT / "summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -438,6 +670,10 @@ def main():
     if error_count:
         raise SystemExit(
             f"Replay contains {error_count} API/processing error(s); refusing a green workflow."
+        )
+    if ai_quota_blocked:
+        raise SystemExit(
+            "Replay incomplete: all configured vision providers were unavailable; evidence was saved."
         )
 
 

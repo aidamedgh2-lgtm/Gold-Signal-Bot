@@ -1,19 +1,22 @@
 name: PDF strategy validation
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
     paths:
       - 'STRATEGY_REFERENCE.md'
       - 'strategy_fidelity.py'
       - 'services/**'
+      - 'tests/**'
       - 'backtest/**'
       - 'pdf_live_dry_run.py'
       - '.github/workflows/pdf-visual-replay.yml'
+      - '.github/workflows/pdf-strategy-validation.yml'
 
 concurrency:
   group: pdf-strategy-validation-${{ github.repository }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -36,6 +39,8 @@ jobs:
           python -m unittest discover -s tests -v
 
   historical-replay:
+    # Historical market-data replay is opt-in; enable repository variable PDF_HISTORICAL_REPLAY_ENABLED=true only after strategy edits are frozen.
+    if: ${{ vars.PDF_HISTORICAL_REPLAY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -53,22 +58,30 @@ jobs:
           path: .cache/gemini-vision
           key: pdf-strategy-validation-${{ github.event.pull_request.head.sha }}-${{ github.run_id }}
           restore-keys: |
-            pdf-strategy-validation-${{ github.event.pull_request.head.sha }}-
+            pdf-strategy-validation-
       - name: Run 60-day chronological visual and execution replay
         env:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
-          GEMINI_MAX_REQUESTS: "400"
-          VISION_MAX_TOTAL_REQUESTS: "400"
+          OPENROUTER_VISION_MODEL: openrouter/free
+          GEMINI_MAX_REQUESTS: "250"
+          OPENROUTER_MAX_REQUESTS: "30"
+          VISION_MAX_TOTAL_REQUESTS: "280"
           GEMINI_MIN_REQUEST_INTERVAL_SECONDS: "5.2"
           GEMINI_CACHE_DIR: .cache/gemini-vision
           REPLAY_DAYS: "60"
-          REPLAY_SNAPSHOTS: "8"
+          REPLAY_SNAPSHOTS: "12"
           PDF_TARGET_POLICY: first_reached_opposing_zone
-          GOLD_TICK_SIZE: ""
-          PDF_COST_PER_SIDE: ""
+          GOLD_TICK_SIZE: "0.01"
+          PDF_COST_PER_SIDE: "0.16"
+          PDF_COST_PER_SIDE_STRESS: "0.32"
         run: python -m backtest.visual_replay
+      - name: Compare weekly trend alignment against countertrend candidates
+        env:
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+        run: python -m backtest.weekly_trend_experiment
       - name: Upload historical evidence
         if: always()
         uses: actions/upload-artifact@v4

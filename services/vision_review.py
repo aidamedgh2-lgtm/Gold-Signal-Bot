@@ -1,0 +1,374 @@
+"""Chart rendering and PDF-grounded OpenAI vision review.
+
+The strategy reference is loaded from the repository on every process start and
+included in each vision request. The model supplies visual observations only.
+"""
+import io
+import json
+import os
+from pathlib import Path
+from services.vision_provider import generate_json_with_fallback
+from services.pdf_visual_reference import compose_pdf_reference
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.patches import Rectangle
+
+
+MODEL = os.environ.get("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
+REFERENCE_PATH = Path(__file__).resolve().parents[1] / "STRATEGY_REFERENCE.md"
+
+DEPARTURE_LABELS = {"sideways", "diagonal", "sharp", "uncertain"}
+APPROACH_LABELS = {"fast", "diagonal", "sideways", "uncertain"}
+READABILITY_LABELS = {"clear", "unclear"}
+BOUNDARY_AGREEMENT_LABELS = {"agree", "disagree", "uncertain"}
+
+
+def load_strategy_reference():
+    """Load the committed, PDF-derived reference; fail closed if it is absent."""
+    if not REFERENCE_PATH.is_file():
+        raise RuntimeError(f"PDF strategy reference is missing: {REFERENCE_PATH}")
+    reference = REFERENCE_PATH.read_text(encoding="utf-8").strip()
+    if len(reference) < 1000:
+        raise RuntimeError("PDF strategy reference is unexpectedly short")
+    return reference
+
+
+def load_visual_example_reference():
+    """Return source-labelled PDF example descriptions for visual calibration."""
+    root = Path(__file__).resolve().parents[1] / "golden_cases"
+    manifest_path = root / "manifest.json"
+    annotations_path = root / "visual_annotations.json"
+    if not manifest_path.is_file() or not annotations_path.is_file():
+        raise RuntimeError("PDF-labelled visual examples are missing")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    annotations = json.loads(annotations_path.read_text(encoding="utf-8"))
+    cases = [{
+        key: item[key] for key in (
+            "case_id", "criterion", "source_pages", "visual_reference",
+            "expected_class", "expected_points", "expected_matching_frame_count",
+            "expected_behavior", "label_status", "unresolved",
+        ) if key in item
+    } for item in manifest.get("cases", [])]
+    labels = [{
+        key: item[key] for key in (
+            "case_id", "source_page", "role", "timeframe_label",
+            "expected_class", "expected_points", "status", "evidence",
+        ) if key in item
+    } for item in annotations.get("annotations", [])]
+    return json.dumps({"source_cases": cases, "visual_labels": labels},
+                      ensure_ascii=False, separators=(",", ":"))
+
+
+def approach_window_start(origin_end_index, candle_count):
+    """Start after the completed base; retained for callers/tests."""
+    if candle_count <= 0:
+        raise ValueError("chart requires at least one candle")
+    return min(max(0, int(origin_end_index)), candle_count - 1)
+
+
+def _zone_touch(bar, zone):
+    return float(bar["low"]) <= float(zone["high"]) and float(bar["high"]) >= float(zone["low"])
+
+
+def approach_path_window(bars, zone, origin_end_index):
+    """Isolate the pre-touch return leg using OHLC; do not classify its shape."""
+    if not bars or not 0 <= int(origin_end_index) < len(bars):
+        raise ValueError("valid origin end index is required")
+    departure_end = next(
+        (i for i in range(int(origin_end_index) + 1, len(bars))
+         if not _zone_touch(bars[i], zone)),
+        None,
+    )
+    if departure_end is None:
+        return int(origin_end_index), len(bars) - 1, "departure_not_complete"
+    first_return = next(
+        (i for i in range(departure_end + 1, len(bars))
+         if _zone_touch(bars[i], zone)),
+        None,
+    )
+    end = first_return if first_return is not None else len(bars) - 1
+    before_touch_end = first_return if first_return is not None else len(bars)
+    candidates = range(departure_end, max(departure_end + 1, before_touch_end))
+    if zone.get("direction") == "DEMAND":
+        anchor = max(candidates, key=lambda i: (float(bars[i]["high"]), i))
+    elif zone.get("direction") == "SUPPLY":
+        anchor = min(candidates, key=lambda i: (float(bars[i]["low"]), -i))
+    else:
+        raise ValueError("zone direction must be DEMAND or SUPPLY")
+    return anchor, end, "first_return" if first_return is not None else "return_not_yet_reached"
+
+
+def render_candidate_chart(bars, zone):
+    """Render the complete origin plus a focused pre-touch return leg."""
+    times = [bar["time"] for bar in bars]
+    try:
+        origin_start = times.index(zone.get("origin_start", zone["created"]))
+        origin_end = times.index(zone.get("origin_end", zone.get("created")))
+    except ValueError as exc:
+        raise ValueError("complete zone origin range is not present in chart data") from exc
+    if origin_start > origin_end:
+        raise ValueError("zone origin range is reversed")
+
+    approach_start, approach_end, approach_state = approach_path_window(bars, zone, origin_end)
+    # Keep nearby context while marking the exact extreme-to-first-touch segment.
+    panel_start = max(origin_end, approach_start - 3)
+    panel_end = min(len(bars) - 1, approach_end + 3)
+    approach_count = panel_end - panel_start + 1
+    # Give long return legs more horizontal pixels instead of compressing
+    # corrective candles into an unreadable strip.
+    figure_width = min(28, max(14, 0.22 * approach_count))
+    fig, axes = plt.subplots(
+        2, 1, figsize=(figure_width, 10), dpi=130,
+        gridspec_kw={"height_ratios": [1, 2]},
+    )
+    origin_window_start = max(0, origin_start - 5)
+    origin_window_end = min(len(bars), origin_end + 13)
+    panels = [
+        (axes[0], bars[origin_window_start:origin_window_end],
+         "Origin and departure (complete multi-candle zone shaded)",
+         origin_window_start, True),
+        (axes[1], bars[panel_start:panel_end + 1],
+         "Return path: dashed = pre-touch extreme; dotted = first zone touch"
+         if approach_state == "first_return"
+         else "Return not completed: approach criterion cannot yet be scored",
+         panel_start, False),
+    ]
+    for ax, subset, title, global_start, show_origin_rectangle in panels:
+        if not subset:
+            raise ValueError("insufficient candles for chart panel")
+        for i, candle in enumerate(subset):
+            up = candle["close"] >= candle["open"]
+            body_low = min(candle["open"], candle["close"])
+            body_height = max(abs(candle["close"] - candle["open"]), 1e-8)
+            ax.vlines(i, candle["low"], candle["high"], linewidth=1)
+            ax.add_patch(Rectangle(
+                (i - 0.28, body_low), 0.56, body_height,
+                fill=up, alpha=0.65, linewidth=0.8,
+            ))
+        if not show_origin_rectangle:
+            closes = [float(candle["close"]) for candle in subset]
+            ax.plot(
+                range(len(subset)), closes, linewidth=1.15,
+                marker=".", markersize=3, alpha=0.9,
+            )
+            # Mark the exact judged segment and retain nearby candles as context.
+            extreme_x = approach_start - global_start
+            ax.axvline(extreme_x, linestyle="--", linewidth=1.0, alpha=0.9)
+            ax.annotate(
+                "pre-touch extreme",
+                xy=(extreme_x, closes[extreme_x]), xytext=(8, 12),
+                textcoords="offset points", fontsize=8,
+            )
+            if approach_state == "first_return":
+                touch_x = approach_end - global_start
+                ax.axvline(touch_x, linestyle=":", linewidth=1.1, alpha=0.9)
+                ax.annotate(
+                    "first source-zone touch",
+                    xy=(touch_x, closes[touch_x]),
+                    xytext=(-8, 12), textcoords="offset points",
+                    ha="right", fontsize=8,
+                )
+            else:
+                ax.text(
+                    0.02, 0.96, "NO COMPLETED RETURN — DO NOT SCORE",
+                    transform=ax.transAxes, va="top", fontsize=9,
+                )
+        if show_origin_rectangle:
+            local_start = origin_start - global_start
+            local_end = origin_end - global_start
+            ax.add_patch(Rectangle(
+                (local_start - 0.5, zone["low"]),
+                local_end - local_start + 1,
+                zone["high"] - zone["low"],
+                fill=True, alpha=0.18, linewidth=1.2,
+            ))
+        else:
+            ax.axhspan(zone["low"], zone["high"], alpha=0.18)
+        ax.set_title(title)
+        ax.set_ylabel("XAU/USD")
+        ax.set_xlabel("Candle index in source history")
+        tick_step = max(1, len(subset) // 12)
+        ticks = list(range(0, len(subset), tick_step))
+        ax.set_xticks(ticks)
+        ax.set_xticklabels([str(global_start + i) for i in ticks], fontsize=7)
+        ax.grid(True, alpha=0.2)
+        ax.set_xlim(-1, max(2, len(subset)))
+    fig.suptitle(
+        f'{zone["tf"]} {zone["direction"]} | candidate zone '
+        f'{zone["low"]:.2f}-{zone["high"]:.2f}',
+        fontsize=13,
+    )
+    fig.tight_layout()
+    output = io.BytesIO()
+    try:
+        fig.savefig(output, format="png", bbox_inches="tight")
+    finally:
+        plt.close(fig)
+    return output.getvalue()
+
+
+
+def validate_visual_result(result):
+    if not isinstance(result, dict):
+        raise ValueError("vision result must be a JSON object")
+    if result.get("departure") not in DEPARTURE_LABELS:
+        raise ValueError("invalid departure classification")
+    if result.get("approach") not in APPROACH_LABELS:
+        raise ValueError("invalid approach classification")
+    if result.get("zone_readability") not in READABILITY_LABELS:
+        raise ValueError("invalid zone readability classification")
+    if result.get("zone_boundary_agreement") not in BOUNDARY_AGREEMENT_LABELS:
+        raise ValueError("invalid zone boundary agreement classification")
+    confidence = result.get("confidence")
+    if isinstance(confidence, str):
+        try:
+            confidence = float(confidence.strip())
+        except ValueError:
+            raise ValueError("confidence must be numeric")
+    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
+        raise ValueError("confidence must be numeric")
+    if not 0 <= confidence <= 1:
+        raise ValueError("confidence must be between 0 and 1")
+    if not isinstance(result.get("evidence"), str):
+        raise ValueError("evidence must be text")
+    if not isinstance(result.get("unknown_reason"), str):
+        raise ValueError("unknown_reason must be text")
+    return {
+        "departure": result["departure"],
+        "approach": result["approach"],
+        "zone_readability": result["zone_readability"],
+        "zone_boundary_agreement": result["zone_boundary_agreement"],
+        "confidence": float(confidence),
+        "evidence": result["evidence"][:500],
+        "unknown_reason": result["unknown_reason"][:300],
+    }
+
+
+def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
+                             openrouter_api_key=None, openrouter_model=None):
+    if not isinstance(zone, dict) or zone.get("departure") not in DEPARTURE_LABELS:
+        raise ValueError("A validated candidate zone is required for visual review")
+    reference = load_strategy_reference()
+    vision_image = compose_pdf_reference(image_bytes)
+    instructions = (
+        "The attached image has two panels: PDF SOURCE EXAMPLES at the top and "
+        "CURRENT CANDIDATE CHART below. Compare the candidate against the source "
+        "examples while independently judging its own base and return. Never copy "
+        "example prices or zones. "
+        "You are a visual auditor for the user's original Supply & Demand method. "
+        "The following PDF-derived reference is the governing rulebook. Follow it "
+        "literally; do not import other trading methods.\\n\\n"
+        + reference
+        + "\\n\\nLABELLED PDF VISUAL EXAMPLES (descriptions and labels; not price data):\\n"
+        + load_visual_example_reference()
+        + "\\n\\nTASK: inspect the attached XAU/USD chart. The upper panel shows "
+        "the complete candidate zone origin and departure. The lower panel shows "
+        "the return path with nearby context; the dashed line marks the last "
+        "pre-touch extreme and the dotted line marks the first touch of the source "
+        "zone. Judge only the segment between those markers. If no first-touch "
+        "marker exists, the return is incomplete and approach MUST be uncertain. "
+        "Do not score an unfinished move toward the zone. Classify only what is visible. "
+        "departure: sideways, diagonal, "
+        "sharp, uncertain. approach: fast, diagonal, sideways, uncertain. "
+        "zone_readability: clear only if the candidate zone boundaries are visually "
+        "supported by the chart; otherwise unclear. zone_boundary_agreement: "
+        "independently inspect the visible base and compare your own visual boundary "
+        "judgement with the shaded candidate rectangle; return agree only when the "
+        "complete base span and upper/lower edges are supported, disagree when the "
+        "rectangle is visibly misplaced or truncated, and uncertain when the chart "
+        "does not permit a reliable judgement. Do not merely trust the detector. "
+        "Do not invent numeric prices or coordinates. The shaded rectangle is the "
+        "detector's proposed COMPLETE origin/base zone, defined by origin_start "
+        "through origin_end and its low/high price boundaries. It may span multiple "
+        "adjacent base candles. Review the entire rectangle as one zone; do not "
+        "reduce it to the final pre-impulse candle, a single candle wick range, or "
+        "a candle body. Do not expand or redraw its boundaries. Assess whether the "
+        "complete shaded multi-candle base is visually supported and whether the "
+        "departure begins from that base. Reject it as unclear if ambiguous. "
+        "Sharp means steep/near-vertical visual shape, "
+        "not merely high ATR or a large candle. For criterion 6, fast means a "
+        "visibly steep, direct, impulsive return toward the zone; diagonal means "
+        "a sustained but gradual sloping return; sideways means choppy, oscillating "
+        "or non-directional travel. The 7-or-8 drawing on pages 139-141 is a visual "
+        "illustration of a fast return, not a strict geometric template: do not "
+        "require an exact digit outline, and do not ignore a clearly impulsive return "
+        "solely because its outline differs. Conversely, do not call a gradual or "
+        "choppy return fast. Do not award the point merely for one large candle or "
+        "ATR. The big-picture section describes a 100 "
+        "instrument-point one-candle reaction on touch as supporting context; "
+        "mention it in evidence only if visible, never turn it into a seventh "
+        "score or assume its price conversion. If the chart does not show enough "
+        "context, use uncertain/unclear and explain why. Confidence is model confidence only, "
+        "not strategy points. Do not output score, direction, entry, stop, target, "
+        "pending order, or trading advice. "
+        "VISUAL EXAMPLE CALIBRATION: use the EURAUD Demand multi-timeframe "
+        "example on PDF pages 81-88 to understand same-area recognition from "
+        "larger to smaller timeframes. Treat it as flexible guidance, not a rigid "
+        "shape or guaranteed outcome; zones may be smaller, imperfect, or fail. "
+        "For a fast return, consult the visual 7/8 path illustrations on pages "
+        "139-141 without requiring an exact digit-shaped path. Explain which "
+        "visible characteristics match or differ from those examples. "
+        "A strong but slanted directional move is diagonal, not sideways. "
+        "Choppy/oscillating/non-directional movement is sideways and must be rejected. "
+        "A diagonal parent-timeframe candidate is provisional and can be confirmed "
+        "only by a sharp same-direction impulse in the same price area on a lower "
+        "timeframe. Independently verify the detector's departure classification: "
+        + str(zone.get("departure", "unknown")) + "."
+    )
+    schema = {
+        "type": "object",
+        "properties": {
+            "departure": {"type": "string", "enum": sorted(DEPARTURE_LABELS)},
+            "approach": {"type": "string", "enum": sorted(APPROACH_LABELS)},
+            "zone_readability": {"type": "string", "enum": sorted(READABILITY_LABELS)},
+            "zone_boundary_agreement": {"type": "string", "enum": sorted(BOUNDARY_AGREEMENT_LABELS)},
+            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+            "evidence": {"type": "string"},
+            "unknown_reason": {"type": "string"},
+        },
+        "required": [
+            "departure", "approach", "zone_readability", "zone_boundary_agreement",
+            "confidence", "evidence", "unknown_reason",
+        ],
+        "additionalProperties": False,
+    }
+    payload = generate_json_with_fallback(
+        instructions, vision_image, schema,
+        gemini_api_key=api_key, gemini_model=model,
+        openrouter_api_key=openrouter_api_key, openrouter_model=openrouter_model,
+        timeout=45,
+    )
+    result = validate_visual_result(payload)
+    result["vision_provider"] = payload.get("_vision_provider", "unknown")
+    result["vision_model"] = payload.get("_vision_model", model)
+    if payload.get("_fallback_reason"):
+        result["fallback_reason"] = payload["_fallback_reason"]
+    return result
+
+
+def assess_candidate(bars, zone, api_key=None, model=MODEL,
+                     openrouter_api_key=None, openrouter_model=None):
+    origin_time = zone.get("origin_end", zone.get("created"))
+    times = [bar["time"] for bar in bars]
+    try:
+        origin_end_index = times.index(origin_time)
+    except ValueError as exc:
+        raise ValueError("complete zone origin end is not present in chart data") from exc
+    _anchor, _end, approach_state = approach_path_window(
+        bars, zone, origin_end_index
+    )
+    review = review_chart_with_vision(
+        render_candidate_chart(bars, zone), api_key, model, zone=zone,
+        openrouter_api_key=openrouter_api_key, openrouter_model=openrouter_model,
+    )
+    # Criterion 6 concerns the completed return into the source zone.
+    # A move that has not touched the zone cannot yet be classified.
+    if approach_state != "first_return":
+        review["approach"] = "uncertain"
+        reason = "The price has not yet completed a return to the source zone."
+        review["unknown_reason"] = (
+            (review.get("unknown_reason", "").strip() + " " + reason).strip()
+        )[:300]
+    return review

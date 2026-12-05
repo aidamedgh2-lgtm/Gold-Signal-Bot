@@ -3,7 +3,7 @@ name: PDF strategy validation
 on:
   workflow_dispatch:
   pull_request:
-    branches: [test/regression-only-base]
+    branches: [main, validate/multicandle-zone-target-fix, test/regression-only-base]
     paths:
       - 'STRATEGY_REFERENCE.md'
       - 'strategy_fidelity.py'
@@ -41,7 +41,7 @@ jobs:
   historical-replay:
     # Historical market-data replay is opt-in; enable repository variable PDF_HISTORICAL_REPLAY_ENABLED=true only after strategy edits are frozen.
     # Keep API-consuming visual replay manual-only on this regression base.
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_historical_replay == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

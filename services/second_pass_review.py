@@ -70,6 +70,11 @@ def assess_candidate_second_pass(
     return review
 
 
+def unavailable_review(reason):
+    """Build a fail-closed review result without making another provider request."""
+    return _unavailable(reason)
+
+
 def _unavailable(reason):
     return {
         "departure": "uncertain",

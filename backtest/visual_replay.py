@@ -681,7 +681,7 @@ def main():
     for scenario_name, scenario_cost in scenarios:
         scenario_outcomes = []
         executed_zone_keys = set()
-        for checkpoint_index, point in enumerate(checkpoints, 1):
+        for checkpoint_index, point in checkpoint_entries:
             checkpoint_records = [row for row in records if row.get("checkpoint") == checkpoint_index]
             closed_by_tf = {}
             for interval, label, _delta in TFS:

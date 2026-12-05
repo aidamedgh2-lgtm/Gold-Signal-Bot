@@ -16,6 +16,7 @@ def assess_candidate_second_pass(
     gemini_model="gemini-3.5-flash-lite",
     openrouter_api_key=None,
     openrouter_model="nvidia/nemotron-3.5-super-vl:free",
+    groq_api_key=None,
 ):
     detector_provider = str(
         zone.get("detector_provider") or zone.get("vision_provider") or ""
@@ -27,7 +28,12 @@ def assess_candidate_second_pass(
         key: value for key, value in zone.items()
         if key not in {"detector_provider", "detector_model"}
     }
-    if detector_provider == "gemini":
+    if detector_provider == "gemini" and groq_api_key:
+        reviewer_provider = "groq"
+        api_key, model = groq_api_key, "qwen/qwen3.8-27b"
+        call_args = (None, model)
+        call_kwargs = {"openrouter_api_key": None, "groq_api_key": api_key}
+    elif detector_provider == "gemini":
         reviewer_provider = "openrouter"
         api_key, model = openrouter_api_key, openrouter_model
         call_args = (None, model)

@@ -126,12 +126,21 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
 
     choices = payload.get("choices") or []
     if not choices:
-        raise RuntimeError("OpenRouter returned no response choices")
+        raise RuntimeError("OpenRouter returned no response choices: " + str(payload.get("error") or payload)[:500])
     raw = (choices[0].get("message") or {}).get("content")
     if isinstance(raw, list):
         raw = "".join(part.get("text", "") for part in raw if isinstance(part, dict))
     if not isinstance(raw, str) or not raw.strip():
-        raise RuntimeError("OpenRouter returned no JSON content")
+        choice = choices[0] if choices else {}
+        message = choice.get("message") or {}
+        finish = choice.get("finish_reason") or choice.get("stop_reason") or "unknown"
+        refusal = message.get("refusal") or ""
+        reasoning_present = bool(message.get("reasoning") or message.get("reasoning_content"))
+        raise RuntimeError(
+            "OpenRouter returned no JSON content (finish_reason=" + str(finish)
+            + ", refusal=" + str(refusal)[:200]
+            + ", reasoning_present=" + str(reasoning_present) + ")"
+        )
     # Some OpenRouter vision models wrap otherwise valid JSON in Markdown fences
     # or add a short preamble despite response_format=json_object. Extract only
     # the first complete object; never attempt to repair arbitrary malformed data.

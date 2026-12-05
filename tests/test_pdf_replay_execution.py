@@ -407,9 +407,9 @@ class PdfReplayExecutionTests(unittest.TestCase):
         bars = [
             {"time": "2026-01-01 04:00:00", "open": 101.0, "high": 102.0, "low": 101.0, "close": 101.5},
             {"time": "2026-01-02 01:00:00", "open": 107.0, "high": 109.0, "low": 107.0, "close": 108.0},
-            {"time": "2026-01-03 12:00:00", "open": 102.0, "high": 103.0, "low": 100.5, "close": 100.7},
+            {"time": "2026-01-03 12:00:00", "open": 101.5, "high": 102.0, "low": 100.5, "close": 100.7},
             # Bullish engulfing confirms at this candle's close (12:30), not its open.
-            {"time": "2026-01-03 12:15:00", "open": 100.5, "high": 103.0, "low": 100.0, "close": 102.5},
+            {"time": "2026-01-03 12:15:00", "open": 100.5, "high": 102.0, "low": 100.0, "close": 101.8},
             {"time": "2026-01-03 12:30:00", "open": 102.5, "high": 103.0, "low": 102.0, "close": 102.8},
             {"time": "2026-01-03 12:45:00", "open": 102.8, "high": 109.0, "low": 102.0, "close": 108.5},
         ]
@@ -423,6 +423,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
         )
         h4 = next(row for row in outcomes if row["timeframe"] == "H4")
         self.assertTrue(h4["m15_confirmation"]["confirmed"])
+        self.assertEqual(h4["evaluation"]["status"], "eligible")
         self.assertEqual(h4["m15_confirmation"]["candle_time"], "2026-01-03 12:15:00")
         self.assertEqual(h4["m15_confirmation"]["candle_close_time"], "2026-01-03 12:30:00")
         self.assertEqual(h4["simulation"]["entry_time"], "2026-01-03 12:30:00")

@@ -2,7 +2,7 @@ name: PDF strategy visual historical replay
 
 on:
   push:
-    branches: [repair/pdf-visual-replay-v2]
+    branches: [repair/pdf-visual-replay-v2, validate/multicandle-zone-target-fix]
   pull_request:
     branches: [repair/pdf-visual-replay-v2]
   workflow_dispatch:
@@ -16,7 +16,7 @@ on:
       replay_days:
         description: "Chronological replay window"
         required: true
-        default: "90"
+        default: "60"
         type: choice
         options: ["7", "14", "30", "60", "90"]
       replay_snapshots:
@@ -94,7 +94,9 @@ jobs:
           GEMINI_MAX_REQUESTS: "250"
           OPENROUTER_MAX_REQUESTS: "30"
           VISION_MAX_TOTAL_REQUESTS: "280"
-          REPLAY_DAYS: ${{ inputs.replay_days || '90' }}
+          MTF_TOLERANCE_ALPHA: "0.0"
+          MTF_TOLERANCE_METHOD: "mean"
+          REPLAY_DAYS: ${{ inputs.replay_days || '60' }}
           REPLAY_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.replay_snapshots || '2' }}
           PDF_TARGET_POLICY: ${{ inputs.target_policy || 'first_reached_opposing_zone' }}
           GOLD_TICK_SIZE: ${{ inputs.gold_tick_size || '' }}

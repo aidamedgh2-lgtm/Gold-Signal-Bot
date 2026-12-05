@@ -16,7 +16,7 @@ def _origin_index(bars:Sequence[Mapping],origin_time:str)->int:
     if len(found)!=1: raise ValueError("origin candle must occur exactly once")
     return found[0]
 
-def evaluate_pdf_candidate(*,zone:Mapping,visual_review:Mapping,timeframe:str,
+def _evaluate_pdf_candidate_core(*,zone:Mapping,visual_review:Mapping,timeframe:str,
  bars_by_timeframe:Mapping[str,Sequence[Mapping]],candidates_by_timeframe:Mapping[str,Sequence[Mapping]],
  opposing_zone:Mapping|None,tick_size:float|None,confirmation:Mapping|None=None,stop_buffer:float|None=None)->dict:
     if visual_review.get("zone_readability")!="clear": return {"status":"incomplete","reason":"zone_not_visually_clear","score":None}
@@ -78,3 +78,44 @@ def evaluate_pdf_candidate(*,zone:Mapping,visual_review:Mapping,timeframe:str,
           "mtf":mtf,"visits":visits,"duration":duration,"criteria_source":"unchanged six-criterion PDF rubric"}
     except (KeyError,TypeError,ValueError) as exc:
         return {"status":"incomplete","reason":f"invalid_or_missing_input: {exc}","score":None}
+
+
+def evaluate_pdf_candidate(*, zone: Mapping, visual_review: Mapping, timeframe: str,
+                           bars_by_timeframe: Mapping[str, Sequence[Mapping]],
+                           candidates_by_timeframe: Mapping[str, Sequence[Mapping]],
+                           opposing_zone: Mapping | None, tick_size: float | None,
+                           confirmation: Mapping | None = None,
+                           stop_buffer: float | None = None) -> dict:
+    """Keep fail-closed eligibility while reporting all visible blockers.
+
+    The primary reason remains backward compatible; blockers exposes other
+    independent missing inputs hidden by the core evaluator's early returns.
+    This is diagnostic only and never relaxes trade eligibility.
+    """
+    result = _evaluate_pdf_candidate_core(
+        zone=zone, visual_review=visual_review, timeframe=timeframe,
+        bars_by_timeframe=bars_by_timeframe,
+        candidates_by_timeframe=candidates_by_timeframe,
+        opposing_zone=opposing_zone, tick_size=tick_size,
+        confirmation=confirmation, stop_buffer=stop_buffer,
+    )
+    blockers = []
+    if visual_review.get("zone_readability") != "clear": blockers.append("zone_not_visually_clear")
+    if visual_review.get("departure") != zone.get("departure"): blockers.append("visual_departure_disagreement")
+    if visual_review.get("departure") in ("sideways", "uncertain"): blockers.append("non_directional_departure")
+    if visual_review.get("approach") not in ("fast", "diagonal", "sideways"): blockers.append("approach_unresolved")
+    if opposing_zone is None: blockers.append("prior_opposing_destination_missing")
+    if not confirmation or not confirmation.get("confirmed"):
+        blockers.append("confirmation_missing")
+    elif confirmation.get("direction") != ("BUY" if zone.get("direction") == "DEMAND" else "SELL"):
+        blockers.append("confirmation_direction_mismatch")
+    if stop_buffer is None: blockers.append("positive_stop_buffer_missing")
+    if any(tf not in bars_by_timeframe or not bars_by_timeframe[tf] for tf in ("D1", "H4", timeframe)):
+        blockers.append("required_timeframe_history_missing")
+    if result.get("reason") in ("d1_h4_duration_disagreement_or_missing_bars", "diagonal_zone_requires_sharp_lower_timeframe_confirmation", "no_matching_lower_timeframe_zone"):
+        blockers.append(result["reason"])
+    if result.get("status") == "incomplete" and not blockers:
+        blockers.append(result.get("reason", "unknown_incomplete_reason"))
+    result["blockers"] = list(dict.fromkeys(blockers))
+    result["primary_blocker"] = result.get("reason")
+    return result

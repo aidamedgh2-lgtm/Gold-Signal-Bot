@@ -191,9 +191,14 @@ def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-l
         "impulse candles themselves and not an arbitrary broad support/resistance "
         "region. Demand is a base at a low followed by upward departure; supply "
         "is a base at a high followed by downward departure. Return bbox as four "
-        "normalized coordinates [left, top, right, bottom] enclosing the visible "
-        "zone rectangle within the plotting area. Software will map the rectangle "
-        "to candle times and exact price boundaries using chart calibration. "
+        "normalized decimal coordinates [left, top, right, bottom] enclosing "
+        "the visible zone rectangle within the plotting area. IMPORTANT: coordinates "
+        "are relative ONLY to the lower CURRENT CANDIDATE CHART panel, whose own "
+        "top-left is (0,0) and bottom-right is (1,1); completely ignore the upper "
+        "PDF SOURCE EXAMPLES panel and the outer labels/margins when measuring. "
+        "Every coordinate MUST be a decimal from 0.0 through 1.0, never pixels, "
+        "percentages, or values from 0 to 1000. Software maps this panel-relative "
+        "rectangle to candle times and exact price boundaries using chart calibration. "
         "Do not return prices, timestamps, candle indices, or hand-calculated "
         "levels. Keep the rectangle tight to the visible base/zone boundaries; "
         "include the full visible base if it spans several candles. Do not expand "
@@ -229,8 +234,9 @@ def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-l
         "type": "object", "properties": {"zones": {"type": "array", "items": {
             "type": "object", "properties": {
                 "direction": {"type": "string", "enum": ["DEMAND", "SUPPLY"]},
-                "bbox": {"type": "array", "items": {"type": "number"},
-                         "minItems": 4, "maxItems": 4},
+                "bbox": {"type": "array", "items": {
+                    "type": "number", "minimum": 0.0, "maximum": 1.0
+                }, "minItems": 4, "maxItems": 4},
                 "departure": {"type": "string", "enum": ["sharp", "diagonal", "sideways", "uncertain"]},
                 "confidence": {"type": "number", "minimum": 0, "maximum": 1},
                 "evidence": {"type": "string"}

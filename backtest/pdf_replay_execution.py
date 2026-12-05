@@ -184,6 +184,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "evidence": row.get("review_evidence", ""),
             "unknown_reason": row.get("unknown_reason", ""),
             "review_independent": row.get("review_independent") is True,
+            "zone_boundary_agreement": row.get("zone_boundary_agreement", "uncertain"),
         }
         # Target history must be drawn from candles already closed at the
         # checkpoint. future_m15_bars is strictly post-checkpoint execution

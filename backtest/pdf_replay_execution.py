@@ -87,16 +87,38 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
             possible.append((min(reached_times), candidate))
     if not possible:
         return None
-    # "First reached" means earliest actual price touch, not earliest zone creation.
-    possible.sort(key=lambda item: (item[0], str(item[1]["origin_start"]), float(item[1]["low"])))
-    first_time = possible[0][0]
-    first_group = [item for item in possible if item[0] == first_time]
-    unique_bounds = {(float(item[1]["low"]), float(item[1]["high"])) for item in first_group}
-    # If one OHLC candle spans multiple distinct target zones, their intrabar
-    # order is unknowable; do not select a target arbitrarily.
-    if len(unique_bounds) > 1:
+    # Reject ambiguous same-candle touches: OHLC cannot establish their order.
+    by_touch = {}
+    for touched_at, candidate in possible:
+        by_touch.setdefault(touched_at, []).append(candidate)
+    for same_bar in by_touch.values():
+        bounds = {(float(item["low"]), float(item["high"])) for item in same_bar}
+        if len(bounds) > 1:
+            return None
+
+    # The PDF's final destination is the farthest opposing zone reached by
+    # the original impulse before the first return to the source zone.
+    # Intermediate opposing zones become staged targets 1 and 2.
+    if zone["direction"] == "DEMAND":
+        ordered = sorted(
+            { (float(item["low"]), float(item["high"])): item for _, item in possible }.values(),
+            key=lambda item: float(item["low"]),
+        )
+    else:
+        ordered = sorted(
+            { (float(item["low"]), float(item["high"])): item for _, item in possible }.values(),
+            key=lambda item: float(item["high"]), reverse=True,
+        )
+    if not ordered:
         return None
-    return first_group[0][1]
+    destination = dict(ordered[-1])
+    destination["target_levels"] = ordered
+    destination["target_evidence"] = {
+        "policy": "opposing_zones_reached_during_original_impulse_before_source_return",
+        "count": len(ordered),
+        "all_reached_before_checkpoint": True,
+    }
+    return destination
 
 
 def _atr14(bars: Sequence[Mapping], end_time: str) -> float | None:

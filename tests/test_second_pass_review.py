@@ -33,7 +33,7 @@ class SecondPassReviewTests(unittest.TestCase):
         zone = dict(self.zone, detector_provider="openrouter", detector_model="nvidia/model:free")
         mocked.return_value = {
             "departure": "sharp", "approach": "fast",
-            "zone_readability": "clear", "vision_provider": "gemini",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree", "vision_provider": "gemini",
             "vision_model": "gemini-3.5-flash-lite",
         }
         result = assess_candidate_second_pass(

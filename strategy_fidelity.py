@@ -177,7 +177,7 @@ def matching_lower_timeframes(parent_tf: str, parent_zone: Mapping,
                 continue
             c_range = _positive_range(candidate.get("reference_candle_range"),
                                       "candidate reference candle range")
-            accepted.append((c_low, c_high, c_range))
+            accepted.append((c_low, c_high, c_range, candidate_departure))
         if accepted:
             groups[tf] = accepted
 
@@ -190,6 +190,11 @@ def matching_lower_timeframes(parent_tf: str, parent_zone: Mapping,
     def evaluate_selection():
         nonlocal best_frames, best_range, best_tolerance
         if not selected:
+            return
+        if departure == "diagonal" and not any(
+            TIMEFRAME_ORDER[item[0]] > TIMEFRAME_ORDER[parent_tf] and item[4] == "sharp"
+            for item in selected
+        ):
             return
         ranges = [parent_range] + [item[3] for item in selected]
         if fixed_tolerance is not None:
@@ -226,8 +231,8 @@ def matching_lower_timeframes(parent_tf: str, parent_zone: Mapping,
         # A timeframe with no selected zone is allowed to be skipped.
         search(index + 1)
         tf = ordered_tfs[index]
-        for c_low, c_high, c_range in groups[tf]:
-            selected.append((tf, c_low, c_high, c_range))
+        for c_low, c_high, c_range, candidate_departure in groups[tf]:
+            selected.append((tf, c_low, c_high, c_range, candidate_departure))
             search(index + 1)
             selected.pop()
 

@@ -59,8 +59,6 @@ def _evaluate_pdf_candidate_core(*,zone:Mapping,visual_review:Mapping,timeframe:
         h4=[b for b in bars_by_timeframe["H4"] if _utc(b.get("time",""))>=origin_close_dt]
         duration=duration_points_by_timeframe(d1,h4,float(zone["low"]),float(zone["high"]))
         mtf=matching_lower_timeframes(timeframe,zone,candidates_by_timeframe)
-        if zone.get("departure")=="diagonal" and not mtf["eligible"]:
-            return {"status":"incomplete","reason":mtf["rejection_reason"],"score":None,"visits":visits,"duration":duration}
         if duration["score"] is None:
             return {"status":"incomplete","reason":"d1_h4_duration_disagreement_or_missing_bars","score":None,"visits":visits,"duration":duration,"mtf":mtf}
         entry=confirmation_close

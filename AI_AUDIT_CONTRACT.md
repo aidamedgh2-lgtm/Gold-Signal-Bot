@@ -88,3 +88,16 @@ Do not provide a strategy redesign, trade forecast, profit guarantee, or unsuppo
 ## 7. Acceptance gate
 
 The bot must remain in candidate/observation mode while any `BLOCKER`, unresolved criterion, unvalidated zone-boundary method, or missing golden chart evidence remains. Passing software tests does not waive this gate. No live trade execution is in scope.
+
+
+## 8. User-approved operational extension — visual independence and tolerance calibration
+
+The user has explicitly approved an operational comparison method that is separate from the original PDF scoring rules:
+- Record High-Low of the final candle in the visually identified base, immediately before the directional departure.
+- Compare same-direction, same-type zones using either alpha times the smaller reference-candle range or alpha times the mean of the two ranges.
+- Calibration candidates are alpha = 5%, 10%, and 15%; neither formula nor alpha is promoted as the production default until a separately authorized historical comparison is completed.
+- The allowance must preserve one common price across all matched timeframe intervals; chained pairwise overlaps are insufficient. Missing reference-range evidence means no invented margin.
+- AI vision must inspect each chart independently and use the labelled PDF examples as flexible visual references, especially the EURAUD multi-timeframe example (pages 81–88) and the return-path illustrations (pages 139–141). It must not force every candidate to imitate an example.
+- The second-pass reviewer must use a different provider from the detector. No same-provider fallback is allowed. If an independent reviewer is unavailable, mark the candidate unresolved and fail closed. Record actual provider/model; do not claim model independence when the actual model identity matches.
+- Python remains responsible for calibrated price/time mapping and numeric overlap. AI cannot override numeric constraints or supply missing market prices.
+- This extension does not change the six PDF criteria, their point weights, or decision thresholds.

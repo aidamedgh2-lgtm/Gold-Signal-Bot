@@ -206,6 +206,44 @@ def fetch(interval, delta, days, now, context_days=0, outputsize=PAGE_SIZE):
     return bars
 
 
+
+def attach_execution_evidence(records, outcomes):
+    """Write the deterministic full-score result back to its source replay row."""
+    indexed = {}
+    for outcome in outcomes:
+        key = (
+            outcome.get("checkpoint"), outcome.get("timeframe"),
+            outcome.get("origin_start"), outcome.get("direction"),
+            float(outcome.get("zone_low")), float(outcome.get("zone_high")),
+        )
+        indexed[key] = outcome
+
+    for record in records:
+        if not all(k in record for k in ("checkpoint", "tf", "origin_start", "direction", "low", "high")):
+            continue
+        key = (
+            record["checkpoint"], record["tf"], record["origin_start"],
+            record["direction"], float(record["low"]), float(record["high"]),
+        )
+        outcome = indexed.get(key)
+        if outcome is None:
+            continue
+        evaluation = outcome.get("evaluation") or {}
+        score = evaluation.get("score")
+        record["final_score_complete"] = score is not None
+        record["final_score_total"] = score
+        record["final_criteria"] = evaluation.get("criteria")
+        record["evaluation_status"] = evaluation.get("status", "unknown")
+        record["evaluation_reason"] = evaluation.get("reason")
+        record["evaluation_unknown"] = evaluation.get("unknown", [])
+        record["rr_points"] = (evaluation.get("criteria") or {}).get("risk_reward")
+        record["entry"] = evaluation.get("entry")
+        record["stop"] = evaluation.get("stop")
+        record["target"] = evaluation.get("target")
+        record["m15_confirmation"] = outcome.get("m15_confirmation")
+    return records
+
+
 def main():
     # Create the output directory before any network/AI work so partial evidence
     # is always uploadable, even when a provider quota is exhausted.
@@ -453,6 +491,7 @@ def main():
             outcome["checkpoint_time_utc"] = point.isoformat()
         execution_outcomes.extend(evaluated)
 
+    attach_execution_evidence(records, execution_outcomes)
     execution_summary = summarize_replay_execution(execution_outcomes)
     execution_summary.update({
         "target_policy": target_policy, "tick_size": tick_size,

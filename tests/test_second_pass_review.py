@@ -29,6 +29,24 @@ class SecondPassReviewTests(unittest.TestCase):
         self.assertEqual(kwargs["openrouter_api_key"], "o")
 
     @patch("services.second_pass_review.assess_candidate")
+    def test_gemini_detection_uses_groq_as_independent_reviewer(self, mocked):
+        mocked.return_value = {
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree",
+            "vision_provider": "groq", "vision_model": "qwen/qwen3.8-27b",
+        }
+        result = assess_candidate_second_pass(
+            self.bars, self.zone, gemini_api_key="g", groq_api_key="groq-key",
+            openrouter_api_key="o",
+        )
+        self.assertEqual(result["review_route"], "independent_groq")
+        self.assertTrue(result["review_independent"])
+        args, kwargs = mocked.call_args
+        self.assertIsNone(args[2])
+        self.assertEqual(kwargs["groq_api_key"], "groq-key")
+        self.assertIsNone(kwargs["openrouter_api_key"])
+
+    @patch("services.second_pass_review.assess_candidate")
     def test_openrouter_detection_requires_gemini_reviewer(self, mocked):
         zone = dict(self.zone, detector_provider="openrouter", detector_model="nvidia/model:free")
         mocked.return_value = {

@@ -31,6 +31,7 @@ API = "https://api.twelvedata.com/time_series"
 KEY = os.environ.get("TWELVEDATA_API_KEY", "").strip()
 AI = os.environ.get("GEMINI_API_KEY", "").strip()
 OPENROUTER_AI = os.environ.get("OPENROUTER_API_KEY", "").strip()
+GROQ_AI = os.environ.get("GROQ_API_KEY", "").strip()
 MODEL = os.environ.get("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
 REVIEW_MODEL = os.environ.get("GEMINI_VISION_REVIEW_MODEL", MODEL)
 OPENROUTER_MODEL = os.environ.get("OPENROUTER_VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free")
@@ -274,8 +275,8 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     if not KEY:
         raise SystemExit("Missing TWELVEDATA_API_KEY")
-    if not AI and not OPENROUTER_AI:
-        raise SystemExit("Missing both free vision credentials: GEMINI_API_KEY and OPENROUTER_API_KEY")
+    if not AI and not OPENROUTER_AI and not GROQ_AI:
+        raise SystemExit("Missing vision credentials: configure GEMINI_API_KEY, OPENROUTER_API_KEY, or GROQ_API_KEY")
     days = int(os.getenv("REPLAY_DAYS") or "90")
     count = int(os.getenv("REPLAY_SNAPSHOTS") or "2")
     if not 7 <= days <= 90 or not 2 <= count <= 12:
@@ -343,6 +344,7 @@ def main():
                         gemini_api_key=AI, gemini_model=REVIEW_MODEL,
                         openrouter_api_key=OPENROUTER_AI,
                         openrouter_model=OPENROUTER_MODEL,
+                        groq_api_key=GROQ_AI,
                     )
                     review_status = classify_visual_review(zone, review)
                     agreed = review_status == "VISUAL_REVIEW_AGREED"
@@ -638,7 +640,7 @@ def main():
         "vision_provider_usage": provider_usage(),
         "gemini_request_usage": request_usage(),
         "configured_vision_providers": [
-            name for name, configured in (("gemini", bool(AI)), ("openrouter", bool(OPENROUTER_AI)))
+            name for name, configured in (("gemini", bool(AI)), ("openrouter", bool(OPENROUTER_AI)), ("groq", bool(GROQ_AI)))
             if configured
         ],
         "symbol": SYMBOL,

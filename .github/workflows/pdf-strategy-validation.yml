@@ -79,6 +79,7 @@ jobs:
           VISION_MAX_TOTAL_REQUESTS: "280"
           GEMINI_MIN_REQUEST_INTERVAL_SECONDS: "5.2"
           GEMINI_CACHE_DIR: .cache/gemini-vision
+          VISION_CACHE_BYPASS: "1"
           REPLAY_DAYS: "60"
           REPLAY_SNAPSHOTS: "12"
           PDF_TARGET_POLICY: first_reached_opposing_zone

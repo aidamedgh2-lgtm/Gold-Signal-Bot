@@ -236,6 +236,7 @@ def attach_execution_evidence(records, outcomes):
         record["evaluation_status"] = evaluation.get("status", "unknown")
         record["evaluation_reason"] = evaluation.get("reason")
         record["evaluation_unknown"] = evaluation.get("unknown", [])
+        record["evaluation_blockers"] = evaluation.get("blockers", [])
         record["rr_points"] = (evaluation.get("criteria") or {}).get("risk_reward")
         record["entry"] = evaluation.get("entry")
         record["stop"] = evaluation.get("stop")

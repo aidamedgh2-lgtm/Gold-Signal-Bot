@@ -211,6 +211,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
                     "entry": evaluation["entry"],
                     "stop": evaluation["stop"],
                     "target": evaluation["target"],
+                    "target_levels": evaluation.get("target_levels"),
                     "score": evaluation["score"],
                     "checkpoint_time": confirmation["candle_time"],
                 }

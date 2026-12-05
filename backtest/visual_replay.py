@@ -34,6 +34,8 @@ OPENROUTER_AI = os.environ.get("OPENROUTER_API_KEY", "").strip()
 MODEL = os.environ.get("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
 REVIEW_MODEL = os.environ.get("GEMINI_VISION_REVIEW_MODEL", MODEL)
 OPENROUTER_MODEL = os.environ.get("OPENROUTER_VISION_MODEL", "openrouter/free")
+MTF_TOLERANCE_ALPHA = float(os.environ.get("MTF_TOLERANCE_ALPHA", "0.0"))
+MTF_TOLERANCE_METHOD = os.environ.get("MTF_TOLERANCE_METHOD", "mean").strip().lower()
 SYMBOL = "XAU/USD"
 # PDF hierarchy: largest to smallest. These are all required for the MTF audit.
 TFS = [

@@ -22,6 +22,44 @@ class FakeResponse:
     def read(self): return self.payload
 
 
+class ReplayEvidenceAttachmentTests(unittest.TestCase):
+    def test_full_execution_score_is_attached_to_matching_replay_record(self):
+        records = [{
+            "checkpoint": 2, "tf": "H4", "origin_start": "2026-01-01 00:00:00",
+            "direction": "DEMAND", "low": 100.0, "high": 101.0,
+            "final_score_complete": False, "final_score_total": None,
+        }]
+        outcomes = [{
+            "checkpoint": 2, "timeframe": "H4", "origin_start": "2026-01-01 00:00:00",
+            "direction": "DEMAND", "zone_low": 100.0, "zone_high": 101.0,
+            "evaluation": {
+                "status": "monitor", "score": 7,
+                "criteria": {"departure": 2, "risk_reward": 1, "multi_timeframe": 1,
+                             "visits": 1, "duration": 1, "approach": 1},
+            },
+            "m15_confirmation": {"confirmed": True},
+        }]
+        result = visual_replay.attach_execution_evidence(records, outcomes)
+        self.assertTrue(result[0]["final_score_complete"])
+        self.assertEqual(result[0]["final_score_total"], 7)
+        self.assertEqual(result[0]["rr_points"], 1)
+        self.assertEqual(result[0]["evaluation_status"], "monitor")
+        self.assertTrue(result[0]["m15_confirmation"]["confirmed"])
+
+    def test_execution_evidence_does_not_cross_match_other_checkpoint(self):
+        records = [{
+            "checkpoint": 1, "tf": "H4", "origin_start": "2026-01-01 00:00:00",
+            "direction": "DEMAND", "low": 100.0, "high": 101.0,
+        }]
+        outcomes = [{
+            "checkpoint": 2, "timeframe": "H4", "origin_start": "2026-01-01 00:00:00",
+            "direction": "DEMAND", "zone_low": 100.0, "zone_high": 101.0,
+            "evaluation": {"status": "eligible", "score": 9, "criteria": {}},
+        }]
+        result = visual_replay.attach_execution_evidence(records, outcomes)
+        self.assertNotIn("final_score_total", result[0])
+
+
 class VisualReplayFetchTests(unittest.TestCase):
     def _values(self, now, invalid=False):
         delta = dt.timedelta(minutes=15)

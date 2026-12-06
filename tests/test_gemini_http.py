@@ -120,6 +120,21 @@ class GeminiClientTests(unittest.TestCase):
         self.assertEqual(mocked.call_count, 2)
         sleeper.assert_called_once_with(60.0)
 
+    def test_retries_ambiguous_429_with_bounded_backoff(self):
+        limited = urllib.error.HTTPError(
+            "https://generativelanguage.googleapis.com", 429, "Too Many Requests",
+            {}, io.BytesIO(b'{"error":{"status":"RESOURCE_EXHAUSTED","message":"Temporary quota limit"}}'),
+        )
+        success = {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]}
+        with patch("services.gemini_http.urllib.request.urlopen",
+                   side_effect=[limited, FakeResponse(success)]) as mocked, patch(
+                       "services.gemini_http.time.sleep"
+                   ) as sleeper:
+            result = generate_json("ambiguous 429", b"png", {"type":"object"}, "key", "model")
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(mocked.call_count, 2)
+        sleeper.assert_called_once_with(15.0)
+
     def test_daily_quota_429_is_not_retried(self):
         exhausted = urllib.error.HTTPError(
             "https://generativelanguage.googleapis.com", 429, "Too Many Requests",

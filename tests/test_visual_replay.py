@@ -33,7 +33,7 @@ class VisualReviewClassificationTests(unittest.TestCase):
         )
         self.assertEqual(status, "REVIEW_UNAVAILABLE")
 
-    def test_gemini_single_provider_assessment_is_accepted_but_not_independent(self):
+    def test_same_provider_assessment_is_never_accepted(self):
         status = visual_replay.classify_visual_review(
             {"departure": "sharp", "detector_provider": "gemini",
              "detector_model": "gemini-3.5-flash-lite"},
@@ -41,9 +41,9 @@ class VisualReviewClassificationTests(unittest.TestCase):
              "vision_model": "gemini-3.5-flash-lite", "departure": "sharp",
              "zone_readability": "clear", "zone_boundary_agreement": "agree"},
         )
-        self.assertEqual(status, "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+        self.assertEqual(status, "REVIEW_UNAVAILABLE")
 
-    def test_gemini_single_provider_disagreement_is_not_approved(self):
+    def test_same_provider_disagreement_is_unavailable_not_a_second_opinion(self):
         status = visual_replay.classify_visual_review(
             {"departure": "sharp", "detector_provider": "gemini",
              "detector_model": "gemini-3.5-flash-lite"},
@@ -51,11 +51,11 @@ class VisualReviewClassificationTests(unittest.TestCase):
              "vision_model": "gemini-3.5-flash-lite", "departure": "diagonal",
              "zone_readability": "clear", "zone_boundary_agreement": "agree"},
         )
-        self.assertEqual(status, "GEMINI_SINGLE_PROVIDER_DISAGREES")
+        self.assertEqual(status, "REVIEW_UNAVAILABLE")
 
     def test_successful_independent_disagreement_is_counted(self):
         status = visual_replay.classify_visual_review(
-            {"departure": "sharp"},
+            {"departure": "sharp", "detector_provider": "gemini"},
             {"review_independent": True, "vision_provider": "openrouter",
              "departure": "diagonal", "zone_readability": "clear",
              "zone_boundary_agreement": "agree"},
@@ -64,7 +64,7 @@ class VisualReviewClassificationTests(unittest.TestCase):
 
     def test_only_complete_independent_agreement_is_approved(self):
         status = visual_replay.classify_visual_review(
-            {"departure": "sharp"},
+            {"departure": "sharp", "detector_provider": "gemini"},
             {"review_independent": True, "vision_provider": "openrouter",
              "departure": "sharp", "zone_readability": "clear",
              "zone_boundary_agreement": "agree"},
@@ -75,12 +75,12 @@ class VisualReviewClassificationTests(unittest.TestCase):
 class CaseDiagnosticsTests(unittest.TestCase):
     def test_case_diagnostics_preserve_unknowns_and_explain_blockers(self):
         report = visual_replay.build_case_diagnostics([{
-            "status": "GEMINI_SINGLE_PROVIDER_ACCEPTED",
+            "status": "VISUAL_REVIEW_AGREED",
             "case_id": "cp01_H4_DEMAND_example",
             "checkpoint": 1, "time_utc": "2026-12-01T00:00:00+00:00",
             "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 102.0,
-            "review_provider": "gemini", "review_model": "gemini-test",
-            "review_independent": False, "review_departure": "sharp",
+            "review_provider": "openrouter", "review_model": "google/gemma-3-27b-it:free",
+            "review_independent": True, "review_departure": "sharp",
             "approach": "uncertain", "readability": "clear",
             "zone_boundary_agreement": "agree", "review_confidence": 0.9,
             "partial_criteria": {"departure": 2, "risk_reward": None},

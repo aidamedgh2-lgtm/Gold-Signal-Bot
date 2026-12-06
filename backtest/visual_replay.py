@@ -36,6 +36,8 @@ GROQ_AI = os.environ.get("GROQ_API_KEY", "").strip()
 MODEL = os.environ.get("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
 REVIEW_MODEL = os.environ.get("GEMINI_VISION_REVIEW_MODEL", MODEL)
 OPENROUTER_MODEL = os.environ.get("OPENROUTER_VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free")
+# Dedicated independent reviewer model, separate from the detector model.
+OPENROUTER_REVIEW_MODEL = os.environ.get("OPENROUTER_VISION_REVIEW_MODEL", "google/gemma-3-27b-it:free")
 MTF_TOLERANCE_ALPHA = float(os.environ.get("MTF_TOLERANCE_ALPHA", "0.0"))
 MTF_TOLERANCE_METHOD = os.environ.get("MTF_TOLERANCE_METHOD", "mean").strip().lower()
 SYMBOL = "XAU/USD"
@@ -64,24 +66,16 @@ def parse_utc(value):
 
 
 def classify_visual_review(zone, review):
-    """Classify independent review or an explicitly non-independent Gemini assessment."""
-    same_gemini = (
-        zone.get("detector_provider") == "gemini"
-        and review.get("vision_provider") == "gemini"
-        and review.get("vision_model") == zone.get("detector_model")
-    )
-    if same_gemini:
-        agrees = (
-            review.get("departure") == zone.get("departure")
-            and review.get("zone_readability") == "clear"
-            and review.get("zone_boundary_agreement") == "agree"
-        )
-        return "GEMINI_SINGLE_PROVIDER_ACCEPTED" if agrees else "GEMINI_SINGLE_PROVIDER_DISAGREES"
-    available = (
+    """Accept a visual review only when a different provider independently completed it."""
+    detector_provider = str(zone.get("detector_provider") or "").strip().lower()
+    reviewer_provider = str(review.get("vision_provider") or "").strip().lower()
+    independent = (
         review.get("review_independent") is True
-        and review.get("vision_provider") not in ("", "unknown", "unavailable")
+        and reviewer_provider not in ("", "unknown", "unavailable")
+        and detector_provider in ("gemini", "openrouter")
+        and reviewer_provider != detector_provider
     )
-    if not available:
+    if not independent:
         return "REVIEW_UNAVAILABLE"
     agrees = (
         review.get("departure") == zone.get("departure")
@@ -89,6 +83,21 @@ def classify_visual_review(zone, review):
         and review.get("zone_boundary_agreement") == "agree"
     )
     return "VISUAL_REVIEW_AGREED" if agrees else "REVIEW_DISAGREES"
+
+
+def review_candidate_independently(bars, candidate):
+    """Route Gemini candidates to Groq/OpenRouter and OpenRouter candidates to Gemini."""
+    try:
+        return assess_candidate_second_pass(
+            bars, candidate,
+            gemini_api_key=AI,
+            gemini_model=MODEL,
+            openrouter_api_key=OPENROUTER_AI,
+            openrouter_model=OPENROUTER_REVIEW_MODEL,
+            groq_api_key=GROQ_AI,
+        )
+    except Exception as exc:
+        return unavailable_review(f"independent_review_failed: {str(exc)[:300]}")
 
 
 def candle_close_time(bar, interval):
@@ -322,8 +331,14 @@ def attach_execution_evidence(records, outcomes):
         record["target"] = evaluation.get("target")
         record["m15_confirmation"] = outcome.get("m15_confirmation")
         from services.ai_code_agreement import compare_ai_code_assessments
+        merged_criteria = dict(record.get("partial_criteria") or {})
+        for criterion, value in (evaluation.get("criteria") or {}).items():
+            if value is not None:
+                merged_criteria[criterion] = value
+        comparison_evaluation = dict(evaluation)
+        comparison_evaluation["criteria"] = merged_criteria
         record["ai_code_agreement"] = compare_ai_code_assessments(
-            outcome.get("ai_assessment"), evaluation
+            outcome.get("ai_assessment"), comparison_evaluation
         )
     return records
 
@@ -458,24 +473,10 @@ def main():
                     })
                 for zone in zones:
                     candidate = {**zone, "tf": label, "created": zone["origin_start"]}
-                    # Independent second-provider review is temporarily disabled.
-                    # Gemini's own visual assessment is retained and explicitly
-                    # labelled non-independent; it must never be reported as a
-                    # cross-provider confirmation.
-                    try:
-                        if zone.get("detector_provider") == "gemini" and AI:
-                            review = assess_candidate(
-                                window, candidate, api_key=AI, model=MODEL,
-                                openrouter_api_key=None, openrouter_model=None,
-                            )
-                            review["review_independent"] = False
-                            review["review_route"] = "same_provider_gemini_assessment"
-                        else:
-                            review = unavailable_review(
-                                "gemini_single_provider_assessment_unavailable_for_detector"
-                            )
-                    except Exception as exc:
-                        review = unavailable_review(f"gemini_assessment_failed: {str(exc)[:250]}")
+                    # A candidate is reviewed only by a different provider.
+                    # Groq is preferred for Gemini detections; OpenRouter is the
+                    # fallback. OpenRouter detections are reviewed by Gemini.
+                    review = review_candidate_independently(window, candidate)
                     review_status = classify_visual_review(zone, review)
                     agreed = review_status in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
                     case_id = (
@@ -610,8 +611,8 @@ def main():
                     ai_provider_blocked = True
                     print("AI provider circuit breaker activated; remaining checkpoints will be recorded as blocked.")
 
-    # Accepted visual records may participate in diagnostics. Gemini's
-    # same-provider assessment remains explicitly non-independent.
+    # Only candidates accepted by a genuinely independent second provider
+    # may participate in diagnostics and downstream scoring.
     approved_records = [
         record for record in records
         if record.get("status") in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
@@ -637,6 +638,11 @@ def main():
         record["mtf_matched_lower_timeframes"] = aligned["matched_lower_timeframes"]
         record["mtf_points"] = aligned["points"]
         record["partial_criteria"]["mtf"] = aligned["points"]
+        from services.ai_code_agreement import compare_ai_code_assessments
+        record["ai_code_agreement"] = compare_ai_code_assessments(
+            record.get("ai_assessment"),
+            {"partial_criteria": record.get("partial_criteria"), "status": "partial", "score": None},
+        )
         # A sharp parent zone is valid even without a lower-frame match;
         # criterion 3 then contributes zero. Only a diagonal parent requires
         # sharp lower-timeframe confirmation before it can be considered.

@@ -80,6 +80,33 @@ def _cache_key(prompt, image_bytes, schema, api_key, model, max_output_tokens):
     return digest.hexdigest()
 
 
+def _quota_kind(error, message):
+    """Classify Gemini 429s from structured quota IDs and explicit message text."""
+    details = error.get("details", []) if isinstance(error, dict) else []
+    quota_ids = []
+    for item in details if isinstance(details, list) else []:
+        if isinstance(item, dict):
+            for violation in item.get("violations", []) or []:
+                if isinstance(violation, dict) and violation.get("quotaId"):
+                    quota_ids.append(str(violation["quotaId"]))
+    text = " ".join([message or "", *quota_ids]).lower().replace("-", "_")
+    if any(token in text for token in ("per_day", "perday", "daily", "requestsperday", "quota_exceeded_for_day")):
+        return "daily"
+    if any(token in text for token in ("per_minute", "perminute", "rpm", "tokensperminute", "requestsperminute", "per_1m")):
+        return "transient"
+    return "unknown"
+
+
+def _retry_delay(headers, attempt, quota_kind):
+    retry_after = headers.get("Retry-After") if headers else None
+    try:
+        return min(max(float(retry_after), 1.0), 90.0) if retry_after else (
+            60.0 if quota_kind == "transient" else min(15.0 * (2 ** attempt), 60.0)
+        )
+    except (TypeError, ValueError):
+        return min(15.0 * (2 ** attempt), 60.0)
+
+
 def generate_json(prompt, image_bytes, schema, api_key, model, timeout=60, max_output_tokens=1800):
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is missing")
@@ -153,18 +180,17 @@ def generate_json(prompt, image_bytes, schema, api_key, model, timeout=60, max_o
                 message = error.get("message") or detail[:400]
                 status = error.get("status") or ""
             except (ValueError, AttributeError):
+                error = {}
                 message, status = detail[:400] or str(exc), ""
-            # A per-minute 429 is transient: wait for the provider window and
-            # retry once. Daily/project quota exhaustion remains fail-closed.
-            minute_limited = "per minute" in message.lower() or "per-minute" in message.lower()
-            if exc.code == 429 and minute_limited and attempt < 2:
-                retry_after = exc.headers.get("Retry-After")
-                try:
-                    delay = float(retry_after) if retry_after else 60.0
-                except (TypeError, ValueError):
-                    delay = 60.0
-                time.sleep(min(max(delay, 30.0), 90.0))
-                continue
+            if exc.code == 429:
+                quota_kind = _quota_kind(error, message)
+                if quota_kind != "daily" and attempt < 2:
+                    time.sleep(_retry_delay(exc.headers, attempt, quota_kind))
+                    continue
+                marker = "GEMINI_QUOTA_EXHAUSTED" if quota_kind == "daily" else "GEMINI_429_RETRY_EXHAUSTED"
+                raise RuntimeError(
+                    f"{marker}: Gemini API request failed (HTTP 429, {status}): {message}"
+                ) from exc
             if exc.code in {500, 502, 503, 504} and attempt < 2:
                 retry_after = exc.headers.get("Retry-After")
                 try:

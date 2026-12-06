@@ -23,7 +23,7 @@ from backtest.pdf_replay_execution import (
     evaluate_replay_checkpoint, summarize_replay_execution,
 )
 from strategy_fidelity import (
-    matching_lower_timeframes, count_zone_visits,
+    matching_lower_timeframes, count_zone_visits, trace_zone_visits, diagnose_mtf_candidate_pairs,
     duration_points_by_timeframe, score_six_criteria,
     compare_mtf_tolerance_variants,
 )
@@ -564,9 +564,10 @@ def main():
                     )
                     if origin_index is None:
                         raise RuntimeError("Origin candle is absent from closed history")
-                    visits = count_zone_visits(
+                    visit_trace = trace_zone_visits(
                         available, zone["low"], zone["high"], origin_index
                     )
+                    visits = visit_trace["visit_count"]
                     origin_close = parse_utc(
                         zone.get("origin_end_close")
                         or candle_close_time(available[origin_index], interval)
@@ -649,6 +650,8 @@ def main():
                         "review_evidence": review["evidence"],
                         "unknown_reason": review["unknown_reason"],
                         "zone_visits": visits,
+                        "zone_visit_timestamps": visit_trace["visits"],
+                        "zone_visit_merged_touch_clusters": visit_trace["merged_touch_clusters"],
                         "visit_points": partial_score["criteria"]["visits"],
                         "d1_duration_touch_count": duration["d1_count"],
                         "h4_duration_touch_count": duration["h4_count"],
@@ -696,6 +699,9 @@ def main():
             ), by_checkpoint.get(record["checkpoint"], {}),
             tolerance_alpha=MTF_TOLERANCE_ALPHA,
             tolerance_method=MTF_TOLERANCE_METHOD,
+        )
+        record["mtf_pair_diagnostics"] = diagnose_mtf_candidate_pairs(
+            record["tf"], record, by_checkpoint.get(record["checkpoint"], {})
         )
         record["mtf_tolerance_sweep"] = compare_mtf_tolerance_variants(
             record["tf"], record, by_checkpoint.get(record["checkpoint"], {})

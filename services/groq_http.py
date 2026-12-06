@@ -75,6 +75,16 @@ def generate_json(prompt, image_bytes, schema, api_key, model=DEFAULT_MODEL, tim
     except urllib.error.URLError as exc:
         raise RuntimeError("Groq API network error: " + str(exc.reason)) from exc
 
+    usage = payload.get("usage") or {}
+    actual_input_tokens = usage.get("prompt_tokens", usage.get("input_tokens"))
+    if actual_input_tokens is not None:
+        actual_input_tokens = int(actual_input_tokens)
+        if actual_input_tokens > MAX_GROQ_INPUT_TOKENS:
+            raise RuntimeError(
+                f"Groq provider reported {actual_input_tokens} input tokens; "
+                f"limit is {MAX_GROQ_INPUT_TOKENS}"
+            )
+
     choices = payload.get("choices") or []
     if not choices:
         raise RuntimeError("Groq returned no response choices: " + str(payload.get("error") or payload)[:400])
@@ -90,5 +100,8 @@ def generate_json(prompt, image_bytes, schema, api_key, model=DEFAULT_MODEL, tim
     if not isinstance(result, dict):
         raise RuntimeError("Groq JSON response must be an object")
     result["_vision_provider"] = "groq"
+    result["_estimated_input_tokens"] = estimated_input_tokens
+    if actual_input_tokens is not None:
+        result["_usage_prompt_tokens"] = actual_input_tokens
     result["_vision_model"] = payload.get("model", model)
     return result

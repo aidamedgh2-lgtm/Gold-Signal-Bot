@@ -22,7 +22,7 @@ class GroqVisionClientTests(unittest.TestCase):
     def test_sends_image_and_requests_json_object(self):
         expected = {"departure": "sharp", "confidence": 0.9}
         payload = {"choices": [{"message": {"content": json.dumps(expected)}}],
-                   "model": "qwen/qwen3.8-27b"}
+                   "model": "qwen/qwen3.8-27b", "usage": {"prompt_tokens": 123}}
         image_bytes = self._png(320, 240)
         with patch("services.groq_http.urllib.request.urlopen",
                    return_value=FakeResponse(payload)) as mocked:
@@ -38,6 +38,8 @@ class GroqVisionClientTests(unittest.TestCase):
         image_url = body["messages"][0]["content"][1]["image_url"]["url"]
         self.assertEqual(image_url, "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii"))
         self.assertEqual(result["_vision_provider"], "groq")
+        self.assertEqual(result["_usage_prompt_tokens"], 123)
+        self.assertLessEqual(result["_estimated_input_tokens"], MAX_GROQ_INPUT_TOKENS)
         self.assertEqual(result["departure"], "sharp")
 
     def test_missing_key_fails_closed(self):
@@ -65,6 +67,18 @@ class GroqVisionClientTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "input budget exceeded"):
                 generate_json(prompt, image, {"type": "object"}, "secret-key")
         mocked.assert_not_called()
+
+
+    def test_provider_reported_input_tokens_over_limit_are_rejected(self):
+        payload = {
+            "choices": [{"message": {"content": json.dumps({"ok": True})}}],
+            "usage": {"prompt_tokens": 5001},
+        }
+        image = self._png(320, 240)
+        with patch("services.groq_http.urllib.request.urlopen",
+                   return_value=FakeResponse(payload)):
+            with self.assertRaisesRegex(RuntimeError, "provider reported 5001 input tokens"):
+                generate_json("inspect", image, {"type": "object"}, "secret-key")
 
 
 if __name__ == "__main__":

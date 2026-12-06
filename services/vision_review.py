@@ -474,6 +474,10 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
     result = validate_visual_result(payload)
     result["vision_provider"] = payload.get("_vision_provider", "unknown")
     result["vision_model"] = payload.get("_vision_model", model)
+    if payload.get("_usage_prompt_tokens") is not None:
+        result["vision_input_tokens"] = payload["_usage_prompt_tokens"]
+    if payload.get("_estimated_input_tokens") is not None:
+        result["vision_input_tokens_estimate"] = payload["_estimated_input_tokens"]
     if payload.get("_fallback_reason"):
         result["fallback_reason"] = payload["_fallback_reason"]
     return result

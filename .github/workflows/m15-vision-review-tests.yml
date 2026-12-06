@@ -1,0 +1,35 @@
+name: M15 independent vision review regression tests
+
+on:
+  push:
+    branches: [test/m15-vision-replay-validation]
+    paths:
+      - "backtest/visual_replay.py"
+      - "services/ai_code_agreement.py"
+      - "services/vision_provider.py"
+      - "tests/test_ai_code_agreement.py"
+      - "tests/test_visual_replay_review_routing.py"
+      - "tests/test_visual_replay.py"
+      - ".github/workflows/m15-vision-review-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unittest-discover:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out exact test commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Run complete unittest discovery
+        run: python -m unittest discover -s tests -v

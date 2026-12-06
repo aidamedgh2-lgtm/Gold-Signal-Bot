@@ -66,7 +66,7 @@ def parse_utc(value):
 
 
 def classify_visual_review(zone, review):
-    """Accept a visual review only when a different provider independently completed it."""
+    """Separate zone geometry acceptance from agreement on departure scoring."""
     detector_provider = str(zone.get("detector_provider") or "").strip().lower()
     reviewer_provider = str(review.get("vision_provider") or "").strip().lower()
     independent = (
@@ -77,12 +77,23 @@ def classify_visual_review(zone, review):
     )
     if not independent:
         return "REVIEW_UNAVAILABLE"
-    agrees = (
-        review.get("departure") == zone.get("departure")
-        and review.get("zone_readability") == "clear"
+
+    geometry_agrees = (
+        review.get("zone_readability") == "clear"
         and review.get("zone_boundary_agreement") == "agree"
     )
-    return "VISUAL_REVIEW_AGREED" if agrees else "REVIEW_DISAGREES"
+    if not geometry_agrees:
+        return "REVIEW_DISAGREES"
+
+    directional = {"sharp", "diagonal"}
+    detector_departure = zone.get("departure")
+    reviewer_departure = review.get("departure")
+    if detector_departure not in directional or reviewer_departure not in directional:
+        return "REVIEW_DISAGREES"
+    if detector_departure != reviewer_departure:
+        # Keep the zone as a geometric candidate, but do not choose a departure score.
+        return "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED"
+    return "VISUAL_REVIEW_AGREED"
 
 
 def review_candidate_independently(bars, candidate):
@@ -354,7 +365,7 @@ def build_case_diagnostics(records):
         "risk_reward_below_minimum_1_2": "The measured reward/risk is below the mandatory 1:2 minimum; reject the setup.",
     }
     cases = []
-    accepted_statuses = ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+    accepted_statuses = ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
     for row in records:
         if row.get("status") not in accepted_statuses:
             continue
@@ -525,7 +536,8 @@ def main():
                     # fallback. OpenRouter detections are reviewed by Gemini.
                     review = review_candidate_independently(window, candidate)
                     review_status = classify_visual_review(zone, review)
-                    agreed = review_status in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+                    agreed = review_status in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+                    departure_unresolved = review_status == "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED"
                     case_id = (
                         f"cp{checkpoint_index:02d}_{label}_{zone['direction']}_"
                         f"{str(zone['origin_start']).replace(':', '-').replace(' ', '_')}"
@@ -576,7 +588,7 @@ def main():
                     # destination and a planned entry/stop, neither may be guessed.
                     partial_score = score_six_criteria(
                         departure_visual=(
-                            review["departure"] if agreed else None
+                            review["departure"] if agreed and not departure_unresolved else None
                         ),
                         approach_visual=review["approach"],
                         rr_points=None,
@@ -599,9 +611,12 @@ def main():
                         "origin_end": zone["origin_end"],
                         "origin_end_close": zone.get("origin_end_close"),
                         "detector_departure": zone["departure"],
+                        "departure": ("diagonal" if departure_unresolved else review["departure"]),
+                        "departure_unresolved": departure_unresolved,
                         "reference_candle_time": zone.get("reference_candle_time"),
                         "reference_candle_range": zone.get("reference_candle_range"),
                         "review_departure": review["departure"],
+                        "departure_disagreement": departure_unresolved,
                         "approach": review["approach"],
                         "readability": review["zone_readability"],
                         "zone_boundary_agreement": review.get("zone_boundary_agreement", "uncertain"),
@@ -663,7 +678,7 @@ def main():
     # may participate in diagnostics and downstream scoring.
     approved_records = [
         record for record in records
-        if record.get("status") in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+        if record.get("status") in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
         and record.get("zone_boundary_agreement") == "agree"
         and all(key in record for key in ("direction", "low", "high"))
     ]
@@ -675,7 +690,10 @@ def main():
 
     for record in approved_records:
         aligned = matching_lower_timeframes(
-            record["tf"], record, by_checkpoint.get(record["checkpoint"], {}),
+            record["tf"], (
+                {**record, "departure": "diagonal"}
+                if record.get("departure_unresolved") else record
+            ), by_checkpoint.get(record["checkpoint"], {}),
             tolerance_alpha=MTF_TOLERANCE_ALPHA,
             tolerance_method=MTF_TOLERANCE_METHOD,
         )
@@ -694,7 +712,7 @@ def main():
         # A sharp parent zone is valid even without a lower-frame match;
         # criterion 3 then contributes zero. Only a diagonal parent requires
         # sharp lower-timeframe confirmation before it can be considered.
-        review_agreed = record.get("status") in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+        review_agreed = record.get("status") in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
         sharp_parent = record.get("detector_departure") == "sharp"
         record["mtf_eligible"] = bool(
             review_agreed and (sharp_parent or aligned["eligible"])

@@ -44,7 +44,7 @@ class SecondPassReviewTests(unittest.TestCase):
         args, kwargs = mocked.call_args
         self.assertIsNone(args[2])
         self.assertEqual(kwargs["groq_api_key"], "groq-key")
-        self.assertIsNone(kwargs["openrouter_api_key"])
+        self.assertIsNone(kwargs.get("openrouter_api_key"))
 
     @patch("services.second_pass_review.assess_candidate")
     def test_openrouter_detection_requires_gemini_reviewer(self, mocked):

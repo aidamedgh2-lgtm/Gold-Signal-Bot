@@ -1,82 +1,77 @@
-"""Single-request Groq image-vision connectivity test.
+"""End-to-end one-chart Groq second-pass smoke test.
 
-Checks Groq authentication, image upload, JSON response, and the configured
-input-token guard. It does not evaluate or modify the trading strategy.
+Exercises assess_candidate_second_pass -> assess_candidate -> Groq vision request
+-> validate_visual_result. It does not execute or score a trade.
 """
 import os
 from datetime import datetime, timedelta, timezone
 
-from services.chart_detector import render_market_chart
-from services.groq_http import DEFAULT_MODEL, generate_json
+from services.second_pass_review import assess_candidate_second_pass
 
 
-def sample_bars():
-    bars = []
+def sample_candidate():
     start = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    price = 2000.0
-    for index in range(24):
-        open_price = price
-        close_price = open_price + (0.8 if index % 2 == 0 else -0.55)
-        high = max(open_price, close_price) + 0.35
-        low = min(open_price, close_price) - 0.30
+    prices = [
+        (2000.0, 2002.0, 1998.0, 2000.5),
+        (2000.5, 2003.0, 1999.5, 2002.0),
+        (2002.0, 2004.0, 2000.0, 2001.0),
+        (2001.0, 2003.0, 1999.0, 2000.0),
+        (2000.0, 2002.0, 1998.5, 2001.0),
+        (2001.0, 2003.0, 1999.0, 2002.0),
+        (2002.0, 2010.0, 2001.5, 2009.0),
+        (2009.0, 2020.0, 2008.0, 2018.0),
+        (2018.0, 2024.0, 2016.0, 2022.0),
+        (2022.0, 2023.0, 2012.0, 2014.0),
+        (2014.0, 2016.0, 2005.0, 2007.0),
+        (2007.0, 2009.0, 2000.0, 2002.0),
+        (2002.0, 2004.0, 1999.0, 2000.5),
+    ]
+    bars = []
+    for index, (open_price, high, low, close) in enumerate(prices):
         bars.append({
             "time": (start + timedelta(hours=index)).isoformat(),
-            "open": open_price,
-            "high": high,
-            "low": low,
-            "close": close_price,
+            "open": open_price, "high": high, "low": low, "close": close,
         })
-        price = close_price
-    return bars
+    zone = {
+        "created": bars[5]["time"],
+        "origin_start": bars[3]["time"],
+        "origin_end": bars[5]["time"],
+        "low": 1998.0, "high": 2004.0,
+        "tf": "H1", "direction": "DEMAND", "departure": "sharp",
+        "detector_provider": "gemini",
+        "detector_model": "gemini-3.5-flash-lite",
+    }
+    return bars, zone
 
 
 def main():
     api_key = os.environ.get("GROQ_API_KEY", "").strip()
     if not api_key:
         raise SystemExit("GROQ_API_KEY secret is missing or empty")
-
-    model = os.environ.get("GROQ_VISION_MODEL", DEFAULT_MODEL).strip()
-    image_bytes, _calibration = render_market_chart(sample_bars(), "GROQ SMOKE")
-    schema = {
-        "type": "object",
-        "properties": {
-            "image_is_candlestick_chart": {"type": "boolean"},
-            "visible_candles_estimate": {"type": "integer", "minimum": 1},
-        },
-        "required": ["image_is_candlestick_chart", "visible_candles_estimate"],
-        "additionalProperties": False,
+    model = os.environ.get("GROQ_VISION_MODEL", "qwen/qwen3.8-27b").strip()
+    bars, zone = sample_candidate()
+    result = assess_candidate_second_pass(
+        bars, zone, groq_api_key=api_key,
+    )
+    if not result.get("review_independent") or result.get("vision_provider") != "groq":
+        raise SystemExit("Groq second-pass review unavailable: " + str(result.get("error", "unknown")))
+    required = {
+        "departure", "approach", "zone_readability", "zone_boundary_agreement",
+        "criteria", "criterion_evidence", "criterion_unknown_reason",
+        "confidence", "evidence", "unknown_reason",
     }
-    prompt = (
-        "Inspect the attached image. Determine whether it visibly contains "
-        "candlesticks. Return only a JSON object with image_is_candlestick_chart "
-        "(boolean) and visible_candles_estimate (positive integer, approximate "
-        "count). Do not provide trading analysis."
-    )
-    result = generate_json(
-        prompt,
-        image_bytes,
-        schema,
-        api_key=api_key,
-        model=model,
-        timeout=90,
-    )
-    if result.get("_vision_provider") != "groq":
-        raise SystemExit("Unexpected provider used; expected Groq")
-    if result.get("image_is_candlestick_chart") is not True:
-        raise SystemExit("Groq responded, but did not confirm the candlestick image")
-    count = result.get("visible_candles_estimate")
-    if isinstance(count, bool) or not isinstance(count, int) or count < 1:
-        raise SystemExit("Groq returned an invalid candle-count estimate")
-
-    print("GROQ_SMOKE_TEST=PASS")
+    if not required.issubset(result):
+        raise SystemExit("Validated Groq result is missing required fields")
+    if result.get("vision_model") != model:
+        raise SystemExit("Unexpected Groq model returned: " + str(result.get("vision_model")))
+    print("GROQ_FULL_REVIEW_SMOKE=PASS")
+    print("path=assess_candidate_second_pass->validate_visual_result")
     print("provider=groq")
-    print("model=" + str(result.get("_vision_model", model)))
-    print("image_input=accepted")
-    print("candlestick_chart_detected=true")
-    print("visible_candles_estimate=" + str(count))
-    print("estimated_input_tokens=" + str(result.get("_estimated_input_tokens")))
-    actual = result.get("_usage_prompt_tokens")
-    print("provider_reported_input_tokens=" + (str(actual) if actual is not None else "not_returned"))
+    print("model=" + str(result.get("vision_model")))
+    print("confidence=" + str(result.get("confidence")))
+    print("criteria_known=" + str(sum(value is not None for value in result["criteria"].values())) + "/6")
+    print("estimated_input_tokens=" + str(result.get("vision_input_tokens_estimate")))
+    print("provider_reported_input_tokens=" + str(result.get("vision_input_tokens", "not_returned")))
 
 
 if __name__ == "__main__":

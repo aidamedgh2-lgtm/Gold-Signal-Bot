@@ -49,5 +49,25 @@ class IndependentReplayReviewTests(unittest.TestCase):
         self.assertEqual(visual_replay.classify_visual_review(self.zone, review), "VISUAL_REVIEW_AGREED")
 
 
+    def test_review_policy_reports_actual_fallback_and_partial_outcome(self):
+        details = visual_replay.build_review_policy([
+            {"review_route": "independent_openrouter_fallback_after_groq",
+             "review_independent": True,
+             "review_attempts": [
+                 {"provider": "groq", "status": "failed", "error": "HTTP 403 1010"},
+                 {"provider": "openrouter", "status": "success", "error": ""},
+             ]},
+            {"review_route": "unavailable", "review_independent": False,
+             "review_attempts": [
+                 {"provider": "groq", "status": "failed", "error": "HTTP 429"},
+                 {"provider": "openrouter", "status": "failed", "error": "timeout"},
+             ]},
+        ])
+        self.assertEqual(details["status"], "independent_review_partially_completed")
+        self.assertEqual(details["independent_reviews"], 1)
+        self.assertEqual(details["attempts_by_provider"], {"groq": 2, "openrouter": 2})
+        self.assertIn("automatic OpenRouter fallback", details["policy"])
+        self.assertEqual(len(details["fallback_failures"]), 3)
+
 if __name__ == "__main__":
     unittest.main()

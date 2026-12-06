@@ -10,6 +10,7 @@ on:
       - "services/vision_review.py"
       - "tests/test_second_pass_review.py"
       - "tests/test_groq_http.py"
+      - "tests/test_vision_review.py"
       - "services/ai_code_agreement.py"
       - "services/vision_provider.py"
       - "tests/test_ai_code_agreement.py"

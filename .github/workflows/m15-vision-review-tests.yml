@@ -16,6 +16,8 @@ on:
       - "tests/test_visual_replay_review_routing.py"
       - "tests/test_visual_replay.py"
       - ".github/workflows/m15-vision-review-tests.yml"
+      - ".github/workflows/pdf-visual-replay.yml"
+      - "scripts/groq_smoke_test.py"
 
 permissions:
   contents: read

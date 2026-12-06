@@ -401,6 +401,53 @@ def build_case_diagnostics(records):
         "interpretation": "Diagnostics only. Unknown criteria remain unscored; no strategy threshold or entry rule is altered.",
     }
 
+def build_review_policy(records):
+    """Describe the providers actually attempted and the independent-review outcome."""
+    route_counts = {}
+    fallback_reasons = []
+    independent = 0
+    attempts_by_provider = {}
+    for row in records:
+        route = str(row.get("review_route") or "unknown")
+        route_counts[route] = route_counts.get(route, 0) + 1
+        if row.get("review_independent") is True:
+            independent += 1
+        for attempt in row.get("review_attempts") or []:
+            provider = str(attempt.get("provider") or "unknown")
+            attempts_by_provider[provider] = attempts_by_provider.get(provider, 0) + 1
+            if attempt.get("error"):
+                fallback_reasons.append({
+                    "provider": provider, "reason": str(attempt["error"])[:300]
+                })
+        if row.get("review_fallback_reason") and not row.get("review_attempts"):
+            fallback_reasons.append({
+                "provider": route, "reason": str(row["review_fallback_reason"])[:300]
+            })
+    total = len(records)
+    if independent == total and total:
+        status = "independent_review_completed_for_all_candidates"
+    elif independent:
+        status = "independent_review_partially_completed"
+    elif total:
+        status = "no_independent_reviews_completed"
+    else:
+        status = "no_candidates_reviewed"
+    policy = (
+        "Gemini detections: Groq preferred, automatic OpenRouter fallback on any "
+        "Groq failure; OpenRouter detections: Gemini reviewer; "
+        + status
+    )
+    return {
+        "policy": policy,
+        "status": status,
+        "candidates_reviewed": total,
+        "independent_reviews": independent,
+        "route_counts": route_counts,
+        "attempts_by_provider": attempts_by_provider,
+        "fallback_failures": fallback_reasons,
+    }
+
+
 def main():
     # Create the output directory before any network/AI work so partial evidence
     # is always uploadable, even when a provider quota is exhausted.
@@ -565,7 +612,7 @@ def main():
                         "review_model": review.get("vision_model", "unknown"),
                         "review_route": review.get("review_route", "unknown"),
                         "review_independent": review.get("review_independent") is True,
-                        "review_fallback_reason": review.get("review_fallback_reason", ""),
+                        "review_fallback_reason": review.get("review_fallback_reason", ""),\n                        "review_attempts": review.get("review_attempts", []),
                         "review_error": review.get("error", ""),
                         "detector_fallback_reason": zone.get("fallback_reason", ""),
                         "review_confidence": review["confidence"],
@@ -824,7 +871,7 @@ def main():
         "selected_checkpoint_indices": [index for index, _point in checkpoint_entries],
         "model": MODEL,
         "review_model": REVIEW_MODEL,
-        "review_policy": "independent_second_provider_disabled; Gemini single-provider visual assessment; not independent",
+        "review_policy": build_review_policy(records)["policy"],\n        "review_policy_details": build_review_policy(records),
         "mtf_tolerance_alpha": MTF_TOLERANCE_ALPHA,
         "mtf_tolerance_method": MTF_TOLERANCE_METHOD,
         "mtf_tolerance_default": "zero_until_sweep_review",

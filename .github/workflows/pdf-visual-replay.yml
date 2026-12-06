@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       run_mode:
-        description: "Run a one-image OpenRouter connection test first, or the historical replay"
+        description: "Run a one-image Groq connection test first, or the historical replay"
         required: true
         default: "smoke"
         type: choice
@@ -84,15 +84,12 @@ jobs:
             vision-cache-v3-${{ github.ref_name }}-
       - name: Run unit and regression tests
         run: python -m unittest discover -s tests -v
-      - name: Run one-image OpenRouter smoke test
+      - name: Run one-image Groq smoke test
         if: github.event_name == 'workflow_dispatch' && inputs.run_mode == 'smoke'
         env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          OPENROUTER_VISION_MODEL: nvidia/nemotron-3.5-super-vl:free
-          OPENROUTER_MAX_REQUESTS: "1"
-          VISION_MAX_TOTAL_REQUESTS: "1"
-          GEMINI_CACHE_DIR: .cache/gemini-vision
-        run: python -m scripts.openrouter_smoke_test
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_VISION_MODEL: qwen/qwen3.8-27b
+        run: python -m scripts.groq_smoke_test
       - name: Run chronological visual replay
         if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.run_mode == 'historical'
         env:

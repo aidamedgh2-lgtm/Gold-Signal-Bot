@@ -70,7 +70,9 @@ class VisionReviewTests(unittest.TestCase):
             "criterion_evidence": {key: "" for key in (
                 "departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach"
             )},
-            "criterion_unknown_reason": {},
+            "criterion_unknown_reason": {key: "Insufficient visible evidence." for key in (
+                "departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach"
+            )},
             "confidence": 0.9, "evidence": "No criterion-specific evidence.", "unknown_reason": "",
         })
         self.assertTrue(all(value is None for value in result["criteria"].values()))

@@ -1,9 +1,13 @@
 import base64
+import io
 import json
 import unittest
+from PIL import Image
 from unittest.mock import patch
 
-from services.groq_http import generate_json
+from services.groq_http import (
+    generate_json, estimate_groq_input_tokens, MAX_GROQ_INPUT_TOKENS,
+)
 
 
 class FakeResponse:
@@ -38,6 +42,28 @@ class GroqVisionClientTests(unittest.TestCase):
     def test_missing_key_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "GROQ_API_KEY"):
             generate_json("inspect", b"png", {"type": "object"}, None)
+
+
+    @staticmethod
+    def _png(width, height):
+        output = io.BytesIO()
+        Image.new("RGB", (width, height), "white").save(output, format="PNG")
+        return output.getvalue()
+
+    def test_preflight_estimate_keeps_groq_payload_below_5000_tokens(self):
+        prompt = "Compact six-criterion review. " * 60
+        image = self._png(1152, 768)
+        self.assertLessEqual(
+            estimate_groq_input_tokens(prompt, image), MAX_GROQ_INPUT_TOKENS
+        )
+
+    def test_preflight_rejects_oversized_groq_payload_before_http_request(self):
+        prompt = "x" * 12000
+        image = self._png(1800, 1400)
+        with patch("services.groq_http.urllib.request.urlopen") as mocked:
+            with self.assertRaisesRegex(RuntimeError, "input budget exceeded"):
+                generate_json(prompt, image, {"type": "object"}, "secret-key")
+        mocked.assert_not_called()
 
 
 if __name__ == "__main__":

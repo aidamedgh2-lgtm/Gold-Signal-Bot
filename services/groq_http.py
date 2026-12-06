@@ -1,11 +1,26 @@
 """Minimal Groq vision client for independent chart review."""
 import base64
+import io
 import json
+import math
+from PIL import Image
 import urllib.error
 import urllib.request
 
 API_URL = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_MODEL = "qwen/qwen3.8-27b"
+MAX_GROQ_INPUT_TOKENS = 5000
+
+
+def estimate_groq_input_tokens(prompt, image_bytes):
+    """Conservative preflight estimate; image cost is budgeted by pixel area."""
+    if not isinstance(prompt, str):
+        raise TypeError("Groq prompt must be text")
+    with Image.open(io.BytesIO(image_bytes)) as image:
+        width, height = image.size
+    text_tokens = math.ceil(len(prompt.encode("utf-8")) / 3)
+    image_tokens = math.ceil((width * height) / 256)
+    return text_tokens + image_tokens + 128
 
 
 def generate_json(prompt, image_bytes, schema, api_key, model=DEFAULT_MODEL, timeout=60):
@@ -13,6 +28,12 @@ def generate_json(prompt, image_bytes, schema, api_key, model=DEFAULT_MODEL, tim
         raise RuntimeError("GROQ_API_KEY is missing")
     if not isinstance(image_bytes, bytes) or not image_bytes:
         raise ValueError("A non-empty image is required")
+    estimated_input_tokens = estimate_groq_input_tokens(prompt, image_bytes)
+    if estimated_input_tokens > MAX_GROQ_INPUT_TOKENS:
+        raise ValueError(
+            f"Groq input budget exceeded: estimated {estimated_input_tokens} tokens; "
+            f"limit is {MAX_GROQ_INPUT_TOKENS}"
+        )
     body = {
         "model": model,
         "messages": [{

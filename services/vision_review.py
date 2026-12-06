@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+from PIL import Image
 from services.vision_provider import generate_json_with_fallback
 from services.groq_http import generate_json as generate_groq_json
 from services.pdf_visual_reference import compose_pdf_reference
@@ -24,6 +25,53 @@ DEPARTURE_LABELS = {"sideways", "diagonal", "sharp", "uncertain"}
 APPROACH_LABELS = {"fast", "diagonal", "sideways", "uncertain"}
 READABILITY_LABELS = {"clear", "unclear"}
 BOUNDARY_AGREEMENT_LABELS = {"agree", "disagree", "uncertain"}
+
+
+GROQ_SECOND_PASS_PROMPT = """Independently audit the CURRENT XAU/USD candidate chart. The upper panel shows the complete zone origin/departure; the lower panel shows the return path. Inspect the chart itself, not the detector's conclusion.
+
+ZONE: The shaded rectangle is the complete origin/base zone and may span adjacent candles. Check the full base span and both price boundaries. zone_boundary_agreement: agree only if the full rectangle is supported; disagree if misplaced/truncated; uncertain if the chart cannot decide. zone_readability is clear only when the boundaries and price axis are legible.
+
+DEPARTURE (criterion 1): classify the move leaving the zone by visual shape, not ATR or candle size: sideways/choppy=0; gradual diagonal=1; steep/near-vertical=2. Labels: sideways, diagonal, sharp, uncertain.
+
+RISK/REWARD (criterion 2): compare planned reward from entry to the previously reached opposing supply/demand target with risk from entry to stop beyond the origin zone. 3:1 or better=2; 2:1=1; 1:1=0; below 1:2 is disqualified. If entry, stop, or the actual opposing target is not visible, return null.
+
+MULTI-TIMEFRAME (criterion 3): same-area, same-direction aligned zones on 3 or more ordered timeframes=2; on 2 timeframes=1; on 1 timeframe=0. If the relevant timeframe charts are not shown, return null.
+
+VISITS (criterion 4): new/first visit=2; second visit=1; third or later=0. Count returns to the source zone, not the original formation candles. If sufficient history is absent, return null.
+
+DURATION (criterion 5): count candles touching/inside the zone on D1 and H4: 4 or fewer=1; 5 or more=0. If the required D1/H4 history is absent or the two frames conflict, return null.
+
+APPROACH (criterion 6): judge only a completed return to the source zone: fast, direct, impulsive return=1; diagonal or sideways/choppy return=0. If price has not touched the zone again or the path is incomplete/unclear, return null. Labels: fast, diagonal, sideways, uncertain.
+
+UNKNOWN: use null whenever a criterion's required evidence is absent, cropped, ambiguous, conflicting, or cannot be read directly from this chart. Never infer unseen timeframes, targets, visits, or duration. Give a short criterion-specific unknown reason; do not guess or replace unknown with zero.
+
+Return the required JSON fields only: departure, approach, zone_readability, zone_boundary_agreement, criteria, criterion_evidence, criterion_unknown_reason, confidence, evidence, unknown_reason. Keep exactly the six criterion keys. No prices, invented levels, trade advice, or final score. The detector's departure label is: {detector_departure}."""
+"""
+
+
+def build_groq_second_pass_prompt(zone):
+    """Compact six-criterion-only prompt for Groq's independent review."""
+    return GROQ_SECOND_PASS_PROMPT.format(
+        detector_departure=str(zone.get("departure", "unknown"))
+    )
+
+
+def prepare_groq_review_image(image_bytes, max_width=1152, max_height=900):
+    """Downscale the candidate chart only; omit the extra PDF example collage."""
+    if not isinstance(image_bytes, (bytes, bytearray)) or not image_bytes:
+        raise ValueError("candidate chart image bytes are required")
+    with Image.open(io.BytesIO(image_bytes)) as source:
+        image = source.convert("RGB")
+    scale = min(max_width / image.width, max_height / image.height, 1.0)
+    if scale < 1.0:
+        image = image.resize(
+            (max(1, round(image.width * scale)), max(1, round(image.height * scale))),
+            Image.Resampling.LANCZOS,
+        )
+    output = io.BytesIO()
+    image.save(output, format="PNG", optimize=True, compress_level=9)
+    return output.getvalue()
+
 
 
 def load_strategy_reference():
@@ -101,7 +149,7 @@ def approach_path_window(bars, zone, origin_end_index):
     return anchor, end, "first_return" if first_return is not None else "return_not_yet_reached"
 
 
-def render_candidate_chart(bars, zone):
+def render_candidate_chart(bars, zone, groq_optimized=False):
     """Render the complete origin plus a focused pre-touch return leg."""
     times = [bar["time"] for bar in bars]
     try:
@@ -119,9 +167,13 @@ def render_candidate_chart(bars, zone):
     approach_count = panel_end - panel_start + 1
     # Give long return legs more horizontal pixels instead of compressing
     # corrective candles into an unreadable strip.
-    figure_width = min(28, max(14, 0.22 * approach_count))
+    figure_width = (
+        min(18, max(12, 0.14 * approach_count)) if groq_optimized
+        else min(28, max(14, 0.22 * approach_count))
+    )
     fig, axes = plt.subplots(
-        2, 1, figsize=(figure_width, 10), dpi=130,
+        2, 1, figsize=(figure_width, 12 if groq_optimized else 10),
+        dpi=140 if groq_optimized else 130,
         gridspec_kw={"height_ratios": [1, 2]},
     )
     origin_window_start = max(0, origin_start - 5)
@@ -193,7 +245,7 @@ def render_candidate_chart(bars, zone):
         tick_step = max(1, len(subset) // 12)
         ticks = list(range(0, len(subset), tick_step))
         ax.set_xticks(ticks)
-        ax.set_xticklabels([str(global_start + i) for i in ticks], fontsize=7)
+        ax.set_xticklabels([str(global_start + i) for i in ticks], fontsize=9 if groq_optimized else 7)
         ax.grid(True, alpha=0.2)
         ax.set_xlim(-1, max(2, len(subset)))
     fig.suptitle(
@@ -293,8 +345,11 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
                              groq_api_key=None):
     if not isinstance(zone, dict) or zone.get("departure") not in DEPARTURE_LABELS:
         raise ValueError("A validated candidate zone is required for visual review")
-    reference = load_strategy_reference()
-    vision_image = compose_pdf_reference(image_bytes)
+    reference = "" if groq_api_key else load_strategy_reference()
+    vision_image = (
+        prepare_groq_review_image(image_bytes) if groq_api_key
+        else compose_pdf_reference(image_bytes)
+    )
     instructions = (
         "The attached image has two panels: PDF SOURCE EXAMPLES at the top and "
         "CURRENT CANDIDATE CHART below. Compare the candidate against the source "
@@ -305,7 +360,7 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
         "literally; do not import other trading methods.\\n\\n"
         + reference
         + "\\n\\nLABELLED PDF VISUAL EXAMPLES (descriptions and labels; not price data):\\n"
-        + load_visual_example_reference()
+        + ("" if groq_api_key else load_visual_example_reference())
         + "\\n\\nTASK: inspect the attached XAU/USD chart. The upper panel shows "
         "the complete candidate zone origin and departure. The lower panel shows "
         "the return path with nearby context; the dashed line marks the last "
@@ -370,6 +425,8 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
         "timeframe. Independently verify the detector's departure classification: "
         + str(zone.get("departure", "unknown")) + "."
     )
+    if groq_api_key:
+        instructions = build_groq_second_pass_prompt(zone)
     schema = {
         "type": "object",
         "properties": {
@@ -436,7 +493,7 @@ def assess_candidate(bars, zone, api_key=None, model=MODEL,
         bars, zone, origin_end_index
     )
     review = review_chart_with_vision(
-        render_candidate_chart(bars, zone), api_key, model, zone=zone,
+        render_candidate_chart(bars, zone, groq_optimized=bool(groq_api_key)), api_key, model, zone=zone,
         openrouter_api_key=openrouter_api_key, openrouter_model=openrouter_model,
         groq_api_key=groq_api_key,
     )

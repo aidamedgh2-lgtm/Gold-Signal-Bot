@@ -1,10 +1,12 @@
 import unittest
+from PIL import Image
 from unittest.mock import patch
 
 from services.pdf_visual_reference import REFERENCE_IMAGE, compose_pdf_reference
 from services.vision_review import (
     validate_visual_result, load_strategy_reference, review_chart_with_vision,
     render_candidate_chart, approach_window_start, approach_path_window,
+    build_groq_second_pass_prompt, prepare_groq_review_image,
     assess_candidate,
 )
 
@@ -248,6 +250,33 @@ class VisionReviewTests(unittest.TestCase):
         reference = load_strategy_reference()
         self.assertIn("9–10", reference)
         self.assertIn("زيارة", reference)
+
+
+    def test_groq_second_pass_prompt_contains_only_compact_six_criterion_rules(self):
+        prompt = build_groq_second_pass_prompt({"departure": "sharp"})
+        self.assertLess(len(prompt), 3000)
+        for key in ("departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach"):
+            self.assertIn(key, prompt)
+        self.assertIn("UNKNOWN:", prompt)
+        self.assertNotIn("STRATEGY_REFERENCE.md", prompt)
+        self.assertNotIn("LABELLED PDF VISUAL EXAMPLES", prompt)
+
+    def test_groq_image_is_candidate_only_and_bounded_without_upscaling(self):
+        source = render_candidate_chart(
+            [{"time": f"2026-01-{i:02d} 00:00:00", "open": 100+i,
+              "high": 104+i, "low": 98+i, "close": 102+i}
+             for i in range(1, 25)],
+            {"created": "2026-01-09 00:00:00", "origin_start": "2026-01-07 00:00:00",
+             "origin_end": "2026-01-09 00:00:00", "low": 104, "high": 111,
+             "tf": "H1", "direction": "DEMAND"},
+            groq_optimized=True,
+        )
+        prepared = prepare_groq_review_image(source)
+        with Image.open(__import__("io").BytesIO(prepared)) as image:
+            self.assertLessEqual(image.width, 1152)
+            self.assertLessEqual(image.height, 900)
+            self.assertGreater(image.width, 700)
+            self.assertGreater(image.height, 500)
 
 
 if __name__ == "__main__":

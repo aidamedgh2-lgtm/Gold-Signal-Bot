@@ -419,7 +419,7 @@ class VisionReviewTests(unittest.TestCase):
         self.assertIn("plain JSON string", prompt)
         self.assertIn("Never wrap a classification in an object", prompt)
         self.assertIn("confidence MUST be a JSON number from 0 to 1", prompt)
-        self.assertIn("criterion_unknown_reason MUST each be objects", prompt)
+        self.assertIn("criterion_evidence and criterion_unknown_reason MUST each be objects", prompt)
 
 
 if __name__ == "__main__":

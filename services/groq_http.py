@@ -10,10 +10,39 @@ import urllib.request
 API_URL = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_MODEL = "qwen/qwen3.8-27b"
 MAX_GROQ_INPUT_TOKENS = 5000
+GROQ_TARGET_INPUT_TOKENS = 4000
+GROQ_MAX_IMAGE_WIDTH = 896
+GROQ_MAX_IMAGE_HEIGHT = 672
+GROQ_JPEG_QUALITY = 94
 
 
-def estimate_groq_input_tokens(prompt, image_bytes):
-    """Conservative preflight estimate; image cost is budgeted by pixel area."""
+def prepare_groq_image(image_bytes):
+    """Normalize chart images to a sharp, bounded JPEG before token estimation/upload.
+
+    Aspect ratio is preserved and images are never enlarged or cropped. High
+    quality 4:4:4 JPEG keeps candle bodies, wicks, zone edges and price details
+    legible while bounding image-token cost for every Groq caller.
+    """
+    if not isinstance(image_bytes, bytes) or not image_bytes:
+        raise ValueError("A non-empty image is required")
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as source:
+            image = source.convert("RGB")
+            image.thumbnail(
+                (GROQ_MAX_IMAGE_WIDTH, GROQ_MAX_IMAGE_HEIGHT),
+                Image.Resampling.LANCZOS,
+            )
+            output = io.BytesIO()
+            image.save(
+                output, format="JPEG", quality=GROQ_JPEG_QUALITY,
+                subsampling=0, optimize=True,
+            )
+            return output.getvalue()
+    except (OSError, ValueError) as exc:
+        raise ValueError("Groq image must be a valid decodable image") from exc
+
+
+def _estimate_normalized_input_tokens(prompt, image_bytes):
     if not isinstance(prompt, str):
         raise TypeError("Groq prompt must be text")
     with Image.open(io.BytesIO(image_bytes)) as image:
@@ -23,12 +52,19 @@ def estimate_groq_input_tokens(prompt, image_bytes):
     return text_tokens + image_tokens + 128
 
 
+def estimate_groq_input_tokens(prompt, image_bytes):
+    """Estimate the exact bounded image representation used by the Groq client."""
+    normalized = prepare_groq_image(image_bytes)
+    return _estimate_normalized_input_tokens(prompt, normalized)
+
+
 def generate_json(prompt, image_bytes, schema, api_key, model=DEFAULT_MODEL, timeout=60):
     if not api_key:
         raise RuntimeError("GROQ_API_KEY is missing")
     if not isinstance(image_bytes, bytes) or not image_bytes:
         raise ValueError("A non-empty image is required")
-    estimated_input_tokens = estimate_groq_input_tokens(prompt, image_bytes)
+    image_bytes = prepare_groq_image(image_bytes)
+    estimated_input_tokens = _estimate_normalized_input_tokens(prompt, image_bytes)
     if estimated_input_tokens > MAX_GROQ_INPUT_TOKENS:
         raise ValueError(
             f"Groq input budget exceeded: estimated {estimated_input_tokens} tokens; "
@@ -41,7 +77,7 @@ def generate_json(prompt, image_bytes, schema, api_key, model=DEFAULT_MODEL, tim
             "content": [
                 {"type": "text", "text": prompt},
                 {"type": "image_url", "image_url": {
-                    "url": "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii")
+                    "url": "data:image/jpeg;base64," + base64.b64encode(image_bytes).decode("ascii")
                 }},
             ],
         }],

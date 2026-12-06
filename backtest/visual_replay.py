@@ -22,6 +22,7 @@ from services.vision_provider import provider_usage
 from backtest.pdf_replay_execution import (
     evaluate_replay_checkpoint, summarize_replay_execution,
 )
+# MTF/visit diagnostics are emitted in replay artifacts without changing scoring rules.
 from strategy_fidelity import (
     matching_lower_timeframes, count_zone_visits, trace_zone_visits, diagnose_mtf_candidate_pairs,
     duration_points_by_timeframe, score_six_criteria,

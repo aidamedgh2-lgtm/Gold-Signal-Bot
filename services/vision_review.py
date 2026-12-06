@@ -43,13 +43,13 @@ MULTI-TIMEFRAME (criterion 3): aligned same-area/same-direction zones on 3+ orde
 
 VISITS (criterion 4): first visit=2; second=1; third+=0. Count returns, not formation candles. If history is insufficient, null.
 
-DURATION (criterion 5): candles touching/inside zone on D1 and H4: <=4=1; >=5=0. If history is absent or frames conflict, null.
+DURATION (criterion 5): NEVER assign this criterion from the chart image or visual inference. Always set criteria.duration=null and leave criterion_evidence.duration empty. The replay engine computes Duration only from actual closed D1 and H4 OHLC bars together; W1, MN1, H1, M15, or a single D1/H4 chart is insufficient for an AI score.
 
 APPROACH (criterion 6): completed return only. Fast/direct/impulsive=1; diagonal or sideways/choppy=0. If no completed touch or path unclear, null. Labels: fast, diagonal, sideways, uncertain.
 
 UNKNOWN: null when required evidence is absent, cropped, ambiguous, conflicting, or unreadable. Never infer unseen timeframes, targets, visits, or duration. Never replace unknown with zero. Explain unknowns briefly.
 
-OUTPUT: Return only JSON with departure, approach, zone_readability, zone_boundary_agreement, criteria, criterion_evidence, criterion_unknown_reason, confidence, evidence, unknown_reason. The four classification fields MUST be plain strings. Never wrap a classification in an object: departure in ["sideways", "diagonal", "sharp", "uncertain"]; approach in ["fast", "diagonal", "sideways", "uncertain"]; zone_readability in ["clear", "unclear"]; zone_boundary_agreement in ["agree", "disagree", "uncertain"]. criteria MUST contain exactly departure,risk_reward,multi_timeframe,visits,duration,approach; values are integers within the ranges above or null, never numeric strings. criterion_evidence and criterion_unknown_reason MUST each be objects with exactly those six keys and string values. Every non-null point needs criterion-specific evidence; otherwise set null and explain why. confidence MUST be a JSON number from 0 to 1 (not a percentage string). evidence and unknown_reason MUST be strings. No prices, invented levels, score, or trade advice. Detector departure: {detector_departure}."""
+OUTPUT: Return only JSON with departure, approach, zone_readability, zone_boundary_agreement, criteria, criterion_evidence, criterion_unknown_reason, confidence, evidence, unknown_reason. The four classification fields MUST be plain strings. Never wrap a classification in an object: departure in ["sideways", "diagonal", "sharp", "uncertain"]; approach in ["fast", "diagonal", "sideways", "uncertain"]; zone_readability in ["clear", "unclear"]; zone_boundary_agreement in ["agree", "disagree", "uncertain"]. criteria MUST contain exactly departure,risk_reward,multi_timeframe,visits,duration,approach; values are integers within the ranges above or null, never numeric strings. criterion_evidence and criterion_unknown_reason MUST each be objects with exactly those six keys and string values. Duration MUST always be null in this visual review; its official value is calculated separately from actual D1 and H4 OHLC data by the replay engine. Every other non-null point needs criterion-specific evidence; otherwise set null and explain why. confidence MUST be a JSON number from 0 to 1 (not a percentage string). evidence and unknown_reason MUST be strings. No prices, invented levels, score, or trade advice. Detector departure: {detector_departure}."""
 
 
 def build_groq_second_pass_prompt(zone):
@@ -382,6 +382,14 @@ def validate_visual_result(result):
             raise ValueError(f"criteria.{name} must be an integer in [{minimum}, {maximum}] or null")
         if name in derived and value is not None and value != derived[name]:
             raise ValueError(f"criteria.{name} conflicts with its visual classification")
+        # Duration is never accepted from a single chart/model response.
+        # The replay engine alone scores it from actual closed D1 and H4 OHLC bars.
+        if name == "duration":
+            value = None
+            evidence_text = ""
+            unknown_text = (
+                "AI duration is disabled; official duration requires actual closed D1 and H4 OHLC data."
+            )
         # A point without specific evidence is downgraded to unknown, never inferred.
         if value is not None and not evidence_text.strip():
             value = None

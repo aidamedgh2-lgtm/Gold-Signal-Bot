@@ -110,14 +110,15 @@ def unavailable_review(reason):
     return _unavailable(reason)
 
 
-def _unavailable(reason):
+def _unavailable(reason, attempts=None):
     return {
         "departure": "uncertain",
         "approach": "uncertain",
         "zone_readability": "unclear",
         "vision_provider": "unavailable",
         "vision_model": "unknown",
-        "review_fallback_reason": "",
+        "review_fallback_reason": " | ".join(item.get("error", "") for item in (attempts or []) if item.get("error")),
+        "review_attempts": attempts or [],
         "review_route": "unavailable",
         "review_independent": False,
         "confidence": 0.0,

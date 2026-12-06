@@ -43,6 +43,44 @@ class AgreementTests(unittest.TestCase):
         result = compare_ai_code_assessments(ai, self.code)
         self.assertEqual(result["consensus_bonus"], 0)
 
+    def test_partial_criteria_are_compared_without_guessing_unknown_values(self):
+        ai = dict(self.ai, status="partial", criteria=dict(
+            self.criteria, risk_reward=None, multi_timeframe=None, duration=None,
+        ))
+        code = {"status": "partial", "partial_criteria": {
+            "departure": 2, "rr": None, "mtf": None,
+            "visits": 1, "duration": None, "approach": 1,
+        }}
+        result = compare_ai_code_assessments(ai, code)
+        self.assertEqual(result["status"], "PARTIAL_COMPARISON")
+        self.assertEqual(result["criteria_compared"], ["departure", "visits", "approach"])
+        self.assertEqual(
+            [item["criterion"] for item in result["unknown_criteria"]],
+            ["risk_reward", "multi_timeframe", "duration"],
+        )
+        self.assertEqual(result["differences"], [])
+        self.assertEqual(result["consensus_bonus"], 0)
+
+    def test_resolved_partial_mismatch_is_reported_without_scoring_unknowns(self):
+        ai = dict(self.ai, status="partial", criteria=dict(self.criteria, duration=None))
+        code = {"partial_criteria": {
+            "departure": 1, "rr": None, "mtf": None,
+            "visits": 1, "duration": None, "approach": 1,
+        }}
+        result = compare_ai_code_assessments(ai, code)
+        self.assertEqual(result["status"], "DISAGREEMENT")
+        self.assertEqual(result["differences"][0]["criterion"], "departure")
+        self.assertEqual(result["consensus_bonus"], 0)
+        self.assertEqual(len(result["unknown_criteria"]), 3)
+
+    def test_final_canonical_code_criteria_are_supported(self):
+        result = compare_ai_code_assessments(self.ai, {
+            "status": "monitor", "score": 8,
+            "criteria": dict(self.criteria),
+        })
+        self.assertEqual(result["status"], "AGREED")
+        self.assertEqual(len(result["criteria_compared"]), 6)
+
     def test_non_independent_six_criterion_match_does_not_award_consensus_bonus(self):
         ai = dict(self.ai, independent=False)
         result = compare_ai_code_assessments(ai, self.code)

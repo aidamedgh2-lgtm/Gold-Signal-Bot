@@ -110,7 +110,7 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
         }],
         "response_format": {"type": "json_object"},
         "temperature": 0.2,
-        "max_tokens": 4096,
+        "max_tokens": 8192,
     }
     request = urllib.request.Request(
         "https://openrouter.ai/api/v1/chat/completions",

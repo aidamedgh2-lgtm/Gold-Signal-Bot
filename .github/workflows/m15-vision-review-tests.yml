@@ -5,6 +5,8 @@ on:
     branches: [test/m15-vision-replay-validation]
     paths:
       - "backtest/visual_replay.py"
+      - "backtest/pdf_replay_execution.py"
+      - "tests/test_pdf_replay_execution.py"
       - "services/second_pass_review.py"
       - "services/groq_http.py"
       - "services/vision_review.py"

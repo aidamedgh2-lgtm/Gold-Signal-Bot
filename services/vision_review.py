@@ -31,7 +31,7 @@ GROQ_SECOND_PASS_PROMPT = """Independently audit the CURRENT XAU/USD candidate c
 
 ZONE: The shaded rectangle is the complete origin/base zone and may span adjacent candles. Check the full base span and both price boundaries. zone_boundary_agreement: agree only if the full rectangle is supported; disagree if misplaced/truncated; uncertain if the chart cannot decide. zone_readability is clear only when the boundaries and price axis are legible.
 
-DEPARTURE (criterion 1): classify the move leaving the zone by visual shape, not ATR or candle size: sideways/choppy=0; gradual diagonal=1; steep/near-vertical=2. Labels: sideways, diagonal, sharp, uncertain.
+DEPARTURE (criterion 1): classify the move leaving the zone by visual shape, not ATR or candle size: sideways/choppy=0; gradual diagonal=1; steep/near-vertical=2. The JSON field departure MUST be a plain JSON string exactly one of ["sideways", "diagonal", "sharp", "uncertain"]. Never return an object, dictionary, array, explanation, or synonym.
 
 RISK/REWARD (criterion 2): compare planned reward from entry to the previously reached opposing supply/demand target with risk from entry to stop beyond the origin zone. 3:1 or better=2; 2:1=1; 1:1=0; below 1:2 is disqualified. If entry, stop, or the actual opposing target is not visible, return null.
 
@@ -41,11 +41,11 @@ VISITS (criterion 4): new/first visit=2; second visit=1; third or later=0. Count
 
 DURATION (criterion 5): count candles touching/inside the zone on D1 and H4: 4 or fewer=1; 5 or more=0. If the required D1/H4 history is absent or the two frames conflict, return null.
 
-APPROACH (criterion 6): judge only a completed return to the source zone: fast, direct, impulsive return=1; diagonal or sideways/choppy return=0. If price has not touched the zone again or the path is incomplete/unclear, return null. Labels: fast, diagonal, sideways, uncertain.
+APPROACH (criterion 6): judge only a completed return to the source zone: fast, direct, impulsive return=1; diagonal or sideways/choppy return=0. If price has not touched the zone again or the path is incomplete/unclear, return null. The JSON field approach MUST be a plain JSON string exactly one of ["fast", "diagonal", "sideways", "uncertain"].
 
 UNKNOWN: use null whenever a criterion's required evidence is absent, cropped, ambiguous, conflicting, or cannot be read directly from this chart. Never infer unseen timeframes, targets, visits, or duration. Give a short criterion-specific unknown reason; do not guess or replace unknown with zero.
 
-Return the required JSON fields only: departure, approach, zone_readability, zone_boundary_agreement, criteria, criterion_evidence, criterion_unknown_reason, confidence, evidence, unknown_reason. The exact six keys inside criteria, criterion_evidence, and criterion_unknown_reason are: departure, risk_reward, multi_timeframe, visits, duration, approach. No prices, invented levels, trade advice, or final score. The detector's departure label is: {detector_departure}."""
+Return the required JSON fields only: departure, approach, zone_readability, zone_boundary_agreement, criteria, criterion_evidence, criterion_unknown_reason, confidence, evidence, unknown_reason. All four classification fields MUST be plain JSON strings: departure in ["sideways", "diagonal", "sharp", "uncertain"]; approach in ["fast", "diagonal", "sideways", "uncertain"]; zone_readability in ["clear", "unclear"]; zone_boundary_agreement in ["agree", "disagree", "uncertain"]. Never wrap a classification in an object. The exact six keys inside criteria, criterion_evidence, and criterion_unknown_reason are: departure, risk_reward, multi_timeframe, visits, duration, approach. No prices, invented levels, trade advice, or final score. The detector's departure label is: {detector_departure}."""
 
 
 def build_groq_second_pass_prompt(zone):
@@ -262,17 +262,31 @@ def render_candidate_chart(bars, zone, groq_optimized=False):
 
 
 
+def _extract_classification(value, allowed, field):
+    """Unwrap one explicit label field, then enforce the literal enum."""
+    wrapper_keys = ("label", "classification", "value", field)
+    depth = 0
+    while isinstance(value, dict) and depth < 2:
+        present = [key for key in wrapper_keys if key in value]
+        if len(present) != 1:
+            raise ValueError(f"invalid {field} classification: expected one explicit label field")
+        value = value[present[0]]
+        depth += 1
+    if not isinstance(value, str) or value not in allowed:
+        raise ValueError(f"invalid {field} classification")
+    return value
+
+
 def validate_visual_result(result):
     if not isinstance(result, dict):
         raise ValueError("vision result must be a JSON object")
-    if result.get("departure") not in DEPARTURE_LABELS:
-        raise ValueError("invalid departure classification")
-    if result.get("approach") not in APPROACH_LABELS:
-        raise ValueError("invalid approach classification")
-    if result.get("zone_readability") not in READABILITY_LABELS:
-        raise ValueError("invalid zone readability classification")
-    if result.get("zone_boundary_agreement") not in BOUNDARY_AGREEMENT_LABELS:
-        raise ValueError("invalid zone boundary agreement classification")
+    departure = _extract_classification(result.get("departure"), DEPARTURE_LABELS, "departure")
+    approach = _extract_classification(result.get("approach"), APPROACH_LABELS, "approach")
+    zone_readability = _extract_classification(result.get("zone_readability"), READABILITY_LABELS, "zone_readability")
+    zone_boundary_agreement = _extract_classification(
+        result.get("zone_boundary_agreement"), BOUNDARY_AGREEMENT_LABELS,
+        "zone_boundary_agreement",
+    )
     confidence = result.get("confidence")
     if isinstance(confidence, str):
         try:
@@ -300,8 +314,8 @@ def validate_visual_result(result):
     raw_unknown = result.get("criterion_unknown_reason") if isinstance(result.get("criterion_unknown_reason"), dict) else {}
     criteria, criterion_evidence, criterion_unknown = {}, {}, {}
     derived = {
-        "departure": {"sideways": 0, "diagonal": 1, "sharp": 2}.get(result["departure"]),
-        "approach": {"fast": 1, "diagonal": 0, "sideways": 0}.get(result["approach"]),
+        "departure": {"sideways": 0, "diagonal": 1, "sharp": 2}.get(departure),
+        "approach": {"fast": 1, "diagonal": 0, "sideways": 0}.get(approach),
     }
     for name in names:
         value = raw_criteria.get(name)
@@ -326,10 +340,10 @@ def validate_visual_result(result):
             (unknown_text.strip() or "Not clearly visible or not supported by criterion-specific chart evidence.")[:240]
         )
     return {
-        "departure": result["departure"],
-        "approach": result["approach"],
-        "zone_readability": result["zone_readability"],
-        "zone_boundary_agreement": result["zone_boundary_agreement"],
+        "departure": departure,
+        "approach": approach,
+        "zone_readability": zone_readability,
+        "zone_boundary_agreement": zone_boundary_agreement,
         "criteria": criteria,
         "criterion_evidence": criterion_evidence,
         "criterion_unknown_reason": criterion_unknown,
@@ -342,7 +356,8 @@ def validate_visual_result(result):
 def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
                              openrouter_api_key=None, openrouter_model=None,
                              groq_api_key=None):
-    if not isinstance(zone, dict) or zone.get("departure") not in DEPARTURE_LABELS:
+    if (not isinstance(zone, dict) or not isinstance(zone.get("departure"), str)
+            or zone.get("departure") not in DEPARTURE_LABELS):
         raise ValueError("A validated candidate zone is required for visual review")
     reference = "" if groq_api_key else load_strategy_reference()
     vision_image = (

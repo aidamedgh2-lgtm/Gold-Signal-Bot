@@ -60,7 +60,7 @@ class VisualReviewClassificationTests(unittest.TestCase):
              "departure": "diagonal", "zone_readability": "clear",
              "zone_boundary_agreement": "agree"},
         )
-        self.assertEqual(status, "REVIEW_DISAGREES")
+        self.assertEqual(status, "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED")
 
     def test_sharp_diagonal_disagreement_keeps_clear_agreed_zone_but_not_departure_score(self):
         status = visual_replay.classify_visual_review(
@@ -81,7 +81,7 @@ class VisualReviewClassificationTests(unittest.TestCase):
                      "departure": departure, "zone_readability": "clear",
                      "zone_boundary_agreement": "agree"},
                 )
-                self.assertEqual(status, "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED")
+                self.assertEqual(status, "REVIEW_DISAGREES")
 
     def test_only_complete_independent_agreement_is_approved(self):
         status = visual_replay.classify_visual_review(

@@ -4,7 +4,12 @@ on:
   push:
     branches: [test/m15-vision-replay-validation]
     paths:
-      - "backtest/visual_replay.py"\n      - "services/second_pass_review.py"\n      - "services/groq_http.py"\n      - "services/vision_review.py"\n      - "tests/test_second_pass_review.py"\n      - "tests/test_groq_http.py"
+      - "backtest/visual_replay.py"
+      - "services/second_pass_review.py"
+      - "services/groq_http.py"
+      - "services/vision_review.py"
+      - "tests/test_second_pass_review.py"
+      - "tests/test_groq_http.py"
       - "services/ai_code_agreement.py"
       - "services/vision_provider.py"
       - "tests/test_ai_code_agreement.py"

@@ -440,8 +440,8 @@ class VisionReviewTests(unittest.TestCase):
         self.assertIn("Never wrap a classification in an object", prompt)
         self.assertIn("confidence MUST be a JSON number from 0 to 1", prompt)
         self.assertIn("criterion_evidence and criterion_unknown_reason MUST each be objects", prompt)
-        self.assertIn("NEVER assign this criterion from the chart image", prompt)
-        self.assertIn("Always set criteria.duration=null", prompt)
+        self.assertIn("DURATION: Always null in AI output", prompt)
+        self.assertIn("Only code may score from actual closed D1+H4 OHLC together", prompt)
 
 
 if __name__ == "__main__":

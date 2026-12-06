@@ -31,7 +31,12 @@ def generate_json(prompt, image_bytes, schema, api_key, model=DEFAULT_MODEL, tim
     request = urllib.request.Request(
         API_URL,
         data=json.dumps(body).encode("utf-8"),
-        headers={\n            "Authorization": "Bearer " + api_key,\n            "Content-Type": "application/json",\n            "Accept": "application/json",\n            "User-Agent": "Gold-Signal-Bot/1.0 (+https://github.com/aidamedgh2-lgtm/Gold-Signal-Bot)",\n        },
+        headers={
+            "Authorization": "Bearer " + api_key,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "Gold-Signal-Bot/1.0 (+https://github.com/aidamedgh2-lgtm/Gold-Signal-Bot)",
+        },
         method="POST",
     )
     try:

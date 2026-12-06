@@ -99,6 +99,51 @@ class VisionReviewTests(unittest.TestCase):
         })
         self.assertEqual(result["confidence"], 0.91)
 
+    def test_confidence_accepts_explicit_percentage_without_guessing(self):
+        base = {
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree",
+            "evidence": "Visible chart evidence.", "unknown_reason": "",
+        }
+        for raw, expected in (("0.8", 0.8), ("80%", 0.8), (80, None), ("80", None), ("101%", None), ("NaN", None)):
+            candidate = dict(base, confidence=raw)
+            if expected is None:
+                with self.assertRaises(ValueError):
+                    validate_visual_result(candidate)
+            else:
+                self.assertAlmostEqual(validate_visual_result(candidate)["confidence"], expected)
+
+    def test_malformed_criterion_maps_are_rejected_instead_of_silently_ignored(self):
+        base = {
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree",
+            "confidence": 0.8, "evidence": "Chart evidence.", "unknown_reason": "",
+            "criteria": {},
+        }
+        with self.assertRaisesRegex(ValueError, "supplied together"):
+            validate_visual_result(base)
+        full = dict(base)
+        full.update({
+            "criterion_evidence": {},
+            "criterion_unknown_reason": {},
+        })
+        with self.assertRaisesRegex(ValueError, "exactly the six"):
+            validate_visual_result(full)
+
+    def test_criterion_value_must_be_integer_or_null_and_never_coerced(self):
+        keys = ("departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach")
+        result = {
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree",
+            "criteria": {key: None for key in keys},
+            "criterion_evidence": {key: "" for key in keys},
+            "criterion_unknown_reason": {key: "Not visible" for key in keys},
+            "confidence": 0.8, "evidence": "Chart", "unknown_reason": "",
+        }
+        result["criteria"]["risk_reward"] = "2"
+        with self.assertRaisesRegex(ValueError, "criteria.risk_reward"):
+            validate_visual_result(result)
+
     def test_invalid_confidence_is_rejected(self):
         with self.assertRaises(ValueError):
             validate_visual_result({
@@ -333,6 +378,8 @@ class VisionReviewTests(unittest.TestCase):
         self.assertIn('approach in ["fast", "diagonal", "sideways", "uncertain"]', prompt)
         self.assertIn("plain JSON string", prompt)
         self.assertIn("Never wrap a classification in an object", prompt)
+        self.assertIn("confidence MUST be a JSON number from 0 to 1", prompt)
+        self.assertIn("criterion_unknown_reason MUST each be objects", prompt)
 
 
 if __name__ == "__main__":

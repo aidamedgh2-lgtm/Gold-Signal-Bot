@@ -25,7 +25,7 @@ class GroqVisionClientTests(unittest.TestCase):
                                    "secret-key")
         request = mocked.call_args.args[0]
         body = json.loads(request.data.decode("utf-8"))
-        self.assertEqual(request.get_header("Authorization"), "Bearer secret-key")
+        self.assertEqual(request.get_header("Authorization"), "Bearer secret-key")\n        self.assertEqual(request.get_header("User-agent"), "Gold-Signal-Bot/1.0 (+https://github.com/aidamedgh2-lgtm/Gold-Signal-Bot)")\n        self.assertEqual(request.get_header("Accept"), "application/json")
         self.assertEqual(body["model"], "qwen/qwen3.8-27b")
         self.assertEqual(body["response_format"]["type"], "json_object")
         image_url = body["messages"][0]["content"][1]["image_url"]["url"]

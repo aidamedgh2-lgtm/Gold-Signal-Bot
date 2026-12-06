@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from services.groq_http import (
     generate_json, estimate_groq_input_tokens, MAX_GROQ_INPUT_TOKENS,
+    prepare_groq_image, GROQ_MAX_IMAGE_WIDTH, GROQ_MAX_IMAGE_HEIGHT,
 )
 
 
@@ -36,7 +37,12 @@ class GroqVisionClientTests(unittest.TestCase):
         self.assertEqual(body["model"], "qwen/qwen3.8-27b")
         self.assertEqual(body["response_format"]["type"], "json_object")
         image_url = body["messages"][0]["content"][1]["image_url"]["url"]
-        self.assertEqual(image_url, "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii"))
+        self.assertTrue(image_url.startswith("data:image/jpeg;base64,"))
+        sent_image = base64.b64decode(image_url.split(",", 1)[1])
+        with Image.open(io.BytesIO(sent_image)) as sent:
+            self.assertEqual(sent.format, "JPEG")
+            self.assertLessEqual(sent.width, GROQ_MAX_IMAGE_WIDTH)
+            self.assertLessEqual(sent.height, GROQ_MAX_IMAGE_HEIGHT)
         self.assertEqual(result["_vision_provider"], "groq")
         self.assertEqual(result["_usage_prompt_tokens"], 123)
         self.assertLessEqual(result["_estimated_input_tokens"], MAX_GROQ_INPUT_TOKENS)
@@ -53,12 +59,48 @@ class GroqVisionClientTests(unittest.TestCase):
         Image.new("RGB", (width, height), "white").save(output, format="PNG")
         return output.getvalue()
 
-    def test_preflight_estimate_keeps_groq_payload_below_5000_tokens(self):
+    def test_preflight_estimate_keeps_groq_payload_below_4000_tokens(self):
         prompt = "Compact six-criterion review. " * 60
-        image = self._png(1152, 768)
-        self.assertLessEqual(
-            estimate_groq_input_tokens(prompt, image), MAX_GROQ_INPUT_TOKENS
-        )
+        image = self._png(1920, 1080)
+        normalized = prepare_groq_image(image)
+        with Image.open(io.BytesIO(normalized)) as sent:
+            self.assertLessEqual(sent.width, GROQ_MAX_IMAGE_WIDTH)
+            self.assertLessEqual(sent.height, GROQ_MAX_IMAGE_HEIGHT)
+        self.assertLessEqual(estimate_groq_input_tokens(prompt, image), 4000)
+
+    def test_smoke_test_chart_image_passes_groq_preflight(self):
+        from datetime import datetime, timedelta, timezone
+        from services.chart_detector import render_market_chart
+        bars = []
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        price = 2000.0
+        for index in range(24):
+            open_price = price
+            close_price = open_price + (0.8 if index % 2 == 0 else -0.55)
+            bars.append({
+                "time": (start + timedelta(hours=index)).isoformat(),
+                "open": open_price,
+                "high": max(open_price, close_price) + 0.35,
+                "low": min(open_price, close_price) - 0.30,
+                "close": close_price,
+            })
+            price = close_price
+        chart, _calibration = render_market_chart(bars, "GROQ SMOKE")
+        self.assertLessEqual(estimate_groq_input_tokens(
+            "Inspect the candlestick chart and return compact JSON.", chart
+        ), 4000)
+
+    def test_real_chart_image_passes_groq_preflight(self):
+        from services.chart_detector import render_market_chart
+        bars = [
+            {"time": f"2026-01-{i:02d} 00:00:00", "open": 2300+i*0.4,
+             "high": 2302+i*0.4, "low": 2298+i*0.4, "close": 2301+i*0.4}
+            for i in range(1, 61)
+        ]
+        chart, _calibration = render_market_chart(bars, "H1")
+        self.assertLessEqual(estimate_groq_input_tokens(
+            "Review visible supply and demand chart zones against the strategy.", chart
+        ), 4000)
 
     def test_preflight_rejects_oversized_groq_payload_before_http_request(self):
         prompt = "x" * 12000

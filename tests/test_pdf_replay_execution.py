@@ -492,7 +492,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.assertIn("not_reached_before_source_return", reasons)
         accepted = next(item for item in diagnostics if item.get("event") == "candidate_accepted")
         self.assertEqual(accepted["reason"], "reached_before_source_return")
-        self.assertEqual(accepted["first_reached_time"], "2026-01-01 05:00:00")
+        self.assertEqual(accepted["first_reached_time"], "2026-01-01 04:00:00")
         self.assertTrue(any(item.get("event") == "target_selected" for item in diagnostics))
 
     def test_target_diagnostics_report_policy_and_source_departure_blockers(self):

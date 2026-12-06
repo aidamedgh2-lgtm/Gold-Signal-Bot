@@ -429,5 +429,25 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.assertEqual(h4["simulation"]["entry_time"], "2026-01-03 12:30:00")
         self.assertEqual(h4["simulation"]["status"], "WIN")
 
+    def test_agreed_unresolved_departure_zone_is_valid_opposing_target(self):
+        source = [dict(self.records[0]), dict(self.records[1])]
+        prior_target = dict(self.records[2])
+        prior_target["checkpoint"] = 1
+        prior_target["status"] = "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED"
+        prior_target["review_departure"] = "diagonal"
+        closed = dict(self.closed)
+        closed["M15"] = self.closed["M15"] + [
+            {"time": "2026-01-02 01:00:00", "low": 108.2, "high": 109.2},
+        ]
+        outcomes = evaluate_replay_checkpoint(
+            records=source, closed_bars_by_tf=closed,
+            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+            historical_candidate_records=[prior_target],
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertEqual(h4["target_origin"], prior_target["origin_start"])
+
 if __name__ == "__main__":
     unittest.main()

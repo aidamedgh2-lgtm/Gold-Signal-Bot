@@ -416,7 +416,7 @@ class VisionReviewTests(unittest.TestCase):
         prompt = generate.call_args.args[0]
         self.assertIn('departure in ["sideways", "diagonal", "sharp", "uncertain"]', prompt)
         self.assertIn('approach in ["fast", "diagonal", "sideways", "uncertain"]', prompt)
-        self.assertIn("plain JSON string", prompt)
+        self.assertIn("MUST be plain strings", prompt)
         self.assertIn("Never wrap a classification in an object", prompt)
         self.assertIn("confidence MUST be a JSON number from 0 to 1", prompt)
         self.assertIn("criterion_evidence and criterion_unknown_reason MUST each be objects", prompt)

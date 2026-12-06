@@ -276,5 +276,31 @@ class FidelityTests(unittest.TestCase):
         self.assertEqual(result["aligned_timeframes"], ["H4", "H1", "M15"])
         self.assertEqual(result["points"], 2)
 
+    def test_agreed_unresolved_departure_zone_can_align_without_scoring_parent_departure(self):
+        parent = {"direction": "DEMAND", "low": 100.0, "high": 110.0,
+                  "departure": "sharp", "status": "VISUAL_REVIEW_AGREED"}
+        candidates = {"H1": [{
+            "direction": "DEMAND", "low": 104.0, "high": 108.0,
+            "departure": "diagonal", "status": "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED",
+        }]}
+        result = matching_lower_timeframes("H4", parent, candidates)
+        self.assertEqual(result["aligned_timeframes"], ["H4", "H1"])
+        self.assertEqual(result["points"], 1)
+
+    def test_visit_trace_reports_each_start_and_merged_touch_cluster(self):
+        from strategy_fidelity import trace_zone_visits
+        bars = [
+            {"time": "2026-01-01T00:00:00Z", "low": 20, "high": 21},
+            {"time": "2026-01-01T00:15:00Z", "low": 9, "high": 10},
+            {"time": "2026-01-01T00:30:00Z", "low": 9.5, "high": 10.5},
+            {"time": "2026-01-01T00:45:00Z", "low": 20, "high": 21},
+            {"time": "2026-01-01T01:00:00Z", "low": 9, "high": 10},
+        ]
+        trace = trace_zone_visits(bars, 9, 10, 0)
+        self.assertEqual(trace["visit_count"], 2)
+        self.assertEqual([v["time"] for v in trace["visits"]],
+                         ["2026-01-01T00:15:00Z", "2026-01-01T01:00:00Z"])
+        self.assertEqual(len(trace["merged_touch_clusters"][0]), 2)
+
 if __name__ == "__main__":
     unittest.main()

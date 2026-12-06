@@ -22,8 +22,9 @@ from services.vision_provider import provider_usage
 from backtest.pdf_replay_execution import (
     evaluate_replay_checkpoint, summarize_replay_execution,
 )
+# MTF/visit diagnostics are emitted in replay artifacts without changing scoring rules.
 from strategy_fidelity import (
-    matching_lower_timeframes, count_zone_visits,
+    matching_lower_timeframes, count_zone_visits, trace_zone_visits, diagnose_mtf_candidate_pairs,
     duration_points_by_timeframe, score_six_criteria,
     compare_mtf_tolerance_variants,
 )
@@ -36,6 +37,8 @@ GROQ_AI = os.environ.get("GROQ_API_KEY", "").strip()
 MODEL = os.environ.get("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
 REVIEW_MODEL = os.environ.get("GEMINI_VISION_REVIEW_MODEL", MODEL)
 OPENROUTER_MODEL = os.environ.get("OPENROUTER_VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free")
+# Dedicated independent reviewer model, separate from the detector model.
+OPENROUTER_REVIEW_MODEL = os.environ.get("OPENROUTER_VISION_REVIEW_MODEL", "google/gemma-3-27b-it:free")
 MTF_TOLERANCE_ALPHA = float(os.environ.get("MTF_TOLERANCE_ALPHA", "0.0"))
 MTF_TOLERANCE_METHOD = os.environ.get("MTF_TOLERANCE_METHOD", "mean").strip().lower()
 SYMBOL = "XAU/USD"
@@ -64,31 +67,50 @@ def parse_utc(value):
 
 
 def classify_visual_review(zone, review):
-    """Classify independent review or an explicitly non-independent Gemini assessment."""
-    same_gemini = (
-        zone.get("detector_provider") == "gemini"
-        and review.get("vision_provider") == "gemini"
-        and review.get("vision_model") == zone.get("detector_model")
-    )
-    if same_gemini:
-        agrees = (
-            review.get("departure") == zone.get("departure")
-            and review.get("zone_readability") == "clear"
-            and review.get("zone_boundary_agreement") == "agree"
-        )
-        return "GEMINI_SINGLE_PROVIDER_ACCEPTED" if agrees else "GEMINI_SINGLE_PROVIDER_DISAGREES"
-    available = (
+    """Separate zone geometry acceptance from agreement on departure scoring."""
+    detector_provider = str(zone.get("detector_provider") or "").strip().lower()
+    reviewer_provider = str(review.get("vision_provider") or "").strip().lower()
+    independent = (
         review.get("review_independent") is True
-        and review.get("vision_provider") not in ("", "unknown", "unavailable")
+        and reviewer_provider not in ("", "unknown", "unavailable")
+        and detector_provider in ("gemini", "openrouter")
+        and reviewer_provider != detector_provider
     )
-    if not available:
+    if not independent:
         return "REVIEW_UNAVAILABLE"
-    agrees = (
-        review.get("departure") == zone.get("departure")
-        and review.get("zone_readability") == "clear"
+
+    geometry_agrees = (
+        review.get("zone_readability") == "clear"
         and review.get("zone_boundary_agreement") == "agree"
     )
-    return "VISUAL_REVIEW_AGREED" if agrees else "REVIEW_DISAGREES"
+    if not geometry_agrees:
+        return "REVIEW_DISAGREES"
+
+    directional = {"sharp", "diagonal"}
+    detector_departure = zone.get("departure")
+    reviewer_departure = review.get("departure")
+    if detector_departure not in directional or reviewer_departure not in directional:
+        return "REVIEW_DISAGREES"
+    if detector_departure != reviewer_departure:
+        # Keep the zone as a geometric candidate, but do not choose a departure score.
+        return "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED"
+    return "VISUAL_REVIEW_AGREED"
+
+
+def review_candidate_independently(bars, candidate, m15_bars=None):
+    """Route independent visual review with the checkpoint-bounded M15 path."""
+    try:
+        return assess_candidate_second_pass(
+            bars, candidate,
+            m15_bars=m15_bars,
+            gemini_api_key=AI,
+            gemini_model=MODEL,
+            openrouter_api_key=OPENROUTER_AI,
+            openrouter_model=OPENROUTER_REVIEW_MODEL,
+            groq_api_key=GROQ_AI,
+        )
+    except Exception as exc:
+        return unavailable_review(f"independent_review_failed: {str(exc)[:300]}")
 
 
 def candle_close_time(bar, interval):
@@ -267,6 +289,25 @@ def fetch(interval, delta, days, now, context_days=0, outputsize=PAGE_SIZE):
     return bars
 
 
+def historical_candidates_for_checkpoint(records, checkpoint_index):
+    """Deduplicate only zones observed at or before this checkpoint.
+
+    A candidate first detected at a later checkpoint is deliberately excluded;
+    target evidence therefore cannot leak from the future.
+    """
+    accepted = {"VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED"}
+    unique = {}
+    for row in records:
+        if row.get("status") not in accepted or int(row.get("checkpoint", 0)) > int(checkpoint_index):
+            continue
+        key = (
+            row.get("tf"), row.get("direction"), row.get("origin_start"),
+            float(row.get("low")), float(row.get("high")),
+        )
+        unique.setdefault(key, row)
+    return list(unique.values())
+
+
 def attach_execution_evidence(records, outcomes):
     """Write the deterministic full-score result back to its source replay row."""
     indexed = {}
@@ -303,8 +344,14 @@ def attach_execution_evidence(records, outcomes):
         record["target"] = evaluation.get("target")
         record["m15_confirmation"] = outcome.get("m15_confirmation")
         from services.ai_code_agreement import compare_ai_code_assessments
+        merged_criteria = dict(record.get("partial_criteria") or {})
+        for criterion, value in (evaluation.get("criteria") or {}).items():
+            if value is not None:
+                merged_criteria[criterion] = value
+        comparison_evaluation = dict(evaluation)
+        comparison_evaluation["criteria"] = merged_criteria
         record["ai_code_agreement"] = compare_ai_code_assessments(
-            outcome.get("ai_assessment"), evaluation
+            outcome.get("ai_assessment"), comparison_evaluation
         )
     return records
 
@@ -320,7 +367,7 @@ def build_case_diagnostics(records):
         "risk_reward_below_minimum_1_2": "The measured reward/risk is below the mandatory 1:2 minimum; reject the setup.",
     }
     cases = []
-    accepted_statuses = ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+    accepted_statuses = ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
     for row in records:
         if row.get("status") not in accepted_statuses:
             continue
@@ -367,6 +414,53 @@ def build_case_diagnostics(records):
         "interpretation": "Diagnostics only. Unknown criteria remain unscored; no strategy threshold or entry rule is altered.",
     }
 
+def build_review_policy(records):
+    """Describe the providers actually attempted and the independent-review outcome."""
+    route_counts = {}
+    fallback_reasons = []
+    independent = 0
+    attempts_by_provider = {}
+    for row in records:
+        route = str(row.get("review_route") or "unknown")
+        route_counts[route] = route_counts.get(route, 0) + 1
+        if row.get("review_independent") is True:
+            independent += 1
+        for attempt in row.get("review_attempts") or []:
+            provider = str(attempt.get("provider") or "unknown")
+            attempts_by_provider[provider] = attempts_by_provider.get(provider, 0) + 1
+            if attempt.get("error"):
+                fallback_reasons.append({
+                    "provider": provider, "reason": str(attempt["error"])[:300]
+                })
+        if row.get("review_fallback_reason") and not row.get("review_attempts"):
+            fallback_reasons.append({
+                "provider": route, "reason": str(row["review_fallback_reason"])[:300]
+            })
+    total = len(records)
+    if independent == total and total:
+        status = "independent_review_completed_for_all_candidates"
+    elif independent:
+        status = "independent_review_partially_completed"
+    elif total:
+        status = "no_independent_reviews_completed"
+    else:
+        status = "no_candidates_reviewed"
+    policy = (
+        "Gemini detections: Groq preferred, automatic OpenRouter fallback on any "
+        "Groq failure; OpenRouter detections: Gemini reviewer; "
+        + status
+    )
+    return {
+        "policy": policy,
+        "status": status,
+        "candidates_reviewed": total,
+        "independent_reviews": independent,
+        "route_counts": route_counts,
+        "attempts_by_provider": attempts_by_provider,
+        "fallback_failures": fallback_reasons,
+    }
+
+
 def main():
     # Create the output directory before any network/AI work so partial evidence
     # is always uploadable, even when a provider quota is exhausted.
@@ -399,9 +493,20 @@ def main():
     checkpoints = build_checkpoints(
         histories, count, replay_start=replay_start, replay_end=replay_end
     )
+    checkpoint_entries = list(enumerate(checkpoints, 1))
+    sample_raw = os.getenv("REPLAY_SAMPLE_CHECKPOINT_INDICES", "").strip()
+    if sample_raw:
+        try:
+            selected = sorted({int(item.strip()) for item in sample_raw.split(",") if item.strip()})
+        except ValueError as exc:
+            raise SystemExit("REPLAY_SAMPLE_CHECKPOINT_INDICES must be comma-separated integers") from exc
+        if not selected or any(index < 1 or index > len(checkpoints) for index in selected):
+            raise SystemExit(f"Sample checkpoint indices must be between 1 and {len(checkpoints)}")
+        checkpoint_entries = [(index, point) for index, point in checkpoint_entries if index in selected]
+        print(f"Selected replay checkpoints: {selected} of {len(checkpoints)}")
     records = []
     ai_provider_blocked = False
-    for checkpoint_index, point in enumerate(checkpoints, 1):
+    for checkpoint_index, point in checkpoint_entries:
         print(f"Checkpoint {checkpoint_index}/{count}: {point.isoformat()}")
         for interval, label, _delta in TFS:
             available = [
@@ -428,26 +533,19 @@ def main():
                     })
                 for zone in zones:
                     candidate = {**zone, "tf": label, "created": zone["origin_start"]}
-                    # Independent second-provider review is temporarily disabled.
-                    # Gemini's own visual assessment is retained and explicitly
-                    # labelled non-independent; it must never be reported as a
-                    # cross-provider confirmation.
-                    try:
-                        if zone.get("detector_provider") == "gemini" and AI:
-                            review = assess_candidate(
-                                window, candidate, api_key=AI, model=MODEL,
-                                openrouter_api_key=None, openrouter_model=None,
-                            )
-                            review["review_independent"] = False
-                            review["review_route"] = "same_provider_gemini_assessment"
-                        else:
-                            review = unavailable_review(
-                                "gemini_single_provider_assessment_unavailable_for_detector"
-                            )
-                    except Exception as exc:
-                        review = unavailable_review(f"gemini_assessment_failed: {str(exc)[:250]}")
+                    # A candidate is reviewed only by a different provider.
+                    # Groq is preferred for Gemini detections; OpenRouter is the
+                    # fallback. OpenRouter detections are reviewed by Gemini.
+                    checkpoint_m15_bars = [
+                        bar for bar in histories["M15"]
+                        if candle_close_time(bar, "15min") <= point
+                    ]
+                    review = review_candidate_independently(
+                        window, candidate, m15_bars=checkpoint_m15_bars
+                    )
                     review_status = classify_visual_review(zone, review)
-                    agreed = review_status in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+                    agreed = review_status in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+                    departure_unresolved = review_status == "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED"
                     case_id = (
                         f"cp{checkpoint_index:02d}_{label}_{zone['direction']}_"
                         f"{str(zone['origin_start']).replace(':', '-').replace(' ', '_')}"
@@ -459,7 +557,9 @@ def main():
                         chart_dir.mkdir(parents=True, exist_ok=True)
                         chart_name = case_id + ".png"
                         (chart_dir / chart_name).write_bytes(
-                            render_candidate_chart(window, candidate)
+                            render_candidate_chart(
+                                window, candidate, m15_bars=checkpoint_m15_bars
+                            )
                         )
                         chart_rel_path = "charts/" + chart_name
                     except Exception as chart_exc:
@@ -474,9 +574,10 @@ def main():
                     )
                     if origin_index is None:
                         raise RuntimeError("Origin candle is absent from closed history")
-                    visits = count_zone_visits(
+                    visit_trace = trace_zone_visits(
                         available, zone["low"], zone["high"], origin_index
                     )
+                    visits = visit_trace["visit_count"]
                     origin_close = parse_utc(
                         zone.get("origin_end_close")
                         or candle_close_time(available[origin_index], interval)
@@ -498,7 +599,7 @@ def main():
                     # destination and a planned entry/stop, neither may be guessed.
                     partial_score = score_six_criteria(
                         departure_visual=(
-                            review["departure"] if agreed else None
+                            review["departure"] if agreed and not departure_unresolved else None
                         ),
                         approach_visual=review["approach"],
                         rr_points=None,
@@ -521,9 +622,12 @@ def main():
                         "origin_end": zone["origin_end"],
                         "origin_end_close": zone.get("origin_end_close"),
                         "detector_departure": zone["departure"],
+                        "departure": ("diagonal" if departure_unresolved else review["departure"]),
+                        "departure_unresolved": departure_unresolved,
                         "reference_candle_time": zone.get("reference_candle_time"),
                         "reference_candle_range": zone.get("reference_candle_range"),
                         "review_departure": review["departure"],
+                        "departure_disagreement": departure_unresolved,
                         "approach": review["approach"],
                         "readability": review["zone_readability"],
                         "zone_boundary_agreement": review.get("zone_boundary_agreement", "uncertain"),
@@ -535,13 +639,29 @@ def main():
                         "review_route": review.get("review_route", "unknown"),
                         "review_independent": review.get("review_independent") is True,
                         "review_fallback_reason": review.get("review_fallback_reason", ""),
+                        "review_attempts": review.get("review_attempts", []),
                         "review_error": review.get("error", ""),
                         "detector_fallback_reason": zone.get("fallback_reason", ""),
                         "review_confidence": review["confidence"],
+                        "ai_assessment": {
+                            "status": (
+                                "complete" if isinstance(review.get("criteria"), dict)
+                                and all(review["criteria"].get(key) is not None for key in (
+                                    "departure", "risk_reward", "multi_timeframe",
+                                    "visits", "duration", "approach",
+                                )) else "partial"
+                            ),
+                            "independent": review.get("review_independent") is True,
+                            "criteria": review.get("criteria", {}),
+                            "criterion_evidence": review.get("criterion_evidence", {}),
+                            "criterion_unknown_reason": review.get("criterion_unknown_reason", {}),
+                        },
                         "evidence": zone["evidence"],
                         "review_evidence": review["evidence"],
                         "unknown_reason": review["unknown_reason"],
                         "zone_visits": visits,
+                        "zone_visit_timestamps": visit_trace["visits"],
+                        "zone_visit_merged_touch_clusters": visit_trace["merged_touch_clusters"],
                         "visit_points": partial_score["criteria"]["visits"],
                         "d1_duration_touch_count": duration["d1_count"],
                         "h4_duration_touch_count": duration["h4_count"],
@@ -567,11 +687,11 @@ def main():
                     ai_provider_blocked = True
                     print("AI provider circuit breaker activated; remaining checkpoints will be recorded as blocked.")
 
-    # Accepted visual records may participate in diagnostics. Gemini's
-    # same-provider assessment remains explicitly non-independent.
+    # Only candidates accepted by a genuinely independent second provider
+    # may participate in diagnostics and downstream scoring.
     approved_records = [
         record for record in records
-        if record.get("status") in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+        if record.get("status") in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
         and record.get("zone_boundary_agreement") == "agree"
         and all(key in record for key in ("direction", "low", "high"))
     ]
@@ -583,9 +703,15 @@ def main():
 
     for record in approved_records:
         aligned = matching_lower_timeframes(
-            record["tf"], record, by_checkpoint.get(record["checkpoint"], {}),
+            record["tf"], (
+                {**record, "departure": "diagonal"}
+                if record.get("departure_unresolved") else record
+            ), by_checkpoint.get(record["checkpoint"], {}),
             tolerance_alpha=MTF_TOLERANCE_ALPHA,
             tolerance_method=MTF_TOLERANCE_METHOD,
+        )
+        record["mtf_pair_diagnostics"] = diagnose_mtf_candidate_pairs(
+            record["tf"], record, by_checkpoint.get(record["checkpoint"], {})
         )
         record["mtf_tolerance_sweep"] = compare_mtf_tolerance_variants(
             record["tf"], record, by_checkpoint.get(record["checkpoint"], {})
@@ -594,11 +720,16 @@ def main():
         record["mtf_matched_lower_timeframes"] = aligned["matched_lower_timeframes"]
         record["mtf_points"] = aligned["points"]
         record["partial_criteria"]["mtf"] = aligned["points"]
+        from services.ai_code_agreement import compare_ai_code_assessments
+        record["ai_code_agreement"] = compare_ai_code_assessments(
+            record.get("ai_assessment"),
+            {"partial_criteria": record.get("partial_criteria"), "status": "partial", "score": None},
+        )
         # A sharp parent zone is valid even without a lower-frame match;
         # criterion 3 then contributes zero. Only a diagonal parent requires
         # sharp lower-timeframe confirmation before it can be considered.
-        review_agreed = record.get("status") in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
-        sharp_parent = record.get("detector_departure") == "sharp"
+        review_agreed = record.get("status") in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+        sharp_parent = record.get("departure") == "sharp"
         record["mtf_eligible"] = bool(
             review_agreed and (sharp_parent or aligned["eligible"])
         )
@@ -638,7 +769,7 @@ def main():
     for scenario_name, scenario_cost in scenarios:
         scenario_outcomes = []
         executed_zone_keys = set()
-        for checkpoint_index, point in enumerate(checkpoints, 1):
+        for checkpoint_index, point in checkpoint_entries:
             checkpoint_records = [row for row in records if row.get("checkpoint") == checkpoint_index]
             closed_by_tf = {}
             for interval, label, _delta in TFS:
@@ -655,11 +786,9 @@ def main():
                 target_policy=target_policy,
                 mtf_tolerance_alpha=MTF_TOLERANCE_ALPHA,
                 mtf_tolerance_method=MTF_TOLERANCE_METHOD,
-                historical_candidate_records=[
-                    row for row in records
-                    if row.get("checkpoint", checkpoint_index) <= checkpoint_index
-                    and row.get("status") in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
-                ],
+                historical_candidate_records=historical_candidates_for_checkpoint(
+                    records, checkpoint_index
+                ),
             )
             for outcome in evaluated:
                 outcome["checkpoint"] = checkpoint_index
@@ -773,10 +902,12 @@ def main():
         ],
         "symbol": SYMBOL,
         "requested_replay_days": days,
-        "checkpoints": count,
+        "checkpoints": len(checkpoints),
+        "selected_checkpoint_indices": [index for index, _point in checkpoint_entries],
         "model": MODEL,
         "review_model": REVIEW_MODEL,
-        "review_policy": "independent_second_provider_disabled; Gemini single-provider visual assessment; not independent",
+        "review_policy": build_review_policy(records)["policy"],
+        "review_policy_details": build_review_policy(records),
         "mtf_tolerance_alpha": MTF_TOLERANCE_ALPHA,
         "mtf_tolerance_method": MTF_TOLERANCE_METHOD,
         "mtf_tolerance_default": "zero_until_sweep_review",

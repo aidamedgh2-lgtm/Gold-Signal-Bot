@@ -77,6 +77,22 @@ def _cache_put(key, value):
     temporary.replace(path)
 
 
+def _validate_required_schema_fields(value, schema, path="$"):
+    """Fail closed when valid JSON omits schema-required fields."""
+    if not isinstance(schema, dict) or schema.get("type") != "object":
+        return
+    if not isinstance(value, dict):
+        raise RuntimeError(f"OpenRouter JSON schema mismatch at {path}: expected object")
+    missing = [key for key in schema.get("required", []) if key not in value]
+    if missing:
+        raise RuntimeError(
+            f"OpenRouter JSON missing required fields at {path}: {', '.join(missing)}"
+        )
+    for key, child_schema in schema.get("properties", {}).items():
+        if key in value:
+            _validate_required_schema_fields(value[key], child_schema, path + "." + key)
+
+
 def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeout=60):
     if not api_key:
         raise RuntimeError("OPENROUTER_API_KEY is missing")
@@ -94,7 +110,7 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
         }],
         "response_format": {"type": "json_object"},
         "temperature": 0.2,
-        "max_tokens": 1600,
+        "max_tokens": 8192,
     }
     request = urllib.request.Request(
         "https://openrouter.ai/api/v1/chat/completions",
@@ -127,7 +143,18 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
     choices = payload.get("choices") or []
     if not choices:
         raise RuntimeError("OpenRouter returned no response choices: " + str(payload.get("error") or payload)[:500])
-    raw = (choices[0].get("message") or {}).get("content")
+    choice = choices[0]
+    message = choice.get("message") or {}
+    finish_reason = choice.get("finish_reason") or choice.get("stop_reason") or "unknown"
+    usage = payload.get("usage") or {}
+    if finish_reason == "length":
+        raise RuntimeError(
+            "OpenRouter output truncated (finish_reason=length; usage="
+            + json.dumps(usage, sort_keys=True)[:400]
+            + "; reasoning_present="
+            + str(bool(message.get("reasoning") or message.get("reasoning_content"))) + ")"
+        )
+    raw = message.get("content")
     if isinstance(raw, list):
         raw = "".join(part.get("text", "") for part in raw if isinstance(part, dict))
     if not isinstance(raw, str) or not raw.strip():
@@ -161,6 +188,7 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
             raise RuntimeError("OpenRouter returned invalid JSON") from exc
     if not isinstance(result, dict):
         raise RuntimeError("OpenRouter JSON response must be an object")
+    _validate_required_schema_fields(result, schema)
     # JSON-schema-compatible models occasionally serialize numeric confidence
     # as a numeric string. Normalize only lossless numeric strings; validation
     # still rejects non-numeric values and values outside [0, 1].
@@ -244,10 +272,8 @@ def generate_json_with_fallback(
                 _TOTAL_REQUESTS += max(0, used)
                 errors.append("Gemini: " + str(exc)[:500])
                 message = str(exc).upper()
-                if any(token in message for token in (
-                    "429", "RESOURCE_EXHAUSTED", "QUOTA", "RATE LIMIT",
-                    "GEMINI_BUDGET_EXHAUSTED",
-                )):
+                # Temporary or ambiguous 429s must not permanently disable Gemini.
+                if "GEMINI_QUOTA_EXHAUSTED" in message or "GEMINI_BUDGET_EXHAUSTED" in message:
                     _DISABLED_PROVIDERS.add("gemini")
         else:
             _TOTAL_REQUESTS += 1

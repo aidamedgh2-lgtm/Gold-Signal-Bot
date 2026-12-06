@@ -2,7 +2,7 @@ import unittest
 from strategy_fidelity import (
     approach_points, count_zone_visits, decision_for_score, departure_strength_points,
     duration_points, duration_points_by_timeframe, hierarchical_mtf_points,
-    reward_risk_points, score_six_criteria, visit_points,
+    reward_risk_points, score_six_criteria, visit_points, trace_zone_visits,
     matching_lower_timeframes, timeframe_candle_close, zone_tolerance, compare_mtf_tolerance_variants,
 )
 
@@ -193,7 +193,7 @@ class FidelityTests(unittest.TestCase):
     def test_contiguous_touches_are_one_visit(self):
         bars = [bar(20, 21), bar(9, 10), bar(9.5, 10.5), bar(20, 21),
                 bar(9, 10), bar(20, 21), bar(9, 10)]
-        self.assertEqual(count_zone_visits(bars, 9, 10, 0), 3)
+        self.assertEqual(count_zone_visits(bars, 9, 10, 0), 2)
         self.assertEqual(visit_points(0), 2)
         self.assertEqual(visit_points(1), 2)
         self.assertEqual(visit_points(2), 1)
@@ -210,6 +210,35 @@ class FidelityTests(unittest.TestCase):
             bar(9.6, 10.1),   # second actual return
         ]
         self.assertEqual(count_zone_visits(bars, 9, 10, 0), 2)
+
+
+    def test_visits_require_post_base_departure_before_any_return(self):
+        bars = [
+            {"low": 9.0, "high": 10.0, "time": "base-close"},
+            {"low": 9.5, "high": 10.2, "time": "launch-overlap-1"},
+            {"low": 9.7, "high": 10.1, "time": "launch-overlap-2"},
+            {"low": 10.2, "high": 11.0, "time": "first-clear-exit"},
+            {"low": 9.6, "high": 10.1, "time": "first-real-return"},
+            {"low": 10.3, "high": 11.0, "time": "leave-again"},
+            {"low": 9.7, "high": 10.2, "time": "second-real-return"},
+        ]
+        trace = trace_zone_visits(bars, 9.0, 10.0, 0)
+        self.assertTrue(trace["departure_confirmed"])
+        self.assertEqual(trace["visit_count"], 2)
+        self.assertEqual([item["time"] for item in trace["visits"]],
+                         ["first-real-return", "second-real-return"])
+        self.assertEqual(count_zone_visits(bars, 9.0, 10.0, 0), 2)
+
+    def test_no_visit_if_price_never_closes_outside_after_base(self):
+        bars = [
+            {"low": 9.0, "high": 10.0},
+            {"low": 9.2, "high": 10.1},
+            {"low": 9.4, "high": 10.2},
+            {"low": 9.1, "high": 9.9},
+        ]
+        trace = trace_zone_visits(bars, 9.0, 10.0, 0)
+        self.assertFalse(trace["departure_confirmed"])
+        self.assertEqual(trace["visit_count"], 0)
 
     def test_duration_counts_touches_not_base_length(self):
         bars = [bar(9, 10), bar(10, 11), bar(20, 21), bar(9.5, 10.5), bar(20, 21)]
@@ -275,6 +304,35 @@ class FidelityTests(unittest.TestCase):
         result = matching_lower_timeframes("H4", parent, candidates)
         self.assertEqual(result["aligned_timeframes"], ["H4", "H1", "M15"])
         self.assertEqual(result["points"], 2)
+
+    def test_agreed_unresolved_departure_zone_can_align_without_scoring_parent_departure(self):
+        parent = {"direction": "DEMAND", "low": 100.0, "high": 110.0,
+                  "departure": "sharp", "status": "VISUAL_REVIEW_AGREED"}
+        candidates = {"H1": [{
+            "direction": "DEMAND", "low": 104.0, "high": 108.0,
+            "departure": "diagonal", "status": "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED",
+        }]}
+        result = matching_lower_timeframes("H4", parent, candidates)
+        self.assertEqual(result["aligned_timeframes"], ["H4", "H1"])
+        self.assertEqual(result["points"], 1)
+
+    def test_visit_trace_reports_each_start_and_merged_touch_cluster(self):
+        from strategy_fidelity import trace_zone_visits
+        bars = [
+            {"time": "2026-01-01T00:00:00Z", "low": 9, "high": 10},
+            {"time": "2026-01-01T00:15:00Z", "low": 9.2, "high": 10.1},
+            {"time": "2026-01-01T00:30:00Z", "low": 9.4, "high": 10.2},
+            {"time": "2026-01-01T00:45:00Z", "low": 20, "high": 21},
+            {"time": "2026-01-01T01:00:00Z", "low": 9, "high": 10},
+            {"time": "2026-01-01T01:15:00Z", "low": 9.5, "high": 10.5},
+            {"time": "2026-01-01T01:30:00Z", "low": 20, "high": 21},
+            {"time": "2026-01-01T01:45:00Z", "low": 9, "high": 10},
+        ]
+        trace = trace_zone_visits(bars, 9, 10, 0)
+        self.assertEqual(trace["visit_count"], 2)
+        self.assertEqual([v["time"] for v in trace["visits"]],
+                         ["2026-01-01T01:00:00Z", "2026-01-01T01:45:00Z"])
+        self.assertEqual(len(trace["merged_touch_clusters"][0]), 2)
 
 if __name__ == "__main__":
     unittest.main()

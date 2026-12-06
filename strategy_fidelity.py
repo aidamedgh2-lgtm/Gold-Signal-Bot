@@ -116,6 +116,37 @@ def zone_tolerance(range_a: float, range_b: float, alpha: float,
     return factor * scale
 
 
+def diagnose_mtf_candidate_pairs(parent_tf: str, parent_zone: Mapping,
+                                 candidates_by_tf: Mapping[str, Sequence[Mapping]]) -> list[dict]:
+    """Explain every candidate pair; this diagnostic never alters MTF scoring."""
+    rows = []
+    for tf, candidates in candidates_by_tf.items():
+        for index, candidate in enumerate(candidates):
+            reason = "eligible_for_price_overlap_test"
+            if tf not in TIMEFRAME_ORDER:
+                reason = "unknown_timeframe"
+            elif tf == parent_tf:
+                reason = "same_timeframe_as_parent"
+            elif candidate.get("direction") != parent_zone.get("direction"):
+                reason = "direction_mismatch"
+            elif candidate.get("status") not in (None, "VISUAL_REVIEW_AGREED",
+                    "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED",
+                    "GEMINI_SINGLE_PROVIDER_ACCEPTED"):
+                reason = "candidate_status_not_accepted"
+            elif candidate.get("departure", candidate.get("detector_departure")) not in (
+                    "sharp", "diagonal", None):
+                reason = "candidate_departure_not_directional"
+            elif float(candidate["low"]) >= float(candidate["high"]):
+                reason = "invalid_candidate_price_range"
+            elif max(float(parent_zone["low"]), float(candidate["low"])) > min(
+                    float(parent_zone["high"]), float(candidate["high"])):
+                reason = "no_common_price_overlap"
+            rows.append({"parent_timeframe": parent_tf, "candidate_timeframe": tf,
+                         "candidate_index": index, "candidate_case_id": candidate.get("case_id"),
+                         "decision": reason})
+    return rows
+
+
 def matching_lower_timeframes(parent_tf: str, parent_zone: Mapping,
                               candidates_by_tf: Mapping[str, Sequence[Mapping]],
                               tolerance: float | None = None,
@@ -166,7 +197,7 @@ def matching_lower_timeframes(parent_tf: str, parent_zone: Mapping,
         for candidate in rows:
             if candidate.get("direction") != direction:
                 continue
-            if candidate.get("status") not in (None, "VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED"):
+            if candidate.get("status") not in (None, "VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED"):
                 continue
             candidate_departure = candidate.get("departure", candidate.get("detector_departure"))
             if candidate_departure not in ("sharp", "diagonal"):
@@ -283,29 +314,52 @@ def _touches(bar: Mapping[str, float], zone_low: float, zone_high: float) -> boo
     return float(bar["low"]) <= zone_high and float(bar["high"]) >= zone_low
 
 
-def count_zone_visits(bars: Sequence[Mapping[str, float]], zone_low: float,
-                      zone_high: float, departure_end_index: int) -> int:
-    """Count distinct returns after departure; contiguous touches are one visit."""
+def trace_zone_visits(bars: Sequence[Mapping[str, float]], zone_low: float,
+                      zone_high: float, origin_end_index: int) -> dict:
+    """Count returns only after a post-base candle proves price left the zone.
+
+    The origin candle is the final base candle, not evidence of departure.
+    Any overlapping candles after the base belong to the initial departure
+    until the first fully non-overlapping candle closes. Only a later touch
+    can start the first return visit.
+    """
     if zone_low >= zone_high:
         raise ValueError("zone_low must be below zone_high")
-    if departure_end_index < -1 or departure_end_index >= len(bars):
-        raise ValueError("departure_end_index out of range")
-    visits, in_visit = 0, False
-    departure_complete = not _touches(bars[departure_end_index], zone_low, zone_high)
-    for bar in bars[departure_end_index + 1:]:
+    if origin_end_index < -1 or origin_end_index >= len(bars):
+        raise ValueError("origin_end_index out of range")
+    visits, clusters, current = [], [], []
+    departure_complete = False
+    in_visit = False
+    for index in range(origin_end_index + 1, len(bars)):
+        bar = bars[index]
         touching = _touches(bar, zone_low, zone_high)
-        # Candles that still overlap the zone immediately after its base are
-        # part of the original departure, not a return visit. Start counting
-        # only after price has fully left the zone once.
+        stamp = str(bar.get("time", index))
         if not departure_complete:
             if not touching:
                 departure_complete = True
             in_visit = False
             continue
-        if touching and not in_visit:
-            visits += 1
+        if touching:
+            if not in_visit:
+                visits.append({"index": index, "time": stamp})
+            current.append({"index": index, "time": stamp})
+        elif current:
+            clusters.append(current)
+            current = []
         in_visit = touching
-    return visits
+    if current:
+        clusters.append(current)
+    return {
+        "visit_count": len(visits), "visits": visits,
+        "merged_touch_clusters": clusters,
+        "departure_confirmed": departure_complete,
+    }
+
+
+def count_zone_visits(bars: Sequence[Mapping[str, float]], zone_low: float,
+                      zone_high: float, origin_end_index: int) -> int:
+    """Count distinct returns after post-base departure is evidenced."""
+    return trace_zone_visits(bars, zone_low, zone_high, origin_end_index)["visit_count"]
 
 
 def visit_points(visits: int) -> int:

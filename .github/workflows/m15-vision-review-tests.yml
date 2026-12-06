@@ -43,4 +43,11 @@ jobs:
           python -m pip install -r requirements.txt
       - name: Run complete unittest discovery
         run: python -m unittest discover -s tests -v
+
+      - name: Run full one-chart Groq second-pass smoke test
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_VISION_MODEL: qwen/qwen3.8-27b
+        run: python -m scripts.groq_smoke_test
+
 # Full-suite gate for strict Groq second-pass response validation.

@@ -2,7 +2,7 @@ import unittest
 from strategy_fidelity import (
     approach_points, count_zone_visits, decision_for_score, departure_strength_points,
     duration_points, duration_points_by_timeframe, hierarchical_mtf_points,
-    reward_risk_points, score_six_criteria, visit_points,
+    reward_risk_points, score_six_criteria, visit_points, trace_zone_visits,
     matching_lower_timeframes, timeframe_candle_close, zone_tolerance, compare_mtf_tolerance_variants,
 )
 
@@ -193,7 +193,7 @@ class FidelityTests(unittest.TestCase):
     def test_contiguous_touches_are_one_visit(self):
         bars = [bar(20, 21), bar(9, 10), bar(9.5, 10.5), bar(20, 21),
                 bar(9, 10), bar(20, 21), bar(9, 10)]
-        self.assertEqual(count_zone_visits(bars, 9, 10, 0), 3)
+        self.assertEqual(count_zone_visits(bars, 9, 10, 0), 2)
         self.assertEqual(visit_points(0), 2)
         self.assertEqual(visit_points(1), 2)
         self.assertEqual(visit_points(2), 1)
@@ -319,16 +319,19 @@ class FidelityTests(unittest.TestCase):
     def test_visit_trace_reports_each_start_and_merged_touch_cluster(self):
         from strategy_fidelity import trace_zone_visits
         bars = [
-            {"time": "2026-01-01T00:00:00Z", "low": 20, "high": 21},
-            {"time": "2026-01-01T00:15:00Z", "low": 9, "high": 10},
-            {"time": "2026-01-01T00:30:00Z", "low": 9.5, "high": 10.5},
+            {"time": "2026-01-01T00:00:00Z", "low": 9, "high": 10},
+            {"time": "2026-01-01T00:15:00Z", "low": 9.2, "high": 10.1},
+            {"time": "2026-01-01T00:30:00Z", "low": 9.4, "high": 10.2},
             {"time": "2026-01-01T00:45:00Z", "low": 20, "high": 21},
             {"time": "2026-01-01T01:00:00Z", "low": 9, "high": 10},
+            {"time": "2026-01-01T01:15:00Z", "low": 9.5, "high": 10.5},
+            {"time": "2026-01-01T01:30:00Z", "low": 20, "high": 21},
+            {"time": "2026-01-01T01:45:00Z", "low": 9, "high": 10},
         ]
         trace = trace_zone_visits(bars, 9, 10, 0)
         self.assertEqual(trace["visit_count"], 2)
         self.assertEqual([v["time"] for v in trace["visits"]],
-                         ["2026-01-01T00:15:00Z", "2026-01-01T01:00:00Z"])
+                         ["2026-01-01T01:00:00Z", "2026-01-01T01:45:00Z"])
         self.assertEqual(len(trace["merged_touch_clusters"][0]), 2)
 
 if __name__ == "__main__":

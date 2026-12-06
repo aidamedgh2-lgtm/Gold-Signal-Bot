@@ -7,7 +7,7 @@ from backtest.pdf_replay_execution import (
 
 class PdfReplayExecutionTests(unittest.TestCase):
     def setUp(self):
-        self.checkpoint = "2026-01-03 00:00:00"
+        self.checkpoint = "2026-01-03 13:00:00"
         self.records = [
             {
                 "tf": "H4", "status": "VISUAL_REVIEW_AGREED", "direction": "DEMAND",
@@ -55,13 +55,14 @@ class PdfReplayExecutionTests(unittest.TestCase):
             ],
         }
         self.m15 = [
-            # Strictly after checkpoint: touch candle, then a completed bullish engulfing.
+            # Touch and valid bullish engulfing close before the checkpoint.
             {"time": "2026-01-03 12:00:00", "open": 102, "high": 103, "low": 100.5, "close": 101},
             {"time": "2026-01-03 12:15:00", "open": 100.7, "high": 101.5, "low": 99.6, "close": 101.2},
-            # Confirmation-close market entry; target is reached later.
+            # Bars strictly after confirmation close are available for simulation.
             {"time": "2026-01-03 12:30:00", "open": 101.2, "high": 103, "low": 100.4, "close": 101.5},
             {"time": "2026-01-03 12:45:00", "open": 101.5, "high": 109, "low": 100.2, "close": 108.5},
         ]
+        self.closed["M15"].extend(self.m15[:2])
 
     def test_target_policy_must_be_explicit(self):
         outcomes = evaluate_replay_checkpoint(
@@ -194,8 +195,10 @@ class PdfReplayExecutionTests(unittest.TestCase):
             # No valid confirmation is present in this negative fixture.
 
         ]
+        closed_without_confirmation = dict(self.closed)
+        closed_without_confirmation["M15"] = self.closed["M15"][:-2]
         outcomes = evaluate_replay_checkpoint(
-            records=self.records, closed_bars_by_tf=self.closed,
+            records=self.records, closed_bars_by_tf=closed_without_confirmation,
             future_m15_bars=no_engulfing, checkpoint_time=self.checkpoint,
             tick_size=0.01, cost_per_side=0,
             target_policy="first_reached_opposing_zone",
@@ -401,6 +404,21 @@ class PdfReplayExecutionTests(unittest.TestCase):
             stress_h4["evaluation"].get("risk_reward"),
         )
 
+
+    def test_future_m15_confirmation_is_research_only_not_checkpoint_confirmation(self):
+        closed_without_touch = dict(self.closed)
+        closed_without_touch["M15"] = self.closed["M15"][:-2]
+        outcomes = evaluate_replay_checkpoint(
+            records=self.records, closed_bars_by_tf=closed_without_touch,
+            future_m15_bars=self.m15, checkpoint_time="2026-01-03 12:00:00",
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertFalse(h4["m15_confirmation"]["confirmed"])
+        self.assertTrue(h4["m15_confirmation_after_checkpoint_research_only"]["confirmed"])
+        self.assertEqual(h4["m15_confirmation_after_checkpoint_research_only"]["candle_time"],
+                         "2026-01-03 12:15:00")
 
     def test_confirmation_before_checkpoint_keeps_original_entry_close(self):
         checkpoint = "2026-01-03 13:00:00"

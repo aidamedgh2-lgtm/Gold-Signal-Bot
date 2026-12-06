@@ -3,6 +3,12 @@ import base64
 import io
 import json
 import math
+import os
+import re
+import threading
+import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from PIL import Image
 import urllib.error
 import urllib.request
@@ -14,6 +20,52 @@ GROQ_TARGET_INPUT_TOKENS = 4000
 GROQ_MAX_IMAGE_WIDTH = 896
 GROQ_MAX_IMAGE_HEIGHT = 672
 GROQ_JPEG_QUALITY = 94
+# One request per minute and a sub-1,000 completion ceiling stay below the
+# observed 1,000 output-token/minute model-tier limit during historical replay.
+GROQ_MIN_REQUEST_INTERVAL_SECONDS = max(0.0, float(os.environ.get("GROQ_MIN_REQUEST_INTERVAL_SECONDS", "60")))
+GROQ_MAX_429_RETRIES = max(0, int(os.environ.get("GROQ_MAX_429_RETRIES", "2")))
+GROQ_MAX_COMPLETION_TOKENS = 900
+_GROQ_REQUEST_LOCK = threading.Lock()
+_GROQ_LAST_REQUEST_STARTED = None
+
+
+def _wait_for_groq_request_slot():
+    """Serialize calls and enforce a minimum interval between requests."""
+    global _GROQ_LAST_REQUEST_STARTED
+    with _GROQ_REQUEST_LOCK:
+        now = time.monotonic()
+        if _GROQ_LAST_REQUEST_STARTED is not None:
+            wait = GROQ_MIN_REQUEST_INTERVAL_SECONDS - (now - _GROQ_LAST_REQUEST_STARTED)
+            if wait > 0:
+                time.sleep(wait)
+                now = time.monotonic()
+        _GROQ_LAST_REQUEST_STARTED = now
+
+
+def _groq_retry_delay(exc, detail, retry_number):
+    """Honor Retry-After, then provider hints, then bounded exponential backoff."""
+    headers = getattr(exc, "headers", None)
+    retry_after = headers.get("Retry-After") if headers is not None else None
+    if retry_after:
+        try:
+            return max(0.0, float(retry_after))
+        except (TypeError, ValueError):
+            try:
+                retry_at = parsedate_to_datetime(retry_after)
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=timezone.utc)
+                return max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds())
+            except (TypeError, ValueError, OverflowError):
+                pass
+    match = re.search(r"try again in\s+([0-9]+(?:\.[0-9]+)?)\s*s", detail, re.IGNORECASE)
+    if match:
+        return max(0.0, float(match.group(1)))
+    return min(30.0, float(2 ** (retry_number + 1)))
+
+
+def _is_groq_daily_quota_error(detail):
+    lowered = detail.lower()
+    return "free-models-per-day" in lowered or "daily limit" in lowered or "per-day quota" in lowered
 
 
 def prepare_groq_image(image_bytes):
@@ -83,7 +135,7 @@ def generate_json(prompt, image_bytes, schema, api_key, model=DEFAULT_MODEL, tim
         }],
         "response_format": {"type": "json_object"},
         "temperature": 0.2,
-        "max_completion_tokens": 1600,
+        "max_completion_tokens": GROQ_MAX_COMPLETION_TOKENS,
     }
     request = urllib.request.Request(
         API_URL,
@@ -96,20 +148,36 @@ def generate_json(prompt, image_bytes, schema, api_key, model=DEFAULT_MODEL, tim
         },
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
+    payload = None
+    for attempt in range(GROQ_MAX_429_RETRIES + 1):
+        _wait_for_groq_request_slot()
         try:
-            error = json.loads(detail).get("error", {})
-            message = error.get("message") or detail[:400]
-            code = error.get("code") or error.get("type") or ""
-        except (ValueError, AttributeError):
-            message, code = detail[:400] or str(exc), ""
-        raise RuntimeError("Groq API request failed (HTTP " + str(exc.code) + ", " + str(code) + "): " + str(message)) from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError("Groq API network error: " + str(exc.reason)) from exc
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            if (exc.code == 429 and attempt < GROQ_MAX_429_RETRIES
+                    and not _is_groq_daily_quota_error(detail)):
+                time.sleep(_groq_retry_delay(exc, detail, attempt))
+                continue
+            try:
+                error_payload = json.loads(detail)
+                error = error_payload.get("error", {}) if isinstance(error_payload, dict) else {}
+                if not isinstance(error, dict):
+                    error = {}
+                message = error.get("message") or detail[:400]
+                code = error.get("code") or error.get("type") or ""
+            except (ValueError, AttributeError):
+                message, code = detail[:400] or str(exc), ""
+            raise RuntimeError(
+                "Groq API request failed (HTTP " + str(exc.code) + ", "
+                + str(code) + "): " + str(message)
+            ) from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError("Groq API network error: " + str(exc.reason)) from exc
+    if payload is None:
+        raise RuntimeError("Groq API request failed without a response payload")
 
     usage = payload.get("usage") or {}
     actual_input_tokens = usage.get("prompt_tokens", usage.get("input_tokens"))

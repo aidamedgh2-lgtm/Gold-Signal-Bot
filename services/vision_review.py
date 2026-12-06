@@ -46,7 +46,6 @@ APPROACH (criterion 6): judge only a completed return to the source zone: fast, 
 UNKNOWN: use null whenever a criterion's required evidence is absent, cropped, ambiguous, conflicting, or cannot be read directly from this chart. Never infer unseen timeframes, targets, visits, or duration. Give a short criterion-specific unknown reason; do not guess or replace unknown with zero.
 
 Return the required JSON fields only: departure, approach, zone_readability, zone_boundary_agreement, criteria, criterion_evidence, criterion_unknown_reason, confidence, evidence, unknown_reason. Keep exactly the six criterion keys. No prices, invented levels, trade advice, or final score. The detector's departure label is: {detector_departure}."""
-"""
 
 
 def build_groq_second_pass_prompt(zone):

@@ -61,7 +61,7 @@ class GroqVisionClientTests(unittest.TestCase):
         prompt = "x" * 12000
         image = self._png(1800, 1400)
         with patch("services.groq_http.urllib.request.urlopen") as mocked:
-            with self.assertRaisesRegex(RuntimeError, "input budget exceeded"):
+            with self.assertRaisesRegex(ValueError, "input budget exceeded"):
                 generate_json(prompt, image, {"type": "object"}, "secret-key")
         mocked.assert_not_called()
 

@@ -146,6 +146,44 @@ class VisionReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "criteria.risk_reward"):
             validate_visual_result(result)
 
+    def test_evidence_and_unknown_reason_fields_reject_non_text(self):
+        base = {
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree",
+            "confidence": 0.8, "evidence": "Chart", "unknown_reason": "",
+        }
+        for field in ("evidence", "unknown_reason"):
+            candidate = dict(base)
+            candidate[field] = {"text": "not accepted"}
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, field + " must be text"):
+                validate_visual_result(candidate)
+
+    @patch("services.vision_review.prepare_groq_review_image", return_value=b"chart")
+    @patch("services.vision_review.generate_groq_json")
+    def test_groq_validation_rejection_logs_only_json_keys_and_types(self, generate, prepare):
+        generate.return_value = {
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree",
+            "confidence": "not-a-number", "evidence": "PRIVATE_EVIDENCE_VALUE",
+            "unknown_reason": "", "api_key": "DO_NOT_LOG_THIS_SECRET",
+        }
+        zone = {
+            "created": "2026-01-09 00:00:00", "origin_start": "2026-01-07 00:00:00",
+            "origin_end": "2026-01-09 00:00:00", "low": 104.0, "high": 111.0,
+            "tf": "H1", "direction": "DEMAND", "departure": "sharp",
+        }
+        with self.assertLogs("services.vision_review", level="ERROR") as captured:
+            with self.assertRaisesRegex(ValueError, "confidence"):
+                review_chart_with_vision(
+                    b"chart", zone=zone, groq_api_key="GROQ_API_KEY_SECRET",
+                )
+        logged = "\\n".join(captured.output)
+        self.assertIn('"confidence"', logged)
+        self.assertIn('"type": "str"', logged)
+        self.assertNotIn("PRIVATE_EVIDENCE_VALUE", logged)
+        self.assertNotIn("DO_NOT_LOG_THIS_SECRET", logged)
+        self.assertNotIn("GROQ_API_KEY_SECRET", logged)
+
     def test_invalid_confidence_is_rejected(self):
         with self.assertRaises(ValueError):
             validate_visual_result({

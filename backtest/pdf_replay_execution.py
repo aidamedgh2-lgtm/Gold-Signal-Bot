@@ -29,8 +29,15 @@ def _touches(bar: Mapping, zone: Mapping) -> bool:
 def _target_for(zone: Mapping, candidates: Sequence[Mapping],
                 execution_bars: Sequence[Mapping],
                 closed_bars_by_tf: Mapping[str, Sequence[Mapping]],
-                checkpoint_time: str, policy: str) -> Mapping | None:
+                checkpoint_time: str, policy: str,
+                diagnostics: list[dict] | None = None) -> Mapping | None:
+    """Select the first evidenced opposing target; optionally explain every decision."""
+    def record(event: str, **details) -> None:
+        if diagnostics is not None:
+            diagnostics.append({"event": event, **details})
+
     if policy != "first_reached_opposing_zone":
+        record("target_search_skipped", reason="target_policy_not_enabled", policy=policy)
         return None
     origin_time = str(zone.get("origin_end") or zone["origin_start"])
     origin_close = str(zone.get("origin_end_close") or
@@ -46,6 +53,8 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
         None,
     )
     if departure_end_index is None:
+        record("target_search_blocked", reason="source_zone_not_departed",
+               source_direction=zone.get("direction"), checkpoint_time=checkpoint_time)
         return None
     first_return = next(
         (bar for bar in path_bars[departure_end_index + 1:] if _touches(bar, zone)),
@@ -55,24 +64,47 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
     # target of the original impulse. Exclude the whole return candle because
     # its OHLC does not reveal the intrabar order of touches.
     return_time = str(first_return["time"]) if first_return else str(checkpoint_time)
+    record("source_path_resolved", departure_time=str(path_bars[departure_end_index]["time"]),
+           first_return_time=first_return.get("time") if first_return else None,
+           effective_return_boundary=return_time)
 
     opposite = "SUPPLY" if zone["direction"] == "DEMAND" else "DEMAND"
     possible = []
-    for candidate in candidates:
-        if candidate.get("status") not in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED") or candidate.get("direction") != opposite:
+    for candidate_index, candidate in enumerate(candidates):
+        identity = {
+            "candidate_index": candidate_index,
+            "origin_start": candidate.get("origin_start"),
+            "timeframe": candidate.get("tf"),
+            "direction": candidate.get("direction"),
+            "status": candidate.get("status"),
+        }
+        accepted_statuses = ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+        if candidate.get("status") not in accepted_statuses:
+            record("candidate_rejected", reason="status_not_accepted", **identity)
+            continue
+        if candidate.get("direction") != opposite:
+            record("candidate_rejected", reason="not_opposing_direction",
+                   expected_direction=opposite, **identity)
             continue
         created_open = str(candidate.get("origin_end") or candidate.get("origin_start", ""))
         if not created_open:
+            record("candidate_rejected", reason="missing_origin_time", **identity)
             continue
         created_close = str(candidate.get("origin_end_close") or
                             timeframe_candle_close(created_open, str(candidate.get("tf", zone.get("tf", "M15")))))
         if _utc(created_close) > _utc(checkpoint_time):
+            record("candidate_rejected", reason="created_after_checkpoint",
+                   created_close=created_close, **identity)
             continue
         if zone["direction"] == "DEMAND":
             if float(candidate["low"]) <= float(zone["high"]):
+                record("candidate_rejected", reason="not_beyond_source_zone",
+                       **identity)
                 continue
         else:
             if float(candidate["high"]) >= float(zone["low"]):
+                record("candidate_rejected", reason="not_beyond_source_zone",
+                       **identity)
                 continue
         # The opposing zone must have been reached by price before this
         # checkpoint; otherwise it is not a previously reached destination.
@@ -84,8 +116,16 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
             and _touches(bar, candidate)
         ]
         if reached_times:
-            possible.append((min(reached_times), candidate))
+            first_reached_time = min(reached_times)
+            possible.append((first_reached_time, candidate))
+            record("candidate_accepted", reason="reached_before_source_return",
+                   first_reached_time=first_reached_time, **identity)
+        else:
+            record("candidate_rejected", reason="not_reached_before_source_return",
+                   source_return_time=first_return.get("time") if first_return else None,
+                   **identity)
     if not possible:
+        record("target_search_empty", reason="no_eligible_reached_candidate")
         return None
     # Reject ambiguous same-candle touches: OHLC cannot establish their order.
     by_touch = {}
@@ -94,6 +134,9 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
     for same_bar in by_touch.values():
         bounds = {(float(item["low"]), float(item["high"])) for item in same_bar}
         if len(bounds) > 1:
+            record("target_search_blocked", reason="ambiguous_same_candle_touches",
+                   candidate_count=len(same_bar), touch_time=next(
+                       (time for time, items in by_touch.items() if items is same_bar), None))
             return None
 
     # Target 1 is the first opposing zone actually reached by price. Preserve
@@ -110,6 +153,10 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
         ordered = sorted(unique_by_bounds.values(), key=lambda item: float(item["low"]))
     else:
         ordered = sorted(unique_by_bounds.values(), key=lambda item: float(item["high"]), reverse=True)
+    record("target_selected", reason="first_reached_opposing_zone",
+           first_reached_time=first_touched_time,
+           selected_origin_start=first_touched.get("origin_start"),
+           target_count=len(ordered))
     if len(ordered) == 1:
         # Keep object identity and the original candidate shape when no ladder
         # exists; one evidenced destination is not a staged trade.
@@ -198,9 +245,10 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
         # checkpoint. future_m15_bars is strictly post-checkpoint execution
         # data and can never prove that an opposing zone was reached earlier.
         historical_m15_bars = closed_bars_by_tf.get("M15", ())
+        target_diagnostics: list[dict] = []
         target = _target_for(
             zone, target_candidates, historical_m15_bars, closed_bars_by_tf,
-            checkpoint_time, target_policy
+            checkpoint_time, target_policy, diagnostics=target_diagnostics
         )
         # Search the full, chronologically closed M15 history from the source
         # base close. This recovers retests/confirmations that occurred before
@@ -264,6 +312,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "zone_high": row["high"],
             "target_policy": target_policy,
             "target_origin": target.get("origin_start") if target else None,
+            "target_diagnostics": target_diagnostics,
             "evaluation": evaluation,
             "m15_confirmation": confirmation,
             "ai_assessment": ai_assessment,

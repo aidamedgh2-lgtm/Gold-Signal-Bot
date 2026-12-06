@@ -118,5 +118,61 @@ class SecondPassReviewTests(unittest.TestCase):
         self.assertEqual(mocked.call_count, 1)
 
 
+    @patch("services.second_pass_review.assess_candidate")
+    def test_groq_failure_automatically_falls_back_to_openrouter(self, mocked):
+        mocked.side_effect = [
+            RuntimeError("Groq API request failed (HTTP 403, 1010): Cloudflare access denied"),
+            {
+                "departure": "sharp", "approach": "fast",
+                "zone_readability": "clear", "zone_boundary_agreement": "agree",
+                "vision_provider": "openrouter", "vision_model": "google/gemma-3-27b-it:free",
+            },
+        ]
+        result = assess_candidate_second_pass(
+            self.bars, self.zone, gemini_api_key="g",
+            groq_api_key="groq-key", openrouter_api_key="router-key",
+            openrouter_model="google/gemma-3-27b-it:free",
+        )
+        self.assertTrue(result["review_independent"])
+        self.assertEqual(result["review_route"], "independent_openrouter_fallback_after_groq")
+        self.assertIn("HTTP 403", result["review_fallback_reason"])
+        self.assertEqual([a["provider"] for a in result["review_attempts"]], ["groq", "openrouter"])
+        self.assertEqual([a["status"] for a in result["review_attempts"]], ["failed", "success"])
+        self.assertEqual(mocked.call_count, 2)
+        self.assertEqual(mocked.call_args_list[1].kwargs["openrouter_api_key"], "router-key")
+        self.assertIsNone(mocked.call_args_list[1].kwargs.get("groq_api_key"))
+
+    @patch("services.second_pass_review.assess_candidate")
+    def test_groq_429_and_network_errors_also_fall_back(self, mocked):
+        for failure in (RuntimeError("HTTP 429 rate limit"), TimeoutError("network timeout")):
+            mocked.reset_mock()
+            mocked.side_effect = [failure, {
+                "departure": "sharp", "approach": "fast",
+                "zone_readability": "clear", "zone_boundary_agreement": "agree",
+                "vision_provider": "openrouter", "vision_model": "router-model",
+            }]
+            result = assess_candidate_second_pass(
+                self.bars, self.zone, groq_api_key="groq-key",
+                openrouter_api_key="router-key",
+            )
+            self.assertTrue(result["review_independent"])
+            self.assertEqual(result["vision_provider"], "openrouter")
+            self.assertIn(str(failure), result["review_fallback_reason"])
+
+    @patch("services.second_pass_review.assess_candidate")
+    def test_all_fallback_providers_fail_and_reasons_are_preserved(self, mocked):
+        mocked.side_effect = [
+            RuntimeError("Groq 403 1010"),
+            RuntimeError("OpenRouter 429 rate limit"),
+        ]
+        result = assess_candidate_second_pass(
+            self.bars, self.zone, groq_api_key="groq-key",
+            openrouter_api_key="router-key",
+        )
+        self.assertFalse(result["review_independent"])
+        self.assertEqual(len(result["review_attempts"]), 2)
+        self.assertIn("Groq 403", result["review_fallback_reason"])
+        self.assertIn("OpenRouter 429", result["review_fallback_reason"])
+
 if __name__ == "__main__":
     unittest.main()

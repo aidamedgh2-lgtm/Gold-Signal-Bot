@@ -449,5 +449,71 @@ class PdfReplayExecutionTests(unittest.TestCase):
         h4 = next(row for row in outcomes if row["timeframe"] == "H4")
         self.assertEqual(h4["target_origin"], prior_target["origin_start"])
 
+
+    def test_target_diagnostics_explain_candidate_acceptance_and_rejections(self):
+        demand = {
+            "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 101.0,
+            "origin_start": "2026-01-01 00:00:00",
+        }
+        candidates = [
+            {"tf": "H1", "direction": "SUPPLY", "low": 103, "high": 104,
+             "origin_start": "2025-12-31 00:00:00", "status": "REJECTED"},
+            {"tf": "H1", "direction": "DEMAND", "low": 103, "high": 104,
+             "origin_start": "2025-12-31 00:00:00", "status": "VISUAL_REVIEW_AGREED"},
+            {"tf": "H1", "direction": "SUPPLY", "low": 103, "high": 104,
+             "status": "VISUAL_REVIEW_AGREED"},
+            {"tf": "H1", "direction": "SUPPLY", "low": 103, "high": 104,
+             "origin_start": "2026-01-02 00:00:00", "status": "VISUAL_REVIEW_AGREED"},
+            {"tf": "H1", "direction": "SUPPLY", "low": 100.5, "high": 101.5,
+             "origin_start": "2025-12-31 00:00:00", "status": "VISUAL_REVIEW_AGREED"},
+            {"tf": "H1", "direction": "SUPPLY", "low": 120, "high": 121,
+             "origin_start": "2025-12-31 00:00:00", "status": "VISUAL_REVIEW_AGREED"},
+            {"tf": "H1", "direction": "SUPPLY", "low": 103, "high": 104,
+             "origin_start": "2025-12-31 00:00:00", "status": "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED"},
+        ]
+        execution_bars = [
+            {"time": "2026-01-01 04:00:00", "low": 102, "high": 103},
+            {"time": "2026-01-01 05:00:00", "low": 103.2, "high": 103.8},
+        ]
+        diagnostics = []
+        selected = _target_for(
+            demand, candidates, execution_bars,
+            {"H4": [{"time": "2026-01-01 00:00:00", "low": 100, "high": 101}]},
+            "2026-01-01 10:00:00", "first_reached_opposing_zone",
+            diagnostics=diagnostics,
+        )
+        self.assertIs(selected, candidates[-1])
+        reasons = [item.get("reason") for item in diagnostics]
+        self.assertIn("status_not_accepted", reasons)
+        self.assertIn("not_opposing_direction", reasons)
+        self.assertIn("missing_origin_time", reasons)
+        self.assertIn("created_after_checkpoint", reasons)
+        self.assertIn("not_beyond_source_zone", reasons)
+        self.assertIn("not_reached_before_source_return", reasons)
+        accepted = next(item for item in diagnostics if item.get("event") == "candidate_accepted")
+        self.assertEqual(accepted["reason"], "reached_before_source_return")
+        self.assertEqual(accepted["first_reached_time"], "2026-01-01 05:00:00")
+        self.assertTrue(any(item.get("event") == "target_selected" for item in diagnostics))
+
+    def test_target_diagnostics_report_policy_and_source_departure_blockers(self):
+        demand = {
+            "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 101.0,
+            "origin_start": "2026-01-01 00:00:00",
+        }
+        no_departure = [{"time": "2026-01-01 04:00:00", "low": 100.2, "high": 100.8}]
+        diagnostics = []
+        self.assertIsNone(_target_for(
+            demand, [], no_departure, {}, "2026-01-01 10:00:00",
+            "first_reached_opposing_zone", diagnostics=diagnostics,
+        ))
+        self.assertEqual(diagnostics[-1]["reason"], "source_zone_not_departed")
+        diagnostics = []
+        self.assertIsNone(_target_for(
+            demand, [], [], {}, "2026-01-01 10:00:00",
+            "unresolved", diagnostics=diagnostics,
+        ))
+        self.assertEqual(diagnostics[0]["reason"], "target_policy_not_enabled")
+
+
 if __name__ == "__main__":
     unittest.main()

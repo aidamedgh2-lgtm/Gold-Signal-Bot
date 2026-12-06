@@ -92,7 +92,7 @@ class CaseDiagnosticsTests(unittest.TestCase):
         case = report["cases"][0]
         self.assertEqual(case["score"], None)
         self.assertEqual(case["criteria"]["risk_reward"], None)
-        self.assertFalse(case["visual_review"]["independent"])
+        self.assertTrue(case["visual_review"]["independent"])
         self.assertEqual(len(case["blocker_explanations"]), 2)
         self.assertEqual(case["chart_path"], "charts/example.png")
 

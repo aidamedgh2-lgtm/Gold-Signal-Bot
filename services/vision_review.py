@@ -5,6 +5,8 @@ included in each vision request. The model supplies visual observations only.
 """
 import io
 import json
+import logging
+import math
 import os
 from pathlib import Path
 from PIL import Image
@@ -17,6 +19,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 
+
+logger = logging.getLogger(__name__)
 
 MODEL = os.environ.get("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
 REFERENCE_PATH = Path(__file__).resolve().parents[1] / "STRATEGY_REFERENCE.md"
@@ -45,7 +49,7 @@ APPROACH (criterion 6): judge only a completed return to the source zone: fast, 
 
 UNKNOWN: use null whenever a criterion's required evidence is absent, cropped, ambiguous, conflicting, or cannot be read directly from this chart. Never infer unseen timeframes, targets, visits, or duration. Give a short criterion-specific unknown reason; do not guess or replace unknown with zero.
 
-Return the required JSON fields only: departure, approach, zone_readability, zone_boundary_agreement, criteria, criterion_evidence, criterion_unknown_reason, confidence, evidence, unknown_reason. All four classification fields MUST be plain JSON strings: departure in ["sideways", "diagonal", "sharp", "uncertain"]; approach in ["fast", "diagonal", "sideways", "uncertain"]; zone_readability in ["clear", "unclear"]; zone_boundary_agreement in ["agree", "disagree", "uncertain"]. Never wrap a classification in an object. The exact six keys inside criteria, criterion_evidence, and criterion_unknown_reason are: departure, risk_reward, multi_timeframe, visits, duration, approach. No prices, invented levels, trade advice, or final score. The detector's departure label is: {detector_departure}."""
+Return the required JSON fields only: departure, approach, zone_readability, zone_boundary_agreement, criteria, criterion_evidence, criterion_unknown_reason, confidence, evidence, unknown_reason. confidence MUST be a JSON number from 0 to 1 (never a percentage string). evidence and unknown_reason MUST be JSON strings. criteria MUST be an object with exactly the six keys and each value MUST be an integer in its stated range or null; never return numeric strings. criterion_evidence and criterion_unknown_reason MUST each be objects with exactly the same six keys and every value MUST be a JSON string (use empty string only when appropriate). A non-null criterion point requires a specific evidence string; if evidence is unavailable, set its point to null and give an unknown reason. All four classification fields MUST be plain JSON strings: departure in ["sideways", "diagonal", "sharp", "uncertain"]; approach in ["fast", "diagonal", "sideways", "uncertain"]; zone_readability in ["clear", "unclear"]; zone_boundary_agreement in ["agree", "disagree", "uncertain"]. Never wrap a classification in an object. The exact six keys inside criteria, criterion_evidence, and criterion_unknown_reason are: departure, risk_reward, multi_timeframe, visits, duration, approach. No prices, invented levels, trade advice, or final score. The detector's departure label is: {detector_departure}."""
 
 
 def build_groq_second_pass_prompt(zone):
@@ -278,6 +282,48 @@ def _extract_classification(value, allowed, field):
     return value
 
 
+def _json_shape(value, depth=0):
+    """Describe JSON keys and value types only; never log raw values or secrets."""
+    if isinstance(value, dict):
+        if depth >= 3:
+            return {"type": "object", "keys": sorted(str(k)[:80] for k in value)[:80]}
+        return {
+            "type": "object",
+            "keys": {
+                str(key)[:80]: _json_shape(item, depth + 1)
+                for key, item in list(value.items())[:80]
+            },
+        }
+    if isinstance(value, list):
+        return {
+            "type": "array", "length": len(value),
+            "item_types": sorted({type(item).__name__ for item in value})[:12],
+        }
+    return {"type": type(value).__name__}
+
+
+def _normalize_confidence(value):
+    """Accept a 0..1 number, numeric string, or explicit percentage; never guess."""
+    if isinstance(value, bool):
+        raise ValueError("confidence must be numeric")
+    if isinstance(value, str):
+        text = value.strip()
+        percent = text.endswith("%")
+        numeric = text[:-1].strip() if percent else text
+        try:
+            value = float(numeric)
+        except (TypeError, ValueError):
+            raise ValueError("confidence must be numeric or an explicit percentage")
+        if percent:
+            value /= 100.0
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("confidence must be numeric")
+    value = float(value)
+    if not math.isfinite(value) or not 0 <= value <= 1:
+        raise ValueError("confidence must be between 0 and 1 (or 0% and 100%)")
+    return value
+
+
 def validate_visual_result(result):
     if not isinstance(result, dict):
         raise ValueError("vision result must be a JSON object")
@@ -288,31 +334,36 @@ def validate_visual_result(result):
         result.get("zone_boundary_agreement"), BOUNDARY_AGREEMENT_LABELS,
         "zone_boundary_agreement",
     )
-    confidence = result.get("confidence")
-    if isinstance(confidence, str):
-        try:
-            confidence = float(confidence.strip())
-        except ValueError:
-            raise ValueError("confidence must be numeric")
-    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
-        raise ValueError("confidence must be numeric")
-    if not 0 <= confidence <= 1:
-        raise ValueError("confidence must be between 0 and 1")
+    confidence = _normalize_confidence(result.get("confidence"))
     if not isinstance(result.get("evidence"), str):
         raise ValueError("evidence must be text")
     if not isinstance(result.get("unknown_reason"), str):
         raise ValueError("unknown_reason must be text")
 
-    # Six PDF criteria are reported as points only where the chart contains
-    # sufficient direct visual evidence. Missing, ambiguous, or unsupported
-    # values are normalized to None (unknown), never guessed.
     names = ("departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach")
     limits = {"departure": (0, 2), "risk_reward": (0, 2),
               "multi_timeframe": (0, 2), "visits": (0, 2),
               "duration": (0, 1), "approach": (0, 1)}
-    raw_criteria = result.get("criteria") if isinstance(result.get("criteria"), dict) else {}
-    raw_evidence = result.get("criterion_evidence") if isinstance(result.get("criterion_evidence"), dict) else {}
-    raw_unknown = result.get("criterion_unknown_reason") if isinstance(result.get("criterion_unknown_reason"), dict) else {}
+    map_fields = ("criteria", "criterion_evidence", "criterion_unknown_reason")
+    supplied_maps = [field in result for field in map_fields]
+    if any(supplied_maps) and not all(supplied_maps):
+        raise ValueError("criteria, criterion_evidence, and criterion_unknown_reason must be supplied together")
+    if all(supplied_maps):
+        raw_criteria, raw_evidence, raw_unknown = (result[field] for field in map_fields)
+        for field, value in zip(map_fields, (raw_criteria, raw_evidence, raw_unknown)):
+            if not isinstance(value, dict):
+                raise ValueError(f"{field} must be a JSON object")
+            if set(value) != set(names):
+                raise ValueError(f"{field} must contain exactly the six PDF criterion keys")
+        for name in names:
+            if not isinstance(raw_evidence[name], str):
+                raise ValueError(f"criterion_evidence.{name} must be text")
+            if not isinstance(raw_unknown[name], str):
+                raise ValueError(f"criterion_unknown_reason.{name} must be text")
+    else:
+        # Backward-compatible callers without criterion maps remain fully unknown.
+        raw_criteria, raw_evidence, raw_unknown = {}, {}, {}
+
     criteria, criterion_evidence, criterion_unknown = {}, {}, {}
     derived = {
         "departure": {"sideways": 0, "diagonal": 1, "sharp": 2}.get(departure),
@@ -322,24 +373,24 @@ def validate_visual_result(result):
         value = raw_criteria.get(name)
         evidence_text = raw_evidence.get(name, "")
         unknown_text = raw_unknown.get(name, "")
-        if not isinstance(evidence_text, str):
-            evidence_text = ""
-        if not isinstance(unknown_text, str):
-            unknown_text = ""
         minimum, maximum = limits[name]
-        valid = (isinstance(value, int) and not isinstance(value, bool)
-                 and minimum <= value <= maximum)
-        if name in derived:
-            valid = valid and derived[name] is not None and value == derived[name]
-        # A point value without criterion-specific visible evidence is unsafe.
-        if not valid or not evidence_text.strip():
+        valid = (value is None or (
+            isinstance(value, int) and not isinstance(value, bool)
+            and minimum <= value <= maximum
+        ))
+        if not valid:
+            raise ValueError(f"criteria.{name} must be an integer in [{minimum}, {maximum}] or null")
+        if name in derived and value is not None and value != derived[name]:
+            raise ValueError(f"criteria.{name} conflicts with its visual classification")
+        # A point without specific evidence is downgraded to unknown, never inferred.
+        if value is not None and not evidence_text.strip():
             value = None
+        if value is None and not unknown_text.strip():
+            unknown_text = "Required visual evidence is absent or insufficient; criterion left unknown."
         criteria[name] = value
         criterion_evidence[name] = evidence_text[:300]
-        criterion_unknown[name] = (
-            "" if value is not None else
-            (unknown_text.strip() or "Not clearly visible or not supported by criterion-specific chart evidence.")[:240]
-        )
+        criterion_unknown[name] = "" if value is not None else unknown_text.strip()[:240]
+
     return {
         "departure": departure,
         "approach": approach,
@@ -348,7 +399,7 @@ def validate_visual_result(result):
         "criteria": criteria,
         "criterion_evidence": criterion_evidence,
         "criterion_unknown_reason": criterion_unknown,
-        "confidence": float(confidence),
+        "confidence": confidence,
         "evidence": result["evidence"][:500],
         "unknown_reason": result["unknown_reason"][:300],
     }
@@ -487,7 +538,15 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
             openrouter_api_key=openrouter_api_key, openrouter_model=openrouter_model,
             timeout=45,
         )
-    result = validate_visual_result(payload)
+    try:
+        result = validate_visual_result(payload)
+    except (TypeError, ValueError, KeyError, OverflowError) as exc:
+        if groq_api_key:
+            logger.error(
+                "Groq visual result rejected: error=%s json_shape=%s",
+                str(exc)[:240], json.dumps(_json_shape(payload), ensure_ascii=True, sort_keys=True),
+            )
+        raise
     result["vision_provider"] = payload.get("_vision_provider", "unknown")
     result["vision_model"] = payload.get("_vision_model", model)
     if payload.get("_usage_prompt_tokens") is not None:

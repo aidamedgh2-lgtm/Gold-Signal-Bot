@@ -332,7 +332,7 @@ class VisionReviewTests(unittest.TestCase):
         self.assertIn('departure in ["sideways", "diagonal", "sharp", "uncertain"]', prompt)
         self.assertIn('approach in ["fast", "diagonal", "sideways", "uncertain"]', prompt)
         self.assertIn("plain JSON string", prompt)
-        self.assertIn("Never return an object", prompt)
+        self.assertIn("Never wrap a classification in an object", prompt)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@ name: PDF strategy visual historical replay
 
 on:
   push:
-    branches: [repair/pdf-visual-replay-v2]
+    branches: [repair/pdf-visual-replay-v2, test/m15-vision-replay-validation]
   pull_request:
     branches: [repair/pdf-visual-replay-v2]
   workflow_dispatch:
@@ -88,7 +88,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.run_mode == 'smoke'
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          OPENROUTER_VISION_MODEL: openrouter/free
+          OPENROUTER_VISION_MODEL: nvidia/nemotron-3.5-super-vl:free
           OPENROUTER_MAX_REQUESTS: "1"
           VISION_MAX_TOTAL_REQUESTS: "1"
           GEMINI_CACHE_DIR: .cache/gemini-vision
@@ -99,8 +99,10 @@ jobs:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
-          OPENROUTER_VISION_MODEL: openrouter/free
+          OPENROUTER_VISION_MODEL: nvidia/nemotron-3.5-super-vl:free
+          GEMINI_MIN_REQUEST_INTERVAL_SECONDS: "5.2"
           GEMINI_CACHE_DIR: .cache/gemini-vision
           VISION_CACHE_BYPASS: ${{ inputs.vision_cache_bypass == true && '1' || '0' }}
           REPLAY_SAMPLE_CHECKPOINT_INDICES: ${{ inputs.sample_checkpoint_indices }}

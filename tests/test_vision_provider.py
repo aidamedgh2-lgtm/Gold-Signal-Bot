@@ -156,7 +156,44 @@ class OpenRouterVisionRequestTests(unittest.TestCase):
         body = json.loads(request.data.decode("utf-8"))
         self.assertFalse(body["provider"]["options"]["chat_template_kwargs"]["enable_thinking"])
         self.assertEqual(body["response_format"]["type"], "json_object")
+        self.assertEqual(body["max_tokens"], 4096)
         self.assertEqual(result["departure"], "sharp")
+
+    def test_length_finish_reason_is_rejected_even_if_content_exists(self):
+        payload = {
+            "choices": [{
+                "message": {"content": '{"departure":"sharp"}', "reasoning": "long"},
+                "finish_reason": "length",
+            }],
+            "usage": {"completion_tokens": 1600},
+        }
+        with patch("services.vision_provider.urllib.request.urlopen",
+                   return_value=OpenRouterHTTPResponse(payload)):
+            with self.assertRaisesRegex(RuntimeError, "truncated.*finish_reason=length"):
+                vision_provider._generate_openrouter_json(
+                    "inspect", b"png", {"type": "object"}, "router-key",
+                    "nvidia/nemotron-3.5-super-vl:free",
+                )
+
+    def test_missing_required_nested_json_fields_are_rejected(self):
+        payload = {
+            "choices": [{
+                "message": {"content": json.dumps({"criteria": {"departure": 2}})},
+                "finish_reason": "stop",
+            }],
+        }
+        schema = {"type": "object", "properties": {
+            "criteria": {"type": "object", "required": ["departure", "risk_reward"],
+                         "properties": {"departure": {"type": "integer"},
+                                        "risk_reward": {"type": ["integer", "null"]}}}
+        }, "required": ["criteria"]}
+        with patch("services.vision_provider.urllib.request.urlopen",
+                   return_value=OpenRouterHTTPResponse(payload)):
+            with self.assertRaisesRegex(RuntimeError, "missing required fields.*risk_reward"):
+                vision_provider._generate_openrouter_json(
+                    "inspect", b"png", schema, "router-key",
+                    "nvidia/nemotron-3.5-super-vl:free",
+                )
 
     def test_empty_reasoning_only_response_reports_finish_reason(self):
         payload = {

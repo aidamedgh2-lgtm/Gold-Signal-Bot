@@ -111,18 +111,19 @@ def unavailable_review(reason):
 
 
 def _unavailable(reason, attempts=None):
+    diagnostic = " | ".join(item.get("error", "") for item in (attempts or []) if item.get("error"))
     return {
         "departure": "uncertain",
         "approach": "uncertain",
         "zone_readability": "unclear",
         "vision_provider": "unavailable",
         "vision_model": "unknown",
-        "review_fallback_reason": " | ".join(item.get("error", "") for item in (attempts or []) if item.get("error")),
+        "review_fallback_reason": diagnostic,
         "review_attempts": attempts or [],
         "review_route": "unavailable",
         "review_independent": False,
         "confidence": 0.0,
         "evidence": "",
         "unknown_reason": reason,
-        "error": reason,
+        "error": reason + (": " + diagnostic if diagnostic else ""),
     }

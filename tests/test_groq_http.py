@@ -23,9 +23,10 @@ class GroqVisionClientTests(unittest.TestCase):
         expected = {"departure": "sharp", "confidence": 0.9}
         payload = {"choices": [{"message": {"content": json.dumps(expected)}}],
                    "model": "qwen/qwen3.8-27b"}
+        image_bytes = self._png(320, 240)
         with patch("services.groq_http.urllib.request.urlopen",
                    return_value=FakeResponse(payload)) as mocked:
-            result = generate_json("inspect", b"png-bytes", {"type": "object"},
+            result = generate_json("inspect", image_bytes, {"type": "object"},
                                    "secret-key")
         request = mocked.call_args.args[0]
         body = json.loads(request.data.decode("utf-8"))
@@ -35,7 +36,7 @@ class GroqVisionClientTests(unittest.TestCase):
         self.assertEqual(body["model"], "qwen/qwen3.8-27b")
         self.assertEqual(body["response_format"]["type"], "json_object")
         image_url = body["messages"][0]["content"][1]["image_url"]["url"]
-        self.assertEqual(image_url, "data:image/png;base64," + base64.b64encode(b"png-bytes").decode("ascii"))
+        self.assertEqual(image_url, "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii"))
         self.assertEqual(result["_vision_provider"], "groq")
         self.assertEqual(result["departure"], "sharp")
 

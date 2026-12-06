@@ -283,6 +283,57 @@ class VisionReviewTests(unittest.TestCase):
                 estimate_groq_input_tokens(prompt, prepared), MAX_GROQ_INPUT_TOKENS
             )
 
+    def test_classification_wrappers_are_safely_unwrapped_before_strict_enum_validation(self):
+        result = validate_visual_result({
+            "departure": {"label": "sharp"}, "approach": {"classification": "fast"},
+            "zone_readability": {"value": "clear"},
+            "zone_boundary_agreement": {"zone_boundary_agreement": "agree"},
+            "confidence": 0.9, "evidence": "Visible chart evidence.", "unknown_reason": "",
+        })
+        self.assertEqual(result["departure"], "sharp")
+        self.assertEqual(result["approach"], "fast")
+        self.assertEqual(result["zone_readability"], "clear")
+        self.assertEqual(result["zone_boundary_agreement"], "agree")
+
+    def test_malformed_departure_object_fails_with_value_error_not_unhashable_type(self):
+        with self.assertRaisesRegex(ValueError, "invalid departure classification"):
+            validate_visual_result({
+                "departure": {"unexpected": "sharp"}, "approach": "fast",
+                "zone_readability": "clear", "zone_boundary_agreement": "agree",
+                "confidence": 0.9, "evidence": "x", "unknown_reason": "",
+            })
+
+    def test_non_literal_departure_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "invalid departure classification"):
+            validate_visual_result({
+                "departure": "impulsive", "approach": "fast",
+                "zone_readability": "clear", "zone_boundary_agreement": "agree",
+                "confidence": 0.9, "evidence": "x", "unknown_reason": "",
+            })
+
+    @patch("services.vision_review.prepare_groq_review_image", return_value=b"chart")
+    @patch("services.vision_review.generate_groq_json")
+    def test_groq_prompt_requires_exact_literal_classification_strings(self, generate, prepare):
+        keys = ("departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach")
+        generate.return_value = {
+            "departure": "sharp", "approach": "fast", "zone_readability": "clear",
+            "zone_boundary_agreement": "agree", "criteria": {key: None for key in keys},
+            "criterion_evidence": {key: "" for key in keys},
+            "criterion_unknown_reason": {key: "Not visible" for key in keys},
+            "confidence": 0.8, "evidence": "Chart", "unknown_reason": "",
+        }
+        zone = {
+            "created": "2026-01-09 00:00:00", "origin_start": "2026-01-07 00:00:00",
+            "origin_end": "2026-01-09 00:00:00", "low": 104.0, "high": 111.0,
+            "tf": "H1", "direction": "DEMAND", "departure": "sharp",
+        }
+        review_chart_with_vision(b"chart", "test-key", zone=zone, groq_api_key="groq-key")
+        prompt = generate.call_args.args[0]
+        self.assertIn('departure in ["sideways", "diagonal", "sharp", "uncertain"]', prompt)
+        self.assertIn('approach in ["fast", "diagonal", "sideways", "uncertain"]', prompt)
+        self.assertIn("plain JSON string", prompt)
+        self.assertIn("Never return an object", prompt)
+
 
 if __name__ == "__main__":
     unittest.main()

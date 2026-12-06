@@ -55,7 +55,7 @@ def build_groq_second_pass_prompt(zone):
     )
 
 
-def prepare_groq_review_image(image_bytes, max_width=1152, max_height=900):
+def prepare_groq_review_image(image_bytes, max_width=1088, max_height=816):
     """Downscale the candidate chart only; omit the extra PDF example collage."""
     if not isinstance(image_bytes, (bytes, bytearray)) or not image_bytes:
         raise ValueError("candidate chart image bytes are required")

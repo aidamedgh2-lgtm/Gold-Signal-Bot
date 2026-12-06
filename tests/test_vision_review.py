@@ -273,10 +273,15 @@ class VisionReviewTests(unittest.TestCase):
         )
         prepared = prepare_groq_review_image(source)
         with Image.open(__import__("io").BytesIO(prepared)) as image:
-            self.assertLessEqual(image.width, 1152)
-            self.assertLessEqual(image.height, 900)
+            self.assertLessEqual(image.width, 1088)
+            self.assertLessEqual(image.height, 816)
             self.assertGreater(image.width, 700)
             self.assertGreater(image.height, 500)
+            from services.groq_http import estimate_groq_input_tokens, MAX_GROQ_INPUT_TOKENS
+            prompt = build_groq_second_pass_prompt({"departure": "sharp"})
+            self.assertLessEqual(
+                estimate_groq_input_tokens(prompt, prepared), MAX_GROQ_INPUT_TOKENS
+            )
 
 
 if __name__ == "__main__":

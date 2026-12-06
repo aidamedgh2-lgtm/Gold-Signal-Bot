@@ -89,7 +89,7 @@ def _quota_kind(error, message):
             for violation in item.get("violations", []) or []:
                 if isinstance(violation, dict) and violation.get("quotaId"):
                     quota_ids.append(str(violation["quotaId"]))
-    text = " ".join([message or "", *quota_ids]).lower().replace("-", "_")
+    text = " ".join([message or "", *quota_ids]).lower().replace("-", "_").replace(" ", "_")
     if any(token in text for token in ("per_day", "perday", "daily", "requestsperday", "quota_exceeded_for_day")):
         return "daily"
     if any(token in text for token in ("per_minute", "perminute", "rpm", "tokensperminute", "requestsperminute", "per_1m")):

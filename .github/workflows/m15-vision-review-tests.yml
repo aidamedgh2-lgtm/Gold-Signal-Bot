@@ -41,3 +41,4 @@ jobs:
           python -m pip install -r requirements.txt
       - name: Run complete unittest discovery
         run: python -m unittest discover -s tests -v
+# Full-suite gate for strict Groq second-pass response validation.

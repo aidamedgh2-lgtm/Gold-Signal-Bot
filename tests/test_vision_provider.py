@@ -156,7 +156,7 @@ class OpenRouterVisionRequestTests(unittest.TestCase):
         body = json.loads(request.data.decode("utf-8"))
         self.assertFalse(body["provider"]["options"]["chat_template_kwargs"]["enable_thinking"])
         self.assertEqual(body["response_format"]["type"], "json_object")
-        self.assertEqual(body["max_tokens"], 4096)
+        self.assertEqual(body["max_tokens"], 8192)
         self.assertEqual(result["departure"], "sharp")
 
     def test_length_finish_reason_is_rejected_even_if_content_exists(self):

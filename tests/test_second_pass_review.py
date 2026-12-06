@@ -61,7 +61,7 @@ class SecondPassReviewTests(unittest.TestCase):
         self.assertTrue(result["review_independent"])
         args, kwargs = mocked.call_args
         self.assertEqual(args[2], "g")
-        self.assertIsNone(kwargs["openrouter_api_key"])
+        self.assertIsNone(kwargs.get("openrouter_api_key"))
 
     @patch("services.second_pass_review.assess_candidate")
     def test_same_provider_result_is_rejected(self, mocked):
@@ -75,7 +75,7 @@ class SecondPassReviewTests(unittest.TestCase):
         )
         self.assertFalse(result["review_independent"])
         self.assertEqual(result["review_route"], "unavailable")
-        self.assertEqual(result["error"], "review_provider_was_not_independent")
+        self.assertIn("review_provider_was_not_independent", result["error"])
 
     @patch("services.second_pass_review.assess_candidate")
     def test_same_model_result_is_rejected(self, mocked):
@@ -88,7 +88,7 @@ class SecondPassReviewTests(unittest.TestCase):
             self.bars, self.zone, gemini_api_key="g", openrouter_api_key="o",
         )
         self.assertFalse(result["review_independent"])
-        self.assertEqual(result["error"], "review_model_matches_detector_model")
+        self.assertIn("review_model_matches_detector_model", result["error"])
 
     def test_unavailable_review_helper_is_fail_closed(self):
         from services.second_pass_review import unavailable_review

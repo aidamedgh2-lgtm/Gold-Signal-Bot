@@ -27,7 +27,7 @@ READABILITY_LABELS = {"clear", "unclear"}
 BOUNDARY_AGREEMENT_LABELS = {"agree", "disagree", "uncertain"}
 
 
-GROQ_SECOND_PASS_PROMPT = """Independently audit the CURRENT XAU/USD candidate chart. The upper panel shows the complete zone origin/departure; the lower panel shows the return path. Inspect the chart itself, not the detector's conclusion.
+GROQ_SECOND_PASS_PROMPT = """Independently review the XAU/USD chart: upper panel=zone origin/departure; lower panel=return path. Judge the chart, not the detector.
 
 ZONE: The shaded rectangle is the complete origin/base zone and may span adjacent candles. Check the full base span and both price boundaries. zone_boundary_agreement: agree only if the full rectangle is supported; disagree if misplaced/truncated; uncertain if the chart cannot decide. zone_readability is clear only when the boundaries and price axis are legible.
 

@@ -59,6 +59,26 @@ class VisionReviewTests(unittest.TestCase):
         self.assertIsNone(result["criteria"]["duration"])
         self.assertTrue(result["criterion_unknown_reason"]["duration"])
 
+    def test_duration_is_always_unknown_in_ai_review_even_with_claimed_w1_evidence(self):
+        keys = ("departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach")
+        result = validate_visual_result({
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree",
+            "criteria": {
+                "departure": 2, "risk_reward": None, "multi_timeframe": None,
+                "visits": None, "duration": 1, "approach": 1,
+            },
+            "criterion_evidence": {
+                **{key: "" for key in keys},
+                "duration": "Five weekly candles touch the zone on W1.",
+            },
+            "criterion_unknown_reason": {key: "" for key in keys},
+            "confidence": 0.9, "evidence": "Chart evidence.", "unknown_reason": "",
+        })
+        self.assertIsNone(result["criteria"]["duration"])
+        self.assertEqual(result["criterion_evidence"]["duration"], "")
+        self.assertIn("actual closed D1 and H4 OHLC", result["criterion_unknown_reason"]["duration"])
+
     def test_points_without_criterion_specific_evidence_become_unknown(self):
         result = validate_visual_result({
             "departure": "sharp", "approach": "fast",
@@ -420,6 +440,8 @@ class VisionReviewTests(unittest.TestCase):
         self.assertIn("Never wrap a classification in an object", prompt)
         self.assertIn("confidence MUST be a JSON number from 0 to 1", prompt)
         self.assertIn("criterion_evidence and criterion_unknown_reason MUST each be objects", prompt)
+        self.assertIn("NEVER assign this criterion from the chart image", prompt)
+        self.assertIn("Always set criteria.duration=null", prompt)
 
 
 if __name__ == "__main__":

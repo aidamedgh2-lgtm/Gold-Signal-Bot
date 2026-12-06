@@ -31,25 +31,25 @@ READABILITY_LABELS = {"clear", "unclear"}
 BOUNDARY_AGREEMENT_LABELS = {"agree", "disagree", "uncertain"}
 
 
-GROQ_SECOND_PASS_PROMPT = """Independently review the XAU/USD chart: upper panel=zone origin/departure; lower panel=return path. Judge the chart, not the detector.
+GROQ_SECOND_PASS_PROMPT = """Review this XAU/USD chart independently. Upper panel: complete zone origin/departure. Lower panel: return path. Judge the shaded rectangle and chart evidence, not the detector.
 
-ZONE: The shaded rectangle is the complete origin/base zone and may span adjacent candles. Check the full base span and both price boundaries. zone_boundary_agreement: agree only if the full rectangle is supported; disagree if misplaced/truncated; uncertain if the chart cannot decide. zone_readability is clear only when the boundaries and price axis are legible.
+ZONE: Check the full multi-candle base and both price edges. zone_boundary_agreement=agree only if the complete rectangle is supported; disagree if misplaced/truncated; otherwise uncertain. zone_readability=clear only if edges and price axis are legible.
 
-DEPARTURE (criterion 1): classify the move leaving the zone by visual shape, not ATR or candle size: sideways/choppy=0; gradual diagonal=1; steep/near-vertical=2. Labels: sideways, diagonal, sharp, uncertain.
+DEPARTURE (criterion 1): sideways/choppy=0; gradual diagonal=1; steep/near-vertical sharp=2. Labels: sideways, diagonal, sharp, uncertain. Judge visual shape, not ATR or candle size.
 
-RISK/REWARD (criterion 2): compare planned reward from entry to the previously reached opposing supply/demand target with risk from entry to stop beyond the origin zone. 3:1 or better=2; 2:1=1; 1:1=0; below 1:2 is disqualified. If entry, stop, or the actual opposing target is not visible, return null.
+RISK/REWARD (criterion 2): reward from entry to previously reached opposing zone vs risk to stop beyond origin. >=3:1=2; 2:1=1; 1:1=0; below 1:2 disqualifies. If entry/stop/actual target is not visible, null.
 
-MULTI-TIMEFRAME (criterion 3): same-area, same-direction aligned zones on 3 or more ordered timeframes=2; on 2 timeframes=1; on 1 timeframe=0. If the relevant timeframe charts are not shown, return null.
+MULTI-TIMEFRAME (criterion 3): aligned same-area/same-direction zones on 3+ ordered timeframes=2; 2=1; 1=0. If charts are absent, null.
 
-VISITS (criterion 4): new/first visit=2; second visit=1; third or later=0. Count returns to the source zone, not the original formation candles. If sufficient history is absent, return null.
+VISITS (criterion 4): first visit=2; second=1; third+=0. Count returns, not formation candles. If history is insufficient, null.
 
-DURATION (criterion 5): count candles touching/inside the zone on D1 and H4: 4 or fewer=1; 5 or more=0. If the required D1/H4 history is absent or the two frames conflict, return null.
+DURATION (criterion 5): candles touching/inside zone on D1 and H4: <=4=1; >=5=0. If history is absent or frames conflict, null.
 
-APPROACH (criterion 6): judge only a completed return to the source zone: fast, direct, impulsive return=1; diagonal or sideways/choppy return=0. If price has not touched the zone again or the path is incomplete/unclear, return null. Labels: fast, diagonal, sideways, uncertain.
+APPROACH (criterion 6): completed return only. Fast/direct/impulsive=1; diagonal or sideways/choppy=0. If no completed touch or path unclear, null. Labels: fast, diagonal, sideways, uncertain.
 
-UNKNOWN: use null whenever a criterion's required evidence is absent, cropped, ambiguous, conflicting, or cannot be read directly from this chart. Never infer unseen timeframes, targets, visits, or duration. Give a short criterion-specific unknown reason; do not guess or replace unknown with zero.
+UNKNOWN: null when required evidence is absent, cropped, ambiguous, conflicting, or unreadable. Never infer unseen timeframes, targets, visits, or duration. Never replace unknown with zero. Explain unknowns briefly.
 
-Return the required JSON fields only: departure, approach, zone_readability, zone_boundary_agreement, criteria, criterion_evidence, criterion_unknown_reason, confidence, evidence, unknown_reason. confidence MUST be a JSON number from 0 to 1 (never a percentage string). evidence and unknown_reason MUST be JSON strings. criteria MUST be an object with exactly the six keys and each value MUST be an integer in its stated range or null; never return numeric strings. criterion_evidence and criterion_unknown_reason MUST each be objects with exactly the same six keys and every value MUST be a JSON string (use empty string only when appropriate). A non-null criterion point requires a specific evidence string; if evidence is unavailable, set its point to null and give an unknown reason. All four classification fields MUST be plain JSON strings: departure in ["sideways", "diagonal", "sharp", "uncertain"]; approach in ["fast", "diagonal", "sideways", "uncertain"]; zone_readability in ["clear", "unclear"]; zone_boundary_agreement in ["agree", "disagree", "uncertain"]. Never wrap a classification in an object. The exact six keys inside criteria, criterion_evidence, and criterion_unknown_reason are: departure, risk_reward, multi_timeframe, visits, duration, approach. No prices, invented levels, trade advice, or final score. The detector's departure label is: {detector_departure}."""
+OUTPUT: Return only JSON with departure, approach, zone_readability, zone_boundary_agreement, criteria, criterion_evidence, criterion_unknown_reason, confidence, evidence, unknown_reason. The four classification fields MUST be plain strings (never objects): departure=[sideways,diagonal,sharp,uncertain]; approach=[fast,diagonal,sideways,uncertain]; zone_readability=[clear,unclear]; zone_boundary_agreement=[agree,disagree,uncertain]. criteria MUST contain exactly departure,risk_reward,multi_timeframe,visits,duration,approach; values are integers within the ranges above or null, never numeric strings. criterion_evidence and criterion_unknown_reason MUST each be objects with exactly those six keys and string values. Every non-null point needs criterion-specific evidence; otherwise set null and explain why. confidence MUST be a JSON number 0..1 (not a percentage string). evidence and unknown_reason MUST be strings. No prices, invented levels, score, or trade advice. Detector departure: {detector_departure}."""
 
 
 def build_groq_second_pass_prompt(zone):

@@ -50,8 +50,14 @@ def main():
         raise SystemExit("GROQ_API_KEY secret is missing or empty")
     model = os.environ.get("GROQ_VISION_MODEL", "qwen/qwen3.8-27b").strip()
     bars, zone = sample_candidate()
+    # Closed M15 bars exercise the added lower-timeframe approach panel.
+    m15_bars = [
+        {"time": "2026-01-01 06:00:00", "open": 2009.0, "high": 2012.0, "low": 2008.0, "close": 2011.0},
+        {"time": "2026-01-01 06:15:00", "open": 2011.0, "high": 2014.0, "low": 2009.0, "close": 2012.0},
+        {"time": "2026-01-01 06:30:00", "open": 2008.0, "high": 2005.0, "low": 2001.0, "close": 2003.0},
+    ]
     result = assess_candidate_second_pass(
-        bars, zone, groq_api_key=api_key,
+        bars, zone, groq_api_key=api_key, m15_bars=m15_bars,
     )
     if not result.get("review_independent") or result.get("vision_provider") != "groq":
         raise SystemExit("Groq second-pass review unavailable: " + str(result.get("error", "unknown")))
@@ -70,7 +76,11 @@ def main():
     print("model=" + str(result.get("vision_model")))
     print("confidence=" + str(result.get("confidence")))
     print("criteria_known=" + str(sum(value is not None for value in result["criteria"].values())) + "/6")
-    print("estimated_input_tokens=" + str(result.get("vision_input_tokens_estimate")))
+    estimated_tokens = result.get("vision_input_tokens_estimate")
+    if estimated_tokens is None or int(estimated_tokens) >= 4000:
+        raise SystemExit("Groq text+image estimate must be available and strictly below 4000 tokens")
+    print("m15_approach_panel=PASS")
+    print("estimated_input_tokens=" + str(estimated_tokens))
     print("provider_reported_input_tokens=" + str(result.get("vision_input_tokens", "not_returned")))
 
 

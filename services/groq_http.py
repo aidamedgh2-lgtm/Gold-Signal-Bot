@@ -15,7 +15,7 @@ import urllib.request
 
 API_URL = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_MODEL = "qwen/qwen3.8-27b"
-MAX_GROQ_INPUT_TOKENS = 5000
+MAX_GROQ_INPUT_TOKENS = 4000
 GROQ_TARGET_INPUT_TOKENS = 4000
 GROQ_MAX_IMAGE_WIDTH = 896
 GROQ_MAX_IMAGE_HEIGHT = 672

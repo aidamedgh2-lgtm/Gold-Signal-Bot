@@ -446,3 +446,22 @@ class VisionReviewTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class M15ApproachPathTests(unittest.TestCase):
+    def test_m15_path_detects_fast_return_hidden_inside_h1_candle(self):
+        from services.vision_review import m15_approach_path_window
+        zone = {
+            "direction": "DEMAND", "low": 100.0, "high": 101.0,
+            "tf": "H1", "origin_end": "2026-10-27 02:00:00",
+            "origin_end_close": "2026-10-27 03:00:00",
+        }
+        bars = [
+            {"time": "2026-10-27 03:00:00", "low": 102.0, "high": 103.0},
+            {"time": "2026-10-27 03:15:00", "low": 103.0, "high": 104.0},
+            {"time": "2026-10-27 03:30:00", "low": 100.5, "high": 102.0},
+        ]
+        path, departure, returned, state = m15_approach_path_window(bars, zone)
+        self.assertEqual(state, "first_return")
+        self.assertEqual(departure, 0)
+        self.assertEqual(returned, 2)

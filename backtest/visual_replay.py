@@ -97,11 +97,12 @@ def classify_visual_review(zone, review):
     return "VISUAL_REVIEW_AGREED"
 
 
-def review_candidate_independently(bars, candidate):
-    """Route Gemini candidates to Groq/OpenRouter and OpenRouter candidates to Gemini."""
+def review_candidate_independently(bars, candidate, m15_bars=None):
+    """Route independent visual review with the checkpoint-bounded M15 path."""
     try:
         return assess_candidate_second_pass(
             bars, candidate,
+            m15_bars=m15_bars,
             gemini_api_key=AI,
             gemini_model=MODEL,
             openrouter_api_key=OPENROUTER_AI,
@@ -535,7 +536,13 @@ def main():
                     # A candidate is reviewed only by a different provider.
                     # Groq is preferred for Gemini detections; OpenRouter is the
                     # fallback. OpenRouter detections are reviewed by Gemini.
-                    review = review_candidate_independently(window, candidate)
+                    checkpoint_m15_bars = [
+                        bar for bar in histories["M15"]
+                        if candle_close_time(bar, "15min") <= point
+                    ]
+                    review = review_candidate_independently(
+                        window, candidate, m15_bars=checkpoint_m15_bars
+                    )
                     review_status = classify_visual_review(zone, review)
                     agreed = review_status in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
                     departure_unresolved = review_status == "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED"
@@ -550,7 +557,9 @@ def main():
                         chart_dir.mkdir(parents=True, exist_ok=True)
                         chart_name = case_id + ".png"
                         (chart_dir / chart_name).write_bytes(
-                            render_candidate_chart(window, candidate)
+                            render_candidate_chart(
+                                window, candidate, m15_bars=checkpoint_m15_bars
+                            )
                         )
                         chart_rel_path = "charts/" + chart_name
                     except Exception as chart_exc:

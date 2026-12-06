@@ -56,9 +56,10 @@ def _evaluate_pdf_candidate_core(*,zone:Mapping,visual_review:Mapping,timeframe:
     if any(tf not in bars_by_timeframe or not bars_by_timeframe[tf] for tf in required):
         return {"status":"incomplete","reason":"required_timeframe_history_missing","score":None}
     try:
-        oi=_origin_index(bars_by_timeframe[timeframe],zone.get("origin_end") or zone["origin_start"])
-        visits=count_zone_visits(bars_by_timeframe[timeframe],float(zone["low"]),float(zone["high"]),oi)
-        # Exclude every candle that formed the complete multi-candle base.
+        origin_end_index=_origin_index(bars_by_timeframe[timeframe],zone.get("origin_end") or zone["origin_start"])
+        visits=count_zone_visits(bars_by_timeframe[timeframe],float(zone["low"]),float(zone["high"]),origin_end_index)
+        # Visit counting starts after the final base candle and waits for a
+        # separate, fully non-overlapping candle to prove initial departure.
         origin_end=zone.get("origin_end") or zone["origin_start"]
         origin_close=zone.get("origin_end_close") or timeframe_candle_close(origin_end,timeframe)
         origin_close_dt=_utc(origin_close)

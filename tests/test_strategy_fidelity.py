@@ -211,6 +211,35 @@ class FidelityTests(unittest.TestCase):
         ]
         self.assertEqual(count_zone_visits(bars, 9, 10, 0), 2)
 
+
+    def test_visits_require_post_base_departure_before_any_return(self):
+        bars = [
+            {"low": 9.0, "high": 10.0, "time": "base-close"},
+            {"low": 9.5, "high": 10.2, "time": "launch-overlap-1"},
+            {"low": 9.7, "high": 10.1, "time": "launch-overlap-2"},
+            {"low": 10.2, "high": 11.0, "time": "first-clear-exit"},
+            {"low": 9.6, "high": 10.1, "time": "first-real-return"},
+            {"low": 10.3, "high": 11.0, "time": "leave-again"},
+            {"low": 9.7, "high": 10.2, "time": "second-real-return"},
+        ]
+        trace = trace_zone_visits(bars, 9.0, 10.0, 0)
+        self.assertTrue(trace["departure_confirmed"])
+        self.assertEqual(trace["visit_count"], 2)
+        self.assertEqual([item["time"] for item in trace["visits"]],
+                         ["first-real-return", "second-real-return"])
+        self.assertEqual(count_zone_visits(bars, 9.0, 10.0, 0), 2)
+
+    def test_no_visit_if_price_never_closes_outside_after_base(self):
+        bars = [
+            {"low": 9.0, "high": 10.0},
+            {"low": 9.2, "high": 10.1},
+            {"low": 9.4, "high": 10.2},
+            {"low": 9.1, "high": 9.9},
+        ]
+        trace = trace_zone_visits(bars, 9.0, 10.0, 0)
+        self.assertFalse(trace["departure_confirmed"])
+        self.assertEqual(trace["visit_count"], 0)
+
     def test_duration_counts_touches_not_base_length(self):
         bars = [bar(9, 10), bar(10, 11), bar(20, 21), bar(9.5, 10.5), bar(20, 21)]
         self.assertEqual(duration_points(bars, 9, 10), (1, 3))

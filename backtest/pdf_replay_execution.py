@@ -258,14 +258,25 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
         # therefore has a historically observable candle close.
         origin_close = str(zone.get("origin_end_close") or
                            timeframe_candle_close(zone["origin_end"], str(zone["tf"])))
+        # A checkpoint evaluation may inspect only candles closed by that
+        # checkpoint. Later confirmations are retained separately as research
+        # evidence and must never be attributed to this checkpoint.
+        checkpoint_m15_bars = tuple(closed_bars_by_tf.get("M15", ()))
         confirmation = find_first_m15_confirmation(
-            future_m15_bars, zone, after_time=origin_close
+            checkpoint_m15_bars, zone, after_time=origin_close
         )
         if confirmation.get("confirmed"):
             confirmation["candle_close_time"] = timeframe_candle_close(
                 confirmation["candle_time"], "M15"
             )
-        atr = _atr14(future_m15_bars, confirmation.get("candle_time", "")) if confirmation.get("confirmed") else None
+        later_confirmation = find_first_m15_confirmation(
+            future_m15_bars, zone, after_time=checkpoint_time
+        )
+        if later_confirmation.get("confirmed"):
+            later_confirmation["candle_close_time"] = timeframe_candle_close(
+                later_confirmation["candle_time"], "M15"
+            )
+        atr = _atr14(checkpoint_m15_bars, confirmation.get("candle_time", "")) if confirmation.get("confirmed") else None
         # Stop placement is a strategy parameter, not a transaction-cost scenario.
         # Keep it identical in baseline/stress P&L runs; cost_per_side is charged
         # only by the execution simulator. The floor is the verified full-spread
@@ -315,6 +326,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "target_diagnostics": target_diagnostics,
             "evaluation": evaluation,
             "m15_confirmation": confirmation,
+            "m15_confirmation_after_checkpoint_research_only": later_confirmation,
             "ai_assessment": ai_assessment,
             "stop_buffer": stop_buffer,
             "simulation": simulation,

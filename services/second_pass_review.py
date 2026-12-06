@@ -17,6 +17,7 @@ def assess_candidate_second_pass(
     openrouter_api_key=None,
     openrouter_model="nvidia/nemotron-3.5-super-vl:free",
     groq_api_key=None,
+    m15_bars=None,
 ):
     """Use a different provider; Groq failure automatically falls through to OpenRouter."""
     detector_provider = str(
@@ -59,7 +60,7 @@ def assess_candidate_second_pass(
             try:
                 review = assess_candidate(
                     bars, clean_zone, None, "qwen/qwen3.8-27b",
-                    groq_api_key=groq_api_key,
+                    groq_api_key=groq_api_key, m15_bars=m15_bars,
                 )
                 result = accept(review, "groq", "independent_groq")
                 if result.get("review_independent"):
@@ -73,7 +74,7 @@ def assess_candidate_second_pass(
             try:
                 review = assess_candidate(
                     bars, clean_zone, None, openrouter_model,
-                    openrouter_api_key=openrouter_api_key,
+                    openrouter_api_key=openrouter_api_key, m15_bars=m15_bars,
                 )
                 route = ("independent_openrouter_fallback_after_groq"
                          if any(item["provider"] == "groq" for item in attempts)
@@ -93,7 +94,9 @@ def assess_candidate_second_pass(
     if not gemini_api_key:
         return _unavailable("independent_review_provider_not_configured")
     try:
-        review = assess_candidate(bars, clean_zone, gemini_api_key, gemini_model)
+        review = assess_candidate(
+            bars, clean_zone, gemini_api_key, gemini_model, m15_bars=m15_bars
+        )
         result = accept(review, "gemini", "independent_gemini")
         if result.get("review_independent"):
             return result

@@ -315,16 +315,22 @@ def _touches(bar: Mapping[str, float], zone_low: float, zone_high: float) -> boo
 
 
 def trace_zone_visits(bars: Sequence[Mapping[str, float]], zone_low: float,
-                      zone_high: float, departure_end_index: int) -> dict:
-    """Return each visit start and contiguous touch bars merged into clusters."""
+                      zone_high: float, origin_end_index: int) -> dict:
+    """Count returns only after a post-base candle proves price left the zone.
+
+    The origin candle is the final base candle, not evidence of departure.
+    Any overlapping candles after the base belong to the initial departure
+    until the first fully non-overlapping candle closes. Only a later touch
+    can start the first return visit.
+    """
     if zone_low >= zone_high:
         raise ValueError("zone_low must be below zone_high")
-    if departure_end_index < -1 or departure_end_index >= len(bars):
-        raise ValueError("departure_end_index out of range")
+    if origin_end_index < -1 or origin_end_index >= len(bars):
+        raise ValueError("origin_end_index out of range")
     visits, clusters, current = [], [], []
-    departure_complete = not _touches(bars[departure_end_index], zone_low, zone_high)
+    departure_complete = False
     in_visit = False
-    for index in range(departure_end_index + 1, len(bars)):
+    for index in range(origin_end_index + 1, len(bars)):
         bar = bars[index]
         touching = _touches(bar, zone_low, zone_high)
         stamp = str(bar.get("time", index))
@@ -332,9 +338,6 @@ def trace_zone_visits(bars: Sequence[Mapping[str, float]], zone_low: float,
             if not touching:
                 departure_complete = True
             in_visit = False
-            if current:
-                clusters.append(current)
-                current = []
             continue
         if touching:
             if not in_visit:
@@ -346,13 +349,17 @@ def trace_zone_visits(bars: Sequence[Mapping[str, float]], zone_low: float,
         in_visit = touching
     if current:
         clusters.append(current)
-    return {"visit_count": len(visits), "visits": visits, "merged_touch_clusters": clusters}
+    return {
+        "visit_count": len(visits), "visits": visits,
+        "merged_touch_clusters": clusters,
+        "departure_confirmed": departure_complete,
+    }
 
 
 def count_zone_visits(bars: Sequence[Mapping[str, float]], zone_low: float,
-                      zone_high: float, departure_end_index: int) -> int:
-    """Count distinct returns after departure; contiguous touches are one visit."""
-    return trace_zone_visits(bars, zone_low, zone_high, departure_end_index)["visit_count"]
+                      zone_high: float, origin_end_index: int) -> int:
+    """Count distinct returns after post-base departure is evidenced."""
+    return trace_zone_visits(bars, zone_low, zone_high, origin_end_index)["visit_count"]
 
 
 def visit_points(visits: int) -> int:

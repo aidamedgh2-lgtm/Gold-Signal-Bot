@@ -31,7 +31,7 @@ READABILITY_LABELS = {"clear", "unclear"}
 BOUNDARY_AGREEMENT_LABELS = {"agree", "disagree", "uncertain"}
 
 
-GROQ_SECOND_PASS_PROMPT = """Review this XAU/USD chart independently. Upper panel: complete zone origin/departure. Lower panel: return path. Judge the shaded rectangle and chart evidence, not the detector.
+GROQ_SECOND_PASS_PROMPT = """Review this XAU/USD chart independently. Upper panel: complete zone origin/departure. Middle panel: higher-timeframe return context. Third panel, when present: M15 departure-to-first-return chronology; use it to resolve rapid returns hidden inside a higher-timeframe candle. Judge the shaded rectangle and chart evidence, not the detector.
 
 ZONE: Check the full multi-candle base and both price edges. zone_boundary_agreement=agree only if the complete rectangle is supported; disagree if misplaced/truncated; otherwise uncertain. zone_readability=clear only if edges and price axis are legible.
 
@@ -152,7 +152,27 @@ def approach_path_window(bars, zone, origin_end_index):
     return anchor, end, "first_return" if first_return is not None else "return_not_yet_reached"
 
 
-def render_candidate_chart(bars, zone, groq_optimized=False):
+def m15_approach_path_window(m15_bars, zone):
+    """Resolve departure and first return on closed M15 candles after base close."""
+    from strategy_fidelity import timeframe_candle_close
+    origin_end = zone.get("origin_end") or zone.get("origin_start")
+    origin_close = zone.get("origin_end_close") or timeframe_candle_close(
+        origin_end, str(zone.get("tf", "M15"))
+    )
+    eligible = [bar for bar in m15_bars if str(bar.get("time", "")) >= str(origin_close)]
+    if not eligible:
+        return [], None, None, "m15_history_unavailable"
+    departure = next((i for i, bar in enumerate(eligible) if not _zone_touch(bar, zone)), None)
+    if departure is None:
+        return eligible, None, None, "departure_not_complete"
+    first_return = next((i for i in range(departure + 1, len(eligible))
+                         if _zone_touch(eligible[i], zone)), None)
+    return eligible, departure, first_return, (
+        "first_return" if first_return is not None else "return_not_yet_reached"
+    )
+
+
+def render_candidate_chart(bars, zone, groq_optimized=False, m15_bars=None):
     """Render the complete origin plus a focused pre-touch return leg."""
     times = [bar["time"] for bar in bars]
     try:
@@ -174,10 +194,12 @@ def render_candidate_chart(bars, zone, groq_optimized=False):
         min(18, max(12, 0.14 * approach_count)) if groq_optimized
         else min(28, max(14, 0.22 * approach_count))
     )
+    has_m15 = bool(m15_bars)
     fig, axes = plt.subplots(
-        2, 1, figsize=(figure_width, 12 if groq_optimized else 10),
+        3 if has_m15 else 2, 1,
+        figsize=(figure_width, 14 if groq_optimized else 12),
         dpi=140 if groq_optimized else 130,
-        gridspec_kw={"height_ratios": [1, 2]},
+        gridspec_kw={"height_ratios": [1, 2, 1.5] if has_m15 else [1, 2]},
     )
     origin_window_start = max(0, origin_start - 5)
     origin_window_end = min(len(bars), origin_end + 13)
@@ -251,6 +273,43 @@ def render_candidate_chart(bars, zone, groq_optimized=False):
         ax.set_xticklabels([str(global_start + i) for i in ticks], fontsize=9 if groq_optimized else 7)
         ax.grid(True, alpha=0.2)
         ax.set_xlim(-1, max(2, len(subset)))
+    if has_m15:
+        m15_path, m15_departure, m15_return, m15_state = m15_approach_path_window(
+            m15_bars, zone
+        )
+        ax = axes[2]
+        if m15_path:
+            start = max(0, (m15_departure or 0) - 4)
+            subset = m15_path[start:]
+            for i, candle in enumerate(subset):
+                up = candle["close"] >= candle["open"]
+                body_low = min(candle["open"], candle["close"])
+                body_height = max(abs(candle["close"] - candle["open"]), 1e-8)
+                ax.vlines(i, candle["low"], candle["high"], linewidth=0.8)
+                ax.add_patch(Rectangle(
+                    (i - 0.28, body_low), 0.56, body_height,
+                    fill=up, alpha=0.65, linewidth=0.7,
+                ))
+            ax.axhspan(zone["low"], zone["high"], alpha=0.18)
+            if m15_departure is not None:
+                ax.axvline(m15_departure - start, linestyle="--", linewidth=1.0)
+            if m15_return is not None:
+                ax.axvline(m15_return - start, linestyle=":", linewidth=1.1)
+            ax.set_title(
+                "M15 path: dashed = first exit; dotted = first return"
+                if m15_state == "first_return"
+                else f"M15 path: {m15_state}; no completed return yet"
+            )
+            tick_positions = list(range(0, len(subset), max(1, len(subset)//12)))
+            ax.set_xticks(tick_positions)
+            ax.set_xticklabels(
+                [str(subset[i]["time"]) for i in tick_positions], fontsize=6
+            )
+        else:
+            ax.text(0.02, 0.8, "M15 path unavailable", transform=ax.transAxes)
+            ax.set_title("M15 return path unavailable")
+        ax.set_ylabel("XAU/USD")
+        ax.grid(True, alpha=0.2)
     fig.suptitle(
         f'{zone["tf"]} {zone["direction"]} | candidate zone '
         f'{zone["low"]:.2f}-{zone["high"]:.2f}',
@@ -568,7 +627,7 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
 
 def assess_candidate(bars, zone, api_key=None, model=MODEL,
                      openrouter_api_key=None, openrouter_model=None,
-                     groq_api_key=None):
+                     groq_api_key=None, m15_bars=None):
     origin_time = zone.get("origin_end", zone.get("created"))
     times = [bar["time"] for bar in bars]
     try:
@@ -578,8 +637,16 @@ def assess_candidate(bars, zone, api_key=None, model=MODEL,
     _anchor, _end, approach_state = approach_path_window(
         bars, zone, origin_end_index
     )
+    if m15_bars:
+        _path, _departure, _return, m15_state = m15_approach_path_window(
+            m15_bars, zone
+        )
+        if m15_state != "m15_history_unavailable":
+            approach_state = m15_state
     review = review_chart_with_vision(
-        render_candidate_chart(bars, zone, groq_optimized=bool(groq_api_key)), api_key, model, zone=zone,
+        render_candidate_chart(
+            bars, zone, groq_optimized=bool(groq_api_key), m15_bars=m15_bars
+        ), api_key, model, zone=zone,
         openrouter_api_key=openrouter_api_key, openrouter_model=openrouter_model,
         groq_api_key=groq_api_key,
     )

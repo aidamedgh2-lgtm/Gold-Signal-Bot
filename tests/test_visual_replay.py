@@ -62,6 +62,27 @@ class VisualReviewClassificationTests(unittest.TestCase):
         )
         self.assertEqual(status, "REVIEW_DISAGREES")
 
+    def test_sharp_diagonal_disagreement_keeps_clear_agreed_zone_but_not_departure_score(self):
+        status = visual_replay.classify_visual_review(
+            {"departure": "sharp", "detector_provider": "gemini",
+             "direction": "DEMAND"},
+            {"review_independent": True, "vision_provider": "groq",
+             "departure": "diagonal", "zone_readability": "clear",
+             "zone_boundary_agreement": "agree"},
+        )
+        self.assertEqual(status, "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED")
+
+    def test_sideways_or_uncertain_departure_is_not_accepted_as_directional_zone(self):
+        for departure in ("sideways", "uncertain"):
+            with self.subTest(departure=departure):
+                status = visual_replay.classify_visual_review(
+                    {"departure": "sharp", "detector_provider": "gemini"},
+                    {"review_independent": True, "vision_provider": "groq",
+                     "departure": departure, "zone_readability": "clear",
+                     "zone_boundary_agreement": "agree"},
+                )
+                self.assertEqual(status, "REVIEW_DISAGREES")
+
     def test_only_complete_independent_agreement_is_approved(self):
         status = visual_replay.classify_visual_review(
             {"departure": "sharp", "detector_provider": "gemini"},

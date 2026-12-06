@@ -2,6 +2,8 @@ import base64
 import io
 import json
 import unittest
+import urllib.error
+from email.message import Message
 from PIL import Image
 from unittest.mock import patch
 
@@ -20,6 +22,10 @@ class FakeResponse:
 
 
 class GroqVisionClientTests(unittest.TestCase):
+    def setUp(self):
+        from services import groq_http
+        groq_http._GROQ_LAST_REQUEST_STARTED = None
+
     def test_sends_image_and_requests_json_object(self):
         expected = {"departure": "sharp", "confidence": 0.9}
         payload = {"choices": [{"message": {"content": json.dumps(expected)}}],
@@ -121,6 +127,47 @@ class GroqVisionClientTests(unittest.TestCase):
                    return_value=FakeResponse(payload)):
             with self.assertRaisesRegex(RuntimeError, "provider reported 5001 input tokens"):
                 generate_json("inspect", image, {"type": "object"}, "secret-key")
+
+    def test_retries_tpm_429_after_retry_after_header(self):
+        payload = {"choices": [{"message": {"content": json.dumps({"ok": True})}}]}
+        headers = Message()
+        headers["Retry-After"] = "2"
+        error = urllib.error.HTTPError(
+            "https://api.groq.com", 429, "Too Many Requests", headers,
+            io.BytesIO(b'{"error":{"message":"rate limit"}}'),
+        )
+        with patch("services.groq_http.GROQ_MIN_REQUEST_INTERVAL_SECONDS", 0), \
+             patch("services.groq_http.time.sleep") as sleep, \
+             patch("services.groq_http.urllib.request.urlopen",
+                   side_effect=[error, FakeResponse(payload)]) as mocked:
+            result = generate_json("inspect", self._png(320, 240), {"type": "object"}, "secret-key")
+        self.assertTrue(result["ok"])
+        self.assertEqual(mocked.call_count, 2)
+        sleep.assert_any_call(2.0)
+
+    def test_daily_quota_429_is_not_retried(self):
+        error = urllib.error.HTTPError(
+            "https://api.groq.com", 429, "Too Many Requests", Message(),
+            io.BytesIO(b'{"error":{"message":"free-models-per-day quota reached"}}'),
+        )
+        with patch("services.groq_http.GROQ_MIN_REQUEST_INTERVAL_SECONDS", 0), \
+             patch("services.groq_http.time.sleep") as sleep, \
+             patch("services.groq_http.urllib.request.urlopen", side_effect=error) as mocked:
+            with self.assertRaisesRegex(RuntimeError, "free-models-per-day"):
+                generate_json("inspect", self._png(320, 240), {"type": "object"}, "secret-key")
+        self.assertEqual(mocked.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_minimum_interval_throttles_consecutive_requests(self):
+        from services import groq_http
+        with patch("services.groq_http.GROQ_MIN_REQUEST_INTERVAL_SECONDS", 5), \
+             patch("services.groq_http.time.monotonic", side_effect=[100.0, 102.0, 105.0]), \
+             patch("services.groq_http.time.sleep") as sleep:
+            groq_http._GROQ_LAST_REQUEST_STARTED = None
+            groq_http._wait_for_groq_request_slot()
+            groq_http._wait_for_groq_request_slot()
+        sleep.assert_called_once_with(3.0)
+        groq_http._GROQ_LAST_REQUEST_STARTED = None
 
 
 if __name__ == "__main__":

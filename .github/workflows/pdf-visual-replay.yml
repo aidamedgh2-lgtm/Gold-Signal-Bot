@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       run_mode:
-        description: "Run a one-image Groq connection test first, or the historical replay"
+        description: "Run a full one-chart Groq second-pass validation first, or the historical replay"
         required: true
         default: "smoke"
         type: choice
@@ -84,7 +84,7 @@ jobs:
             vision-cache-v3-${{ github.ref_name }}-
       - name: Run unit and regression tests
         run: python -m unittest discover -s tests -v
-      - name: Run one-image Groq smoke test
+      - name: Run full one-chart Groq second-pass smoke test
         if: github.event_name == 'workflow_dispatch' && inputs.run_mode == 'smoke'
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}

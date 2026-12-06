@@ -293,7 +293,7 @@ def historical_candidates_for_checkpoint(records, checkpoint_index):
     A candidate first detected at a later checkpoint is deliberately excluded;
     target evidence therefore cannot leak from the future.
     """
-    accepted = {"VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED"}
+    accepted = {"VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED"}
     unique = {}
     for row in records:
         if row.get("status") not in accepted or int(row.get("checkpoint", 0)) > int(checkpoint_index):
@@ -713,7 +713,7 @@ def main():
         # criterion 3 then contributes zero. Only a diagonal parent requires
         # sharp lower-timeframe confirmation before it can be considered.
         review_agreed = record.get("status") in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
-        sharp_parent = record.get("detector_departure") == "sharp"
+        sharp_parent = record.get("departure") == "sharp"
         record["mtf_eligible"] = bool(
             review_agreed and (sharp_parent or aligned["eligible"])
         )

@@ -24,6 +24,7 @@ GROQ_JPEG_QUALITY = 94
 # observed 1,000 output-token/minute model-tier limit during historical replay.
 GROQ_MIN_REQUEST_INTERVAL_SECONDS = max(0.0, float(os.environ.get("GROQ_MIN_REQUEST_INTERVAL_SECONDS", "60")))
 GROQ_MAX_429_RETRIES = max(0, int(os.environ.get("GROQ_MAX_429_RETRIES", "2")))
+GROQ_MAX_RETRY_AFTER_SECONDS = 90.0
 GROQ_MAX_COMPLETION_TOKENS = 900
 _GROQ_REQUEST_LOCK = threading.Lock()
 _GROQ_LAST_REQUEST_STARTED = None
@@ -43,23 +44,26 @@ def _wait_for_groq_request_slot():
 
 
 def _groq_retry_delay(exc, detail, retry_number):
-    """Honor Retry-After, then provider hints, then bounded exponential backoff."""
+    """Return a bounded delay, or None when a provider hint exceeds the wait budget."""
     headers = getattr(exc, "headers", None)
     retry_after = headers.get("Retry-After") if headers is not None else None
     if retry_after:
         try:
-            return max(0.0, float(retry_after))
+            delay = max(0.0, float(retry_after))
         except (TypeError, ValueError):
             try:
                 retry_at = parsedate_to_datetime(retry_after)
                 if retry_at.tzinfo is None:
                     retry_at = retry_at.replace(tzinfo=timezone.utc)
-                return max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds())
+                delay = max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds())
             except (TypeError, ValueError, OverflowError):
-                pass
-    match = re.search(r"try again in\s+([0-9]+(?:\.[0-9]+)?)\s*s", detail, re.IGNORECASE)
+                delay = None
+        if delay is not None:
+            return delay if delay <= GROQ_MAX_RETRY_AFTER_SECONDS else None
+    match = re.search(r"try again in\\s+([0-9]+(?:\\.[0-9]+)?)\\s*s", detail, re.IGNORECASE)
     if match:
-        return max(0.0, float(match.group(1)))
+        delay = max(0.0, float(match.group(1)))
+        return delay if delay <= GROQ_MAX_RETRY_AFTER_SECONDS else None
     return min(30.0, float(2 ** (retry_number + 1)))
 
 
@@ -159,7 +163,14 @@ def generate_json(prompt, image_bytes, schema, api_key, model=DEFAULT_MODEL, tim
             detail = exc.read().decode("utf-8", errors="replace")
             if (exc.code == 429 and attempt < GROQ_MAX_429_RETRIES
                     and not _is_groq_daily_quota_error(detail)):
-                time.sleep(_groq_retry_delay(exc, detail, attempt))
+                retry_delay = _groq_retry_delay(exc, detail, attempt)
+                if retry_delay is None:
+                    raise RuntimeError(
+                        "Groq 429 retry skipped: provider Retry-After hint exceeds "
+                        f"{GROQ_MAX_RETRY_AFTER_SECONDS:.0f}s safety limit"
+                    ) from exc
+                print(f"[visual_replay] groq_429_retry attempt={attempt + 1} sleep_seconds={retry_delay:.1f}/{GROQ_MAX_RETRY_AFTER_SECONDS:.0f}", flush=True)
+                time.sleep(retry_delay)
                 continue
             try:
                 error_payload = json.loads(detail)

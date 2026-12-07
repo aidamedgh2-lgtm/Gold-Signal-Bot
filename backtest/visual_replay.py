@@ -61,6 +61,17 @@ PAGE_SIZE = 5000
 MAX_PAGES = 30
 
 
+def _replay_log(message):
+    stamp = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    print(f"[visual_replay] {stamp} {message}", flush=True)
+
+
+def _replay_step_done(stage, started, **details):
+    elapsed = time.monotonic() - started
+    suffix = " ".join(f"{key}={value}" for key, value in details.items())
+    _replay_log(f"END {stage} elapsed_seconds={elapsed:.3f}" + (f" {suffix}" if suffix else ""))
+
+
 def parse_utc(value):
     stamp = dt.datetime.fromisoformat(value)
     return stamp.replace(tzinfo=dt.timezone.utc) if stamp.tzinfo is None else stamp.astimezone(dt.timezone.utc)
@@ -99,8 +110,11 @@ def classify_visual_review(zone, review):
 
 def review_candidate_independently(bars, candidate, m15_bars=None):
     """Route independent visual review with the checkpoint-bounded M15 path."""
+    providers = ",".join(name for name, configured in (("gemini", bool(AI)), ("openrouter", bool(OPENROUTER_AI)), ("groq", bool(GROQ_AI))) if configured) or "none"
+    started = time.monotonic()
+    _replay_log(f"START provider_review providers={providers} tf={candidate.get('tf', 'unknown')}")
     try:
-        return assess_candidate_second_pass(
+        result = assess_candidate_second_pass(
             bars, candidate,
             m15_bars=m15_bars,
             gemini_api_key=AI,
@@ -109,7 +123,10 @@ def review_candidate_independently(bars, candidate, m15_bars=None):
             openrouter_model=OPENROUTER_REVIEW_MODEL,
             groq_api_key=GROQ_AI,
         )
+        _replay_step_done("provider_review", started, provider=result.get("vision_provider", "unknown"))
+        return result
     except Exception as exc:
+        _replay_step_done("provider_review", started, result="exception", error=str(exc)[:120])
         return unavailable_review(f"independent_review_failed: {str(exc)[:300]}")
 
 
@@ -507,8 +524,11 @@ def main():
     records = []
     ai_provider_blocked = False
     for checkpoint_index, point in checkpoint_entries:
-        print(f"Checkpoint {checkpoint_index}/{count}: {point.isoformat()}")
+        checkpoint_started = time.monotonic()
+        _replay_log(f"START checkpoint index={checkpoint_index}/{count} time={point.isoformat()}")
         for interval, label, _delta in TFS:
+            timeframe_started = time.monotonic()
+            _replay_log(f"START timeframe checkpoint={checkpoint_index} tf={label}")
             available = [
                 bar for bar in histories[label]
                 if candle_close_time(bar, interval) <= point
@@ -521,10 +541,13 @@ def main():
                 continue
             window = available[-180:]
             try:
+                detector_started = time.monotonic()
+                _replay_log(f"START detector checkpoint={checkpoint_index} tf={label} bars={len(window)}")
                 zones = detect_visual_zones(
                     window, label, AI, MODEL,
                     openrouter_api_key=OPENROUTER_AI, openrouter_model=OPENROUTER_MODEL,
                 )
+                _replay_step_done("detector", detector_started, checkpoint=checkpoint_index, tf=label, zones=len(zones))
                 time.sleep(4.5)
                 if not zones:
                     records.append({
@@ -540,6 +563,7 @@ def main():
                         bar for bar in histories["M15"]
                         if candle_close_time(bar, "15min") <= point
                     ]
+                    _replay_log(f"START candidate_review checkpoint={checkpoint_index} tf={label} candidate_origin={zone.get('origin_start', 'unknown')}")
                     review = review_candidate_independently(
                         window, candidate, m15_bars=checkpoint_m15_bars
                     )
@@ -556,17 +580,19 @@ def main():
                         chart_dir = OUT / "charts"
                         chart_dir.mkdir(parents=True, exist_ok=True)
                         chart_name = case_id + ".png"
-                        (chart_dir / chart_name).write_bytes(
-                            render_candidate_chart(
-                                window, candidate, m15_bars=checkpoint_m15_bars
-                            )
+                        render_started = time.monotonic()
+                        _replay_log(f"START chart_render checkpoint={checkpoint_index} tf={label} file={chart_name}")
+                        chart_bytes = render_candidate_chart(
+                            window, candidate, m15_bars=checkpoint_m15_bars
                         )
+                        (chart_dir / chart_name).write_bytes(chart_bytes)
+                        _replay_step_done("chart_render_and_save", render_started, checkpoint=checkpoint_index, tf=label, bytes=len(chart_bytes))
                         chart_rel_path = "charts/" + chart_name
                     except Exception as chart_exc:
                         chart_error = str(chart_exc)[:300]
                     if review_status == "REVIEW_UNAVAILABLE":
                         ai_provider_blocked = True
-                        print("Gemini visual assessment unavailable; candidates remain unscored.")
+                        _replay_log("Gemini visual assessment unavailable; candidates remain unscored.")
                     origin_index = next(
                         (i for i, bar in enumerate(available)
                          if bar["time"] == (zone.get("origin_end") or zone["origin_start"])),
@@ -574,9 +600,12 @@ def main():
                     )
                     if origin_index is None:
                         raise RuntimeError("Origin candle is absent from closed history")
+                    visits_started = time.monotonic()
+                    _replay_log(f"START zone_visit_trace checkpoint={checkpoint_index} tf={label} bars={len(available)}")
                     visit_trace = trace_zone_visits(
                         available, zone["low"], zone["high"], origin_index
                     )
+                    _replay_step_done("zone_visit_trace", visits_started, checkpoint=checkpoint_index, tf=label, visits=visit_trace.get("visit_count", 0))
                     visits = visit_trace["visit_count"]
                     origin_close = parse_utc(
                         zone.get("origin_end_close")
@@ -673,6 +702,7 @@ def main():
                     })
                     time.sleep(2)
             except Exception as exc:
+                _replay_log(f"ERROR checkpoint={checkpoint_index} tf={label} error={str(exc)[:240]}")
                 records.append({
                     "checkpoint": checkpoint_index, "time_utc": point.isoformat(),
                     "tf": label, "status": "ERROR", "error": str(exc)[:500],
@@ -686,6 +716,9 @@ def main():
                         or "VISION_TOTAL_BUDGET_EXHAUSTED" in message):
                     ai_provider_blocked = True
                     print("AI provider circuit breaker activated; remaining checkpoints will be recorded as blocked.")
+
+            _replay_step_done("timeframe", timeframe_started, checkpoint=checkpoint_index, tf=label)
+        _replay_step_done("checkpoint", checkpoint_started, checkpoint=checkpoint_index)
 
     # Only candidates accepted by a genuinely independent second provider
     # may participate in diagnostics and downstream scoring.

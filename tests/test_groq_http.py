@@ -10,6 +10,7 @@ from unittest.mock import patch
 from services.groq_http import (
     generate_json, estimate_groq_input_tokens, MAX_GROQ_INPUT_TOKENS,
     prepare_groq_image, GROQ_MAX_IMAGE_WIDTH, GROQ_MAX_IMAGE_HEIGHT,
+    _groq_retry_delay, GROQ_MAX_RETRY_AFTER_SECONDS,
 )
 
 
@@ -144,6 +145,24 @@ class GroqVisionClientTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(mocked.call_count, 2)
         sleep.assert_any_call(2.0)
+
+
+    def test_oversized_retry_after_is_rejected_without_sleep_or_retry(self):
+        error = urllib.error.HTTPError("https://api.groq.com", 429, "Too Many Requests", Message(), io.BytesIO(b'{"error":{"message":"rate limit"}}'))
+        error.headers["Retry-After"] = "86400"
+        self.assertIsNone(_groq_retry_delay(error, "rate limit", 0))
+        with patch("services.groq_http.GROQ_MIN_REQUEST_INTERVAL_SECONDS", 0), patch("services.groq_http.time.sleep") as sleep, patch("services.groq_http.urllib.request.urlopen", side_effect=error) as mocked:
+            with self.assertRaisesRegex(RuntimeError, "exceeds 90s safety limit"):
+                generate_json("inspect", self._png(320, 240), {"type": "object"}, "secret-key")
+        self.assertEqual(mocked.call_count, 1)
+        sleep.assert_not_called()
+        self.assertEqual(GROQ_MAX_RETRY_AFTER_SECONDS, 90.0)
+
+    def test_provider_message_retry_hint_is_bounded(self):
+        class FakeError(Exception):
+            headers = None
+        self.assertIsNone(_groq_retry_delay(FakeError(), "try again in 99999s", 0))
+        self.assertEqual(_groq_retry_delay(FakeError(), "try again in 12s", 0), 12.0)
 
     def test_daily_quota_429_is_not_retried(self):
         error = urllib.error.HTTPError(

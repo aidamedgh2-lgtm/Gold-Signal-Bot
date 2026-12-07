@@ -60,7 +60,7 @@ def _groq_retry_delay(exc, detail, retry_number):
                 delay = None
         if delay is not None:
             return delay if delay <= GROQ_MAX_RETRY_AFTER_SECONDS else None
-    match = re.search(r"try again in\\s+([0-9]+(?:\\.[0-9]+)?)\\s*s", detail, re.IGNORECASE)
+    match = re.search(r"try again in\s+([0-9]+(?:\.[0-9]+)?)\s*s", detail, re.IGNORECASE)
     if match:
         delay = max(0.0, float(match.group(1)))
         return delay if delay <= GROQ_MAX_RETRY_AFTER_SECONDS else None

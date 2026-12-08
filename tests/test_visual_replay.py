@@ -223,6 +223,10 @@ class VisualReplayFetchTests(unittest.TestCase):
     def test_empty_replay_end_date_keeps_automatic_mode(self):
         self.assertIsNone(visual_replay.parse_replay_end_date(""))
 
+    def test_required_empty_replay_end_date_fails_closed(self):
+        with self.assertRaisesRegex(SystemExit, "REPLAY_END_DATE is required"):
+            visual_replay.parse_replay_end_date("", required=True)
+
     def test_invalid_replay_end_date_is_rejected(self):
         for value in ("2026-2-07", "2026-02-30", "yesterday"):
             with self.subTest(value=value):

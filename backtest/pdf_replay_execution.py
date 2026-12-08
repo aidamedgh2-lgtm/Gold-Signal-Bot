@@ -303,7 +303,13 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
                     execution_bars = future_m15_bars
                 else:
                     execution_start = confirmation["candle_close_time"]
-                    execution_bars = list(checkpoint_m15_bars) + list(future_m15_bars)
+                    # Some callers provide overlapping closed-history and
+                    # forward windows. Merge by candle-open timestamp so the
+                    # simulator receives one strictly ordered OHLC series.
+                    merged_bars = {str(bar["time"]): dict(bar) for bar in checkpoint_m15_bars}
+                    for bar in future_m15_bars:
+                        merged_bars.setdefault(str(bar["time"]), dict(bar))
+                    execution_bars = [merged_bars[key] for key in sorted(merged_bars)]
                 setup = {
                     "order_type": evaluation["order_type"],
                     "entry": evaluation["entry"],

@@ -75,15 +75,21 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.assertEqual(h4["evaluation"]["reason"], "prior_opposing_destination_missing")
 
     def test_reached_opposing_target_flows_into_forward_simulator(self):
+        future = self.m15 + [
+            {"time":"2026-01-03 13:15:00","open":102.0,"high":103.0,"low":100.5,"close":101.5},
+            {"time":"2026-01-03 13:30:00","open":101.5,"high":109.5,"low":101.0,"close":109.0},
+        ]
         outcomes = evaluate_replay_checkpoint(
             records=self.records, closed_bars_by_tf=self.closed,
-            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            future_m15_bars=future, checkpoint_time=self.checkpoint,
             tick_size=0.01, cost_per_side=0,
             target_policy="first_reached_opposing_zone",
         )
         h4 = next(row for row in outcomes if row["timeframe"] == "H4")
         self.assertEqual(h4["evaluation"]["status"], "eligible")
         self.assertEqual(h4["evaluation"]["score"], 9)
+        self.assertEqual(h4["evaluation"]["order_type"], "BUY_LIMIT")
+        self.assertEqual(h4["evaluation"]["entry"], 101.0)
         self.assertEqual(h4["simulation"]["status"], "WIN")
 
 
@@ -187,7 +193,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.assertEqual(h4["evaluation"]["status"], "incomplete")
         self.assertEqual(h4["evaluation"]["reason"], "independent_visual_review_missing")
 
-    def test_missing_m15_confirmation_blocks_forward_simulation(self):
+    def test_score_9_pending_order_does_not_require_m15_confirmation(self):
         no_engulfing = [
             self.m15[0],
             {"time": "2026-01-03 12:00:00", "open": 102, "high": 103, "low": 100.5, "close": 102},
@@ -204,10 +210,10 @@ class PdfReplayExecutionTests(unittest.TestCase):
             target_policy="first_reached_opposing_zone",
         )
         h4 = next(row for row in outcomes if row["timeframe"] == "H4")
-        self.assertEqual(h4["evaluation"]["status"], "incomplete")
-        self.assertEqual(h4["evaluation"]["reason"], "confirmation_missing")
+        self.assertEqual(h4["evaluation"]["status"], "eligible")
+        self.assertEqual(h4["evaluation"]["order_type"], "BUY_LIMIT")
         self.assertFalse(h4["m15_confirmation"]["confirmed"])
-        self.assertIsNone(h4["simulation"])
+        self.assertEqual(h4["simulation"]["status"], "NO_FORWARD_DATA")
 
     def test_target_is_selected_by_first_price_touch_not_creation_time(self):
         demand = {
@@ -420,7 +426,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.assertEqual(h4["m15_confirmation_after_checkpoint_research_only"]["candle_time"],
                          "2026-01-03 12:15:00")
 
-    def test_confirmation_before_checkpoint_keeps_original_entry_close(self):
+    def test_score_9_uses_proximal_limit_not_historical_confirmation_close(self):
         checkpoint = "2026-01-03 13:00:00"
         bars = [
             {"time": "2026-01-01 04:00:00", "open": 101.0, "high": 102.0, "low": 101.0, "close": 101.5},
@@ -444,8 +450,9 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.assertEqual(h4["evaluation"]["status"], "eligible")
         self.assertEqual(h4["m15_confirmation"]["candle_time"], "2026-01-03 12:15:00")
         self.assertEqual(h4["m15_confirmation"]["candle_close_time"], "2026-01-03 12:30:00")
-        self.assertEqual(h4["simulation"]["entry_time"], "2026-01-03 12:30:00")
-        self.assertEqual(h4["simulation"]["status"], "WIN")
+        self.assertEqual(h4["evaluation"]["entry"], 101.0)
+        self.assertEqual(h4["evaluation"]["order_type"], "BUY_LIMIT")
+        self.assertEqual(h4["simulation"]["status"], "NO_FORWARD_DATA")
 
     def test_agreed_unresolved_departure_zone_is_valid_opposing_target(self):
         source = [dict(self.records[0]), dict(self.records[1])]

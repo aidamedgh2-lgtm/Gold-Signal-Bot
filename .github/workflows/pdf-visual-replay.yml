@@ -10,7 +10,7 @@ on:
       run_mode:
         description: "Run a full one-chart Groq second-pass validation first, or the historical replay"
         required: true
-        default: "smoke"
+        default: "historical"
         type: choice
         options: ["smoke", "historical"]
       replay_days:
@@ -20,13 +20,14 @@ on:
         type: choice
         options: ["7", "14", "30", "60", "90"]
       replay_end_date:
-        description: "Optional fixed replay end date (YYYY-MM-DD); blank keeps automatic latest close"
-        required: false
+        description: "Required fixed replay end date (YYYY-MM-DD)"
+        required: true
+        default: "2026-12-07"
         type: string
       replay_snapshots:
-        description: "Chronological checkpoints (2 is the controlled default; increase only after quota and cache are verified)"
+        description: "Chronological checkpoints"
         required: true
-        default: "2"
+        default: "12"
         type: choice
         options: ["2", "4", "6", "8", "10", "12"]
       target_policy:
@@ -44,14 +45,14 @@ on:
         required: false
         type: string
       sample_checkpoint_indices:
-        description: "1-based checkpoints to review (default sample: 1,6,12)"
-        required: false
-        default: "1,6,12"
+        description: "1-based checkpoints to review; default tests checkpoint 7 only"
+        required: true
+        default: "7"
         type: string
       vision_cache_bypass:
         description: "Force fresh visual requests and bypass all cached visual decisions"
         required: true
-        default: true
+        default: false
         type: boolean
 
 concurrency:
@@ -95,6 +96,22 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GROQ_VISION_MODEL: qwen/qwen3.8-27b
         run: python -m scripts.groq_smoke_test
+      - name: Validate fixed replay date
+        if: (github.event_name == 'push' && github.ref_name == 'repair/pdf-visual-replay-v2') || (github.event_name == 'pull_request' && github.base_ref == 'repair/pdf-visual-replay-v2') || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'historical')
+        env:
+          REPLAY_END_DATE: ${{ inputs.replay_end_date || '2026-12-07' }}
+        run: |
+          python - <<'PY'
+          import datetime, os, re, sys
+          value = os.environ.get("REPLAY_END_DATE", "").strip()
+          if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+              sys.exit("REPLAY_END_DATE is required and must be YYYY-MM-DD")
+          try:
+              datetime.date.fromisoformat(value)
+          except ValueError:
+              sys.exit("REPLAY_END_DATE is not a valid calendar date")
+          print(f"Validated fixed replay end date: {value}")
+          PY
       - name: Run chronological visual replay
         if: (github.event_name == 'push' && github.ref_name == 'repair/pdf-visual-replay-v2') || (github.event_name == 'pull_request' && github.base_ref == 'repair/pdf-visual-replay-v2') || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'historical')
         env:
@@ -111,11 +128,14 @@ jobs:
           REPLAY_SAMPLE_CHECKPOINT_INDICES: ${{ inputs.sample_checkpoint_indices }}
           GEMINI_MAX_REQUESTS: "250"
           OPENROUTER_MAX_REQUESTS: "48"
+          OPENROUTER_MAX_OUTPUT_TOKENS: "1800"
+          OPENROUTER_REASONING_EFFORT: "none"
           VISION_MAX_TOTAL_REQUESTS: "280"
           MTF_TOLERANCE_ALPHA: "0.0"
           MTF_TOLERANCE_METHOD: "mean"
           REPLAY_DAYS: ${{ inputs.replay_days || '60' }}
-          REPLAY_END_DATE: ${{ inputs.replay_end_date || '' }}
+          REPLAY_END_DATE: ${{ inputs.replay_end_date || '2026-12-07' }}
+          REPLAY_END_DATE_REQUIRED: "1"
           REPLAY_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.replay_snapshots || '12' }}
           PDF_TARGET_POLICY: ${{ inputs.target_policy || 'first_reached_opposing_zone' }}
           GOLD_TICK_SIZE: ${{ inputs.gold_tick_size || '0.01' }}

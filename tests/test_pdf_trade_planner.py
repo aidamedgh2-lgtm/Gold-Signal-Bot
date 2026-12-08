@@ -34,7 +34,7 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(r["criteria"]["risk_reward"],1)
 
     def test_score_six_or_less_is_rejected(self):
-        z=dict(self.zone,departure_points=1,mtf_points=0,visit_points=0,visits=3,
+        z=dict(self.zone,departure_points=2,mtf_points=0,visit_points=2,visits=1,
                duration_d1=5,duration_h4=5,approach_points=0)
         r=score_pdf_zone(z,self.opposing)
         self.assertEqual(r["score"],6)

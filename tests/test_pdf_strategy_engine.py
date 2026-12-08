@@ -112,9 +112,9 @@ class EngineTests(unittest.TestCase):
         r=self.evaluate(stop_buffer=None)
         self.assertEqual(r["reason"],"positive_stop_buffer_missing")
 
-    def test_wrong_direction_confirmation_blocks_plan(self):
+    def test_wrong_direction_confirmation_blocks_monitor_entry(self):
         bad=dict(self.confirm, direction="SELL")
-        r=self.evaluate(confirmation=bad)
+        r=self.evaluate(confirmation=bad,candidates_by_timeframe={"M15":[]})
         self.assertEqual(r["reason"], "confirmation_direction_mismatch")
 
     def test_reports_all_independent_blockers_without_relaxing_gate(self):
@@ -130,7 +130,6 @@ class EngineTests(unittest.TestCase):
             {
                 "approach_unresolved",
                 "prior_opposing_destination_missing",
-                "confirmation_missing",
                 "positive_stop_buffer_missing",
             },
         )

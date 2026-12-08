@@ -51,7 +51,7 @@ class PdfTradeSimulatorTests(unittest.TestCase):
         setup["score"] = 8
         setup["entry"] = 100.5
         result = simulate_pending_order(setup=setup, cost_per_side=0, bars=[
-            {"time":"2026-01-01T01:00:00Z","open":101,"high":107,"low":100,"close":106},
+            {"time":"2026-01-01T00:00:00Z","open":101,"high":107,"low":100,"close":106},
         ])
         self.assertEqual(result["status"], "WIN")
         self.assertEqual(result["entry"], 100.5)

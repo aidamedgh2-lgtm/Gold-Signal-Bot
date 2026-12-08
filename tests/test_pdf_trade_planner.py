@@ -33,6 +33,13 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(r["risk_reward"],2.0)
         self.assertEqual(r["criteria"]["risk_reward"],1)
 
+    def test_score_six_or_less_is_rejected(self):
+        z=dict(self.zone,departure_points=1,mtf_points=0,visit_points=0,visits=3,
+               duration_d1=5,duration_h4=5,approach_points=0)
+        r=score_pdf_zone(z,self.opposing)
+        self.assertEqual(r["score"],6)
+        self.assertEqual(r["status"],"reject")
+
     def test_supply_stop_above_zone(self):
         z=dict(self.zone,direction="SUPPLY",low=110,high=111,planned_entry=109,planned_stop=111.5)
         opp={"direction":"DEMAND","low":102,"high":103}

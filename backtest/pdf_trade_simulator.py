@@ -69,7 +69,6 @@ def simulate_pending_order(*, setup: Mapping[str, Any],
         raise ValueError("scores 7-8 require confirmation-close market entry")
     if cost < 0:
         raise ValueError("cost_per_side cannot be negative")
-    is_market = order_type in ("MARKET_BUY", "MARKET_SELL")
     is_buy = order_type in ("BUY_LIMIT", "MARKET_BUY")
     if (is_buy and not stop < entry < target) or (not is_buy and not target < entry < stop):
         raise ValueError("entry, stop and target are not ordered for this direction")
@@ -86,7 +85,13 @@ def simulate_pending_order(*, setup: Mapping[str, Any],
         if not is_buy and (levels != sorted(set(levels), reverse=True) or levels[-1] != target or any(x >= entry for x in levels)):
             raise ValueError("SELL target_levels must be unique descending prices ending at target")
     staged = len(levels) > 1
-    candles = [b for b in _validate_bars(bars) if b["time"] > str(setup["checkpoint_time"])]
+    is_market = order_type in ("MARKET_BUY", "MARKET_SELL")
+    # Market entry is at the M15 close boundary, which is also the next
+    # candle's open timestamp. Include that candle; pending orders begin
+    # strictly after their evaluation checkpoint.
+    candles = [b for b in _validate_bars(bars)
+               if (b["time"] >= str(setup["checkpoint_time"]) if is_market
+                   else b["time"] > str(setup["checkpoint_time"]))]
     if not candles:
         return {"status": "NO_FORWARD_DATA", "score": score}
 

@@ -2,7 +2,7 @@ name: PDF strategy visual historical replay
 
 on:
   push:
-    branches: [repair/pdf-visual-replay-v2]
+    branches: [repair/pdf-visual-replay-v2, test/m15-vision-replay-validation]
   pull_request:
     branches: [repair/pdf-visual-replay-v2]
   workflow_dispatch:
@@ -19,6 +19,10 @@ on:
         default: "60"
         type: choice
         options: ["7", "14", "30", "60", "90"]
+      replay_end_date:
+        description: "Optional fixed replay end date (YYYY-MM-DD); blank keeps automatic latest close"
+        required: false
+        type: string
       replay_snapshots:
         description: "Chronological checkpoints (2 is the controlled default; increase only after quota and cache are verified)"
         required: true
@@ -76,12 +80,13 @@ jobs:
           python -m pip install -r requirements.txt
       - name: Restore persistent vision cache
         if: ${{ inputs.vision_cache_bypass != true }}
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: .cache/gemini-vision
-          key: vision-cache-v3-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: vision-cache-v4-${{ github.ref_name }}-${{ inputs.replay_days || '60' }}-${{ inputs.replay_snapshots || '12' }}-${{ inputs.replay_end_date || 'auto' }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            vision-cache-v3-${{ github.ref_name }}-
+            vision-cache-v4-${{ github.ref_name }}-${{ inputs.replay_days || '60' }}-${{ inputs.replay_snapshots || '12' }}-${{ inputs.replay_end_date || 'auto' }}-
+            vision-cache-v4-${{ github.ref_name }}-
       - name: Run unit and regression tests
         run: python -m unittest discover -s tests -v
       - name: Run full one-chart Groq second-pass smoke test
@@ -91,7 +96,7 @@ jobs:
           GROQ_VISION_MODEL: qwen/qwen3.8-27b
         run: python -m scripts.groq_smoke_test
       - name: Run chronological visual replay
-        if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.run_mode == 'historical'
+        if: (github.event_name == 'push' && github.ref_name == 'repair/pdf-visual-replay-v2') || (github.event_name == 'pull_request' && github.base_ref == 'repair/pdf-visual-replay-v2') || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'historical')
         env:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -110,6 +115,7 @@ jobs:
           MTF_TOLERANCE_ALPHA: "0.0"
           MTF_TOLERANCE_METHOD: "mean"
           REPLAY_DAYS: ${{ inputs.replay_days || '60' }}
+          REPLAY_END_DATE: ${{ inputs.replay_end_date || '' }}
           REPLAY_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.replay_snapshots || '12' }}
           PDF_TARGET_POLICY: ${{ inputs.target_policy || 'first_reached_opposing_zone' }}
           GOLD_TICK_SIZE: ${{ inputs.gold_tick_size || '0.01' }}
@@ -122,7 +128,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .cache/gemini-vision
-          key: vision-cache-v3-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: vision-cache-v4-${{ github.ref_name }}-${{ inputs.replay_days || '60' }}-${{ inputs.replay_snapshots || '12' }}-${{ inputs.replay_end_date || 'auto' }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload replay evidence
         if: always() && (github.event_name == 'push' || github.event_name == 'pull_request' || inputs.run_mode == 'historical')
         uses: actions/upload-artifact@v4

@@ -283,6 +283,18 @@ def _fetch_twelvedata(interval, delta, days, now, context_days=0, outputsize=PAG
 
 
 
+def parse_replay_end_date(value):
+    """Parse YYYY-MM-DD as an exclusive next-midnight UTC replay boundary."""
+    if not value:
+        return None
+    try:
+        day = dt.datetime.strptime(value, "%Y-%m-%d").date()
+    except (TypeError, ValueError) as exc:
+        raise SystemExit("REPLAY_END_DATE must use YYYY-MM-DD format") from exc
+    return dt.datetime.combine(day + dt.timedelta(days=1), dt.time.min,
+                               tzinfo=dt.timezone.utc)
+
+
 def fetch(interval, delta, days, now, context_days=0, outputsize=PAGE_SIZE):
     """Reuse a validated local Twelve Data snapshot before making API requests."""
     from services.historical_data_cache import load_snapshot, save_snapshot
@@ -489,23 +501,36 @@ def main():
     if not 7 <= days <= 90 or not 2 <= count <= 12:
         raise SystemExit("Invalid replay window/snapshot count")
 
+    requested_replay_end = parse_replay_end_date(os.getenv("REPLAY_END_DATE", "").strip())
     now = dt.datetime.now(dt.timezone.utc)
+    fetch_days = days
+    if requested_replay_end is not None and requested_replay_end < now:
+        fetch_days += (now - requested_replay_end).days + 1
     histories = {}
     for interval, label, delta in TFS:
         histories[label] = fetch(
-            interval, delta, days, now,
+            interval, delta, fetch_days, now,
             context_days=CONTEXT_DAYS[label],
         )
         time.sleep(8.5)
 
-    # Anchor replay windows to the last common fully closed candle boundary,
-    # not wall-clock "now". Re-running on the same market-data close therefore
-    # produces identical checkpoints and can reuse the persistent vision cache.
+    # Automatic mode uses latest common close; fixed mode requires the exact
+    # requested UTC boundary and never silently shifts the replay window.
     end_labels = {"D1", "H4", "H1", "M15"}
-    replay_end = min(
+    latest_common_closed = min(
         max(candle_close_time(bar, interval) for bar in histories[label])
         for interval, label, _delta in TFS if label in end_labels
     )
+    if requested_replay_end is not None:
+        if latest_common_closed < requested_replay_end:
+            raise SystemExit(
+                "REPLAY_END_DATE unavailable across D1/H4/H1/M15: "
+                f"requested={requested_replay_end.isoformat()}, "
+                f"latest_common_closed={latest_common_closed.isoformat()}"
+            )
+        replay_end = requested_replay_end
+    else:
+        replay_end = latest_common_closed
     replay_start = replay_end - dt.timedelta(days=days)
     checkpoints = build_checkpoints(
         histories, count, replay_start=replay_start, replay_end=replay_end
@@ -935,6 +960,8 @@ def main():
         ],
         "symbol": SYMBOL,
         "requested_replay_days": days,
+        "requested_replay_end_date": os.getenv("REPLAY_END_DATE", "").strip() or None,
+        "replay_end_date_fixed": requested_replay_end is not None,
         "checkpoints": len(checkpoints),
         "selected_checkpoint_indices": [index for index, _point in checkpoint_entries],
         "model": MODEL,

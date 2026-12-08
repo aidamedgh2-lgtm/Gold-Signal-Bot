@@ -142,9 +142,26 @@ def validate_zone_result(payload, bars, calibration=None):
     for item in payload["zones"]:
         if not isinstance(item, dict):
             raise ValueError("Each zone must be an object")
-        direction, departure = item.get("direction"), item.get("departure")
-        if direction not in DIRECTIONS or departure not in DEPARTURES:
-            raise ValueError("Invalid direction or departure label")
+        raw_direction = item.get("direction")
+        raw_departure = item.get("departure")
+        provider = payload.get("_vision_provider", "unknown")
+        # Normalize case only. Do not trim, alias, translate, or infer labels.
+        direction = raw_direction.upper() if isinstance(raw_direction, str) else raw_direction
+        departure = raw_departure.lower() if isinstance(raw_departure, str) else raw_departure
+        invalid = []
+        if not isinstance(direction, str) or direction not in DIRECTIONS:
+            invalid.append(("direction", raw_direction))
+        if not isinstance(departure, str) or departure not in DEPARTURES:
+            invalid.append(("departure", raw_departure))
+        if invalid:
+            details = "; ".join(
+                f"{name}={value!r} (type={type(value).__name__})"
+                for name, value in invalid
+            )
+            raise ValueError(
+                f"Invalid visual label(s) from provider {provider!r}: {details}; "
+                f"allowed direction={sorted(DIRECTIONS)}, departure={sorted(DEPARTURES)}"
+            )
         if departure in ("sideways", "uncertain"):
             continue
         if calibration is None:
@@ -170,7 +187,7 @@ def validate_zone_result(payload, bars, calibration=None):
             "departure": departure, "confidence": float(confidence),
             "evidence": evidence[:500], "boundary_status": "clear",
             "boundary_method": "calibrated_visual_base_rectangle",
-            "vision_provider": payload.get("_vision_provider", "unknown"),
+            "vision_provider": provider,
             "fallback_reason": payload.get("_fallback_reason", ""),
         })
     return accepted

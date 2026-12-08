@@ -214,6 +214,21 @@ class VisualReplayFetchTests(unittest.TestCase):
         self.assertIn("2026-11-28 10:15:00", times)
         self.assertNotIn("2026-11-28 10:30:00", times)
 
+    def test_fixed_replay_end_date_resolves_to_next_utc_midnight(self):
+        self.assertEqual(
+            visual_replay.parse_replay_end_date("2026-12-07"),
+            dt.datetime(2026, 12, 8, 0, 0, tzinfo=dt.timezone.utc),
+        )
+
+    def test_empty_replay_end_date_keeps_automatic_mode(self):
+        self.assertIsNone(visual_replay.parse_replay_end_date(""))
+
+    def test_invalid_replay_end_date_is_rejected(self):
+        for value in ("2026-2-07", "2026-02-30", "yesterday"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(SystemExit, "YYYY-MM-DD"):
+                    visual_replay.parse_replay_end_date(value)
+
     def test_parses_date_only_daily_candle_timestamp(self):
         stamp = visual_replay.parse_utc("2026-11-27")
         self.assertEqual(stamp, dt.datetime(2026, 11, 27, tzinfo=dt.timezone.utc))

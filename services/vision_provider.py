@@ -108,9 +108,13 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
                 }},
             ],
         }],
+        # OpenRouter's unified reasoning control explicitly disables hidden
+        # reasoning for JSON-only vision extraction. Keep a hard output ceiling
+        # so an unsupported model setting cannot consume an 8k-token budget.
+        "reasoning": {"effort": "none"},
         "response_format": {"type": "json_object"},
         "temperature": 0.2,
-        "max_tokens": 8192,
+        "max_tokens": min(1800, max(256, int(os.environ.get("OPENROUTER_MAX_OUTPUT_TOKENS", "1800")))),
     }
     request = urllib.request.Request(
         "https://openrouter.ai/api/v1/chat/completions",

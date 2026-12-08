@@ -283,9 +283,11 @@ def _fetch_twelvedata(interval, delta, days, now, context_days=0, outputsize=PAG
 
 
 
-def parse_replay_end_date(value):
+def parse_replay_end_date(value, required=False):
     """Parse YYYY-MM-DD as an exclusive next-midnight UTC replay boundary."""
     if not value:
+        if required:
+            raise SystemExit("REPLAY_END_DATE is required for this historical replay")
         return None
     try:
         day = dt.datetime.strptime(value, "%Y-%m-%d").date()
@@ -503,7 +505,10 @@ def main():
     if not 7 <= days <= 90 or not 2 <= count <= 12:
         raise SystemExit("Invalid replay window/snapshot count")
 
-    requested_replay_end = parse_replay_end_date(os.getenv("REPLAY_END_DATE", "").strip())
+    require_fixed_end = os.getenv("REPLAY_END_DATE_REQUIRED", "").strip().lower() in ("1", "true", "yes")
+    requested_replay_end = parse_replay_end_date(
+        os.getenv("REPLAY_END_DATE", "").strip(), required=require_fixed_end
+    )
     now = dt.datetime.now(dt.timezone.utc)
     fetch_days = days
     if requested_replay_end is not None and requested_replay_end < now:

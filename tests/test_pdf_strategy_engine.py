@@ -29,6 +29,19 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(r["entry_rule"],"proximal_edge_pending_order")
         self.assertEqual(set(r["criteria"]),{"departure","risk_reward","multi_timeframe","visits","duration","approach"})
 
+    def test_score_9_uses_sell_limit_at_supply_proximal_edge(self):
+        supply=dict(self.zone,direction="SUPPLY",low=110.0,high=111.0)
+        mtf={"M15":[{"direction":"SUPPLY","low":110.2,"high":110.8,
+                     "departure":"sharp","status":"VISUAL_REVIEW_AGREED"}]}
+        opposing={"direction":"DEMAND","low":102.0,"high":103.0}
+        r=self.evaluate(zone=supply,candidates_by_timeframe=mtf,
+                        opposing_zone=opposing,confirmation=None)
+        self.assertEqual(r["status"],"eligible")
+        self.assertEqual(r["entry"],110.0)
+        self.assertEqual(r["stop"],111.5)
+        self.assertEqual(r["order_type"],"SELL_LIMIT")
+        self.assertEqual(r["entry_rule"],"proximal_edge_pending_order")
+
     def test_score_7_or_8_uses_confirmation_close_and_next_candle_entry(self):
         r=self.evaluate(candidates_by_timeframe={"M15":[]})
         self.assertEqual(r["status"],"monitor")

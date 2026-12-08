@@ -12,7 +12,7 @@ on:
         required: true
         default: "historical"
         type: choice
-        options: ["smoke", "historical"]
+        options: ["tests-only", "smoke", "historical"]
       replay_days:
         description: "Chronological replay window"
         required: true
@@ -129,7 +129,6 @@ jobs:
           GEMINI_MAX_REQUESTS: "250"
           OPENROUTER_MAX_REQUESTS: "48"
           OPENROUTER_MAX_OUTPUT_TOKENS: "1800"
-          OPENROUTER_REASONING_EFFORT: "none"
           VISION_MAX_TOTAL_REQUESTS: "280"
           MTF_TOLERANCE_ALPHA: "0.0"
           MTF_TOLERANCE_METHOD: "mean"

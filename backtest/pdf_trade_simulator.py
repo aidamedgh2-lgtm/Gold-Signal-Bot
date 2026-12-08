@@ -61,8 +61,12 @@ def simulate_pending_order(*, setup: Mapping[str, Any],
         raise ValueError("unsupported order_type")
     entry, stop, target = (_price(setup[k], k) for k in ("entry", "stop", "target"))
     cost, score = _price(cost_per_side, "cost_per_side"), setup["score"]
-    if isinstance(score, bool) or not isinstance(score, int) or not 9 <= score <= 10:
-        raise ValueError("only fully qualified PDF scores of 9 or 10 may be simulated")
+    if isinstance(score, bool) or not isinstance(score, int) or not 7 <= score <= 10:
+        raise ValueError("only PDF scores of 7 through 10 may be simulated")
+    if score >= 9 and order_type not in ("BUY_LIMIT", "SELL_LIMIT"):
+        raise ValueError("scores 9-10 require proximal-edge limit orders")
+    if 7 <= score <= 8 and order_type not in ("MARKET_BUY", "MARKET_SELL"):
+        raise ValueError("scores 7-8 require confirmation-close market entry")
     if cost < 0:
         raise ValueError("cost_per_side cannot be negative")
     is_market = order_type in ("MARKET_BUY", "MARKET_SELL")

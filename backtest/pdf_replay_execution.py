@@ -197,7 +197,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
                                historical_candidate_records: Sequence[Mapping] | None = None,
                                mtf_tolerance_alpha: float = 0.0,
                                mtf_tolerance_method: str = "mean") -> list[dict]:
-    """Score each agreed candidate and simulate only fully qualified score 9/10.
+    """Score each agreed candidate and simulate PDF-qualified score 7-10 setups.
 
     closed_bars_by_tf must contain only candles closed by checkpoint_time.
     future_m15_bars is execution data; the simulator filters to bars strictly
@@ -293,27 +293,28 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             mtf_tolerance_method=mtf_tolerance_method,
         )
         simulation = None
-        if evaluation.get("status") == "eligible":
-            if not confirmation.get("confirmed"):
-                simulation = {"status": "BLOCKED_M15_CONFIRMATION_MISSING"}
-            elif cost_per_side is None:
+        if evaluation.get("status") in ("eligible", "monitor"):
+            if cost_per_side is None:
                 simulation = {"status": "BLOCKED_COST_MODEL_MISSING"}
             else:
+                is_pending = evaluation.get("status") == "eligible"
+                if is_pending:
+                    execution_start = checkpoint_time
+                    execution_bars = future_m15_bars
+                else:
+                    execution_start = confirmation["candle_close_time"]
+                    execution_bars = list(checkpoint_m15_bars) + list(future_m15_bars)
                 setup = {
-                    "order_type": "MARKET_BUY" if evaluation["direction"] == "BUY" else "MARKET_SELL",
+                    "order_type": evaluation["order_type"],
                     "entry": evaluation["entry"],
                     "stop": evaluation["stop"],
                     "target": evaluation["target"],
                     "target_levels": evaluation.get("target_levels"),
                     "score": evaluation["score"],
-                    # Entry occurs at the confirmation candle CLOSE.
-                    # The simulator starts with bars opening strictly after
-                    # this boundary, so the confirmation candle cannot fill
-                    # or resolve its own trade.
-                    "checkpoint_time": confirmation["candle_close_time"],
+                    "checkpoint_time": execution_start,
                 }
                 simulation = simulate_pending_order(
-                    setup=setup, bars=future_m15_bars, cost_per_side=cost_per_side
+                    setup=setup, bars=execution_bars, cost_per_side=cost_per_side
                 )
         outcomes.append({
             "timeframe": row["tf"],
@@ -337,12 +338,16 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
 def summarize_replay_execution(outcomes: Sequence[Mapping]) -> dict:
     evaluations = [row["evaluation"] for row in outcomes]
     eligible = [row for row in outcomes if row["evaluation"].get("status") == "eligible"]
-    simulations = [row["simulation"] for row in eligible if row.get("simulation") is not None]
+    monitor = [row for row in outcomes if row["evaluation"].get("status") == "monitor"]
+    executable = eligible + monitor
+    simulations = [row["simulation"] for row in executable if row.get("simulation") is not None]
     metrics = summarize_results(simulations) if simulations else summarize_results([])
     return {
         "visual_candidates_agreed": len(outcomes),
         "complete_scores": sum(e.get("score") is not None for e in evaluations),
         "score_9_or_10": len(eligible),
+        "score_7_or_8": len(monitor),
+        "executable_score_7_to_10": len(executable),
         "blocker_counts": {
             blocker: sum(1 for row in evaluations if blocker in row.get("blockers", []))
             for blocker in sorted({b for row in evaluations for b in row.get("blockers", [])})

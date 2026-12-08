@@ -289,6 +289,8 @@ def parse_replay_end_date(value):
         return None
     try:
         day = dt.datetime.strptime(value, "%Y-%m-%d").date()
+        if day.strftime("%Y-%m-%d") != value:
+            raise ValueError("date must be zero-padded YYYY-MM-DD")
     except (TypeError, ValueError) as exc:
         raise SystemExit("REPLAY_END_DATE must use YYYY-MM-DD format") from exc
     return dt.datetime.combine(day + dt.timedelta(days=1), dt.time.min,

@@ -89,9 +89,13 @@ def simulate_pending_order(*, setup: Mapping[str, Any],
     # Market entry is at the M15 close boundary, which is also the next
     # candle's open timestamp. Include that candle; pending orders begin
     # strictly after their evaluation checkpoint.
-    candles = [b for b in _validate_bars(bars)
-               if (b["time"] >= str(setup["checkpoint_time"]) if is_market
-                   else b["time"] > str(setup["checkpoint_time"]))]
+    boundary = str(setup["checkpoint_time"])
+    forward_raw = [
+        dict(bar) for bar in bars
+        if bar.get("time") is not None
+        and (str(bar["time"]) >= boundary if is_market else str(bar["time"]) > boundary)
+    ]
+    candles = _validate_bars(forward_raw)
     if not candles:
         return {"status": "NO_FORWARD_DATA", "score": score}
 

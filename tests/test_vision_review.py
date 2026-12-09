@@ -61,8 +61,8 @@ class VisionReviewTests(unittest.TestCase):
                 "approach": "Impulsive return is visible.",
             },
             "criterion_unknown_reason": {
-                "departure": "", "risk_reward": "Entry, stop and opposing target are not visible.",
-                "multi_timeframe": "No aligned frames are visible.", "visits": "History unavailable.",
+                "departure": None, "risk_reward": "Entry, stop and opposing target are not visible.",
+                "multi_timeframe": None, "visits": "History unavailable.",
                 "duration": "Duration unavailable.", "approach": "",
             },
             "evidence": "Chart evidence.", "unknown_reason": "",
@@ -78,6 +78,7 @@ class VisionReviewTests(unittest.TestCase):
         self.assertEqual(result["criterion_evidence"]["multi_timeframe"], "")
         self.assertEqual(result["criteria"]["departure"], 2)
         self.assertEqual(result["criteria"]["approach"], 1)
+        self.assertIn("Required visual evidence", result["criterion_unknown_reason"]["departure"])
 
     def test_non_null_criterion_score_with_null_evidence_is_downgraded_to_unknown(self):
         keys = ("departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach")

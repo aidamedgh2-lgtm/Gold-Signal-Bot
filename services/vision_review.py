@@ -49,7 +49,7 @@ APPROACH (criterion 6): completed return only. Fast/direct/impulsive=1; diagonal
 
 UNKNOWN: null when required evidence is absent, cropped, ambiguous, conflicting, or unreadable. Never infer unseen timeframes, targets, visits, or duration. Never replace unknown with zero. Explain unknowns briefly.
 
-OUTPUT: Return only JSON with departure, approach, zone_readability, zone_boundary_agreement, criteria, criterion_evidence, criterion_unknown_reason, confidence, evidence, unknown_reason. The four classification fields MUST be plain strings. Never wrap a classification in an object: departure in ["sideways", "diagonal", "sharp", "uncertain"]; approach in ["fast", "diagonal", "sideways", "uncertain"]; zone_readability in ["clear", "unclear"]; zone_boundary_agreement in ["agree", "disagree", "uncertain"]. criteria MUST contain exactly departure,risk_reward,multi_timeframe,visits,duration,approach; values are integers within the ranges above or null, never numeric strings. criterion_evidence and criterion_unknown_reason MUST each be objects with exactly those six keys and string values. Duration is always null here; replay code calculates it from D1+H4 OHLC. Other points need criterion-specific evidence. confidence is optional descriptive metadata; if supplied, it MUST be a JSON number from 0 to 1 (not a percentage string). Never invent it. evidence and unknown_reason MUST be strings. No prices, invented levels, score, or trade advice. Detector departure: {detector_departure}."""
+OUTPUT: Return only JSON with departure, approach, zone_readability, zone_boundary_agreement, criteria, criterion_evidence, criterion_unknown_reason, confidence, evidence, unknown_reason. The four classification fields MUST be plain strings. Never wrap a classification in an object: departure in ["sideways", "diagonal", "sharp", "uncertain"]; approach in ["fast", "diagonal", "sideways", "uncertain"]; zone_readability in ["clear", "unclear"]; zone_boundary_agreement in ["agree", "disagree", "uncertain"]. criteria MUST contain exactly departure,risk_reward,multi_timeframe,visits,duration,approach; values are integers within the ranges above or null, never numeric strings. criterion_evidence and criterion_unknown_reason MUST each be objects with exactly those six keys; criterion_evidence values may be strings or null when evidence is unavailable, while criterion_unknown_reason values must be strings. Duration is always null here; replay code calculates it from D1+H4 OHLC. Other points need criterion-specific evidence. confidence is optional descriptive metadata; if supplied, it MUST be a JSON number from 0 to 1 (not a percentage string). Never invent it. evidence and unknown_reason MUST be strings. No prices, invented levels, score, or trade advice. Detector departure: {detector_departure}."""
 
 
 def build_groq_second_pass_prompt(zone):
@@ -417,8 +417,10 @@ def validate_visual_result(result):
             if set(value) != set(names):
                 raise ValueError(f"{field} must contain exactly the six PDF criterion keys")
         for name in names:
-            if not isinstance(raw_evidence[name], str):
-                raise ValueError(f"criterion_evidence.{name} must be text")
+            if raw_evidence[name] is None:
+                raw_evidence[name] = ""
+            elif not isinstance(raw_evidence[name], str):
+                raise ValueError(f"criterion_evidence.{name} must be text or null")
             if not isinstance(raw_unknown[name], str):
                 raise ValueError(f"criterion_unknown_reason.{name} must be text")
     else:
@@ -580,9 +582,9 @@ def review_chart_with_vision(image_bytes, api_key=None, model=MODEL, zone=None,
                 "approach": {"type": ["integer", "null"], "minimum": 0, "maximum": 1},
             }, "required": ["departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach"], "additionalProperties": False},
             "criterion_evidence": {"type": "object", "properties": {
-                "departure": {"type": "string"}, "risk_reward": {"type": "string"},
-                "multi_timeframe": {"type": "string"}, "visits": {"type": "string"},
-                "duration": {"type": "string"}, "approach": {"type": "string"},
+                "departure": {"type": ["string", "null"]}, "risk_reward": {"type": ["string", "null"]},
+                "multi_timeframe": {"type": ["string", "null"]}, "visits": {"type": ["string", "null"]},
+                "duration": {"type": ["string", "null"]}, "approach": {"type": ["string", "null"]},
             }, "required": ["departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach"], "additionalProperties": False},
             "criterion_unknown_reason": {"type": "object", "properties": {
                 "departure": {"type": "string"}, "risk_reward": {"type": "string"},

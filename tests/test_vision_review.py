@@ -72,7 +72,7 @@ class VisionReviewTests(unittest.TestCase):
         self.assertEqual(result["criterion_evidence"]["risk_reward"], "")
         self.assertEqual(
             result["criterion_unknown_reason"]["risk_reward"],
-            "Entry, stop and opposing target are not visible.",
+            "Required visual evidence is absent or insufficient; criterion left unknown.",
         )
         self.assertIsNone(result["criteria"]["multi_timeframe"])
         self.assertEqual(result["criterion_evidence"]["multi_timeframe"], "")

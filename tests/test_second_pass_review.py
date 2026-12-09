@@ -174,5 +174,33 @@ class SecondPassReviewTests(unittest.TestCase):
         self.assertIn("Groq 403", result["review_fallback_reason"])
         self.assertIn("OpenRouter 429", result["review_fallback_reason"])
 
+class GroqRetryAfterFallbackRegressionTests(unittest.TestCase):
+    @patch("services.second_pass_review.assess_candidate")
+    def test_groq_retry_after_over_90_seconds_immediately_falls_back_to_openrouter(self, mocked):
+        mocked.side_effect = [
+            RuntimeError("Groq HTTP 429 skipped: provider Retry-After hint exceeds 90s safety limit"),
+            {
+                "departure": "sharp", "approach": "fast",
+                "zone_readability": "clear", "zone_boundary_agreement": "agree",
+                "vision_provider": "openrouter", "vision_model": "router-model",
+            },
+        ]
+        bars = [{"time": "2026-01-01 00:00:00", "open": 1, "high": 2, "low": 0, "close": 1}]
+        zone = {
+            "direction": "DEMAND", "low": 0.5, "high": 1.0,
+            "detector_provider": "gemini", "detector_model": "gemini-3.5-flash-lite",
+        }
+        result = assess_candidate_second_pass(
+            bars, zone, groq_api_key="groq-key", openrouter_api_key="router-key",
+        )
+        self.assertTrue(result["review_independent"])
+        self.assertEqual(result["review_route"], "independent_openrouter_fallback_after_groq")
+        self.assertEqual(mocked.call_count, 2)
+        self.assertEqual(mocked.call_args.kwargs["openrouter_api_key"], "router-key")
+        self.assertEqual(result["review_attempts"][0]["provider"], "groq")
+        self.assertEqual(result["review_attempts"][0]["status"], "failed")
+        self.assertIn("exceeds 90s safety limit", result["review_attempts"][0]["error"])
+
+
 if __name__ == "__main__":
     unittest.main()

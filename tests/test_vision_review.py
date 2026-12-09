@@ -23,6 +23,29 @@ class VisionReviewTests(unittest.TestCase):
         self.assertEqual(result["zone_readability"], "clear")
         self.assertEqual(result["zone_boundary_agreement"], "agree")
 
+    def test_missing_confidence_is_accepted_as_unavailable_descriptive_metadata(self):
+        result = validate_visual_result({
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree",
+            "criteria": {
+                "departure": 2, "risk_reward": None, "multi_timeframe": None,
+                "visits": None, "duration": None, "approach": 1,
+            },
+            "criterion_evidence": {
+                "departure": "Steep departure.", "risk_reward": "", "multi_timeframe": "",
+                "visits": "", "duration": "", "approach": "Impulsive return.",
+            },
+            "criterion_unknown_reason": {
+                "departure": "", "risk_reward": "Target and stop are not visible.",
+                "multi_timeframe": "No aligned frames.", "visits": "History unavailable.",
+                "duration": "Duration unavailable.", "approach": "",
+            },
+            "evidence": "Strategy-relevant fields are present.", "unknown_reason": "",
+        })
+        self.assertIsNone(result["confidence"])
+        self.assertEqual(result["criteria"]["departure"], 2)
+        self.assertEqual(result["criteria"]["approach"], 1)
+
     def test_uncertain_visuals_are_preserved(self):
         result = validate_visual_result({
             "departure": "uncertain", "approach": "uncertain",
@@ -438,7 +461,7 @@ class VisionReviewTests(unittest.TestCase):
         self.assertIn('approach in ["fast", "diagonal", "sideways", "uncertain"]', prompt)
         self.assertIn("MUST be plain strings", prompt)
         self.assertIn("Never wrap a classification in an object", prompt)
-        self.assertIn("confidence MUST be a JSON number from 0 to 1", prompt)
+        self.assertIn("confidence is optional descriptive metadata", prompt)
         self.assertIn("criterion_evidence and criterion_unknown_reason MUST each be objects", prompt)
         self.assertIn("DURATION: Always null in AI output", prompt)
         self.assertIn("Only code may score from actual closed D1+H4 OHLC together", prompt)

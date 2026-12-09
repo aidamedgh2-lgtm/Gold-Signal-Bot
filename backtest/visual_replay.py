@@ -960,6 +960,10 @@ def main():
         "provider": "Twelve Data",
         "vision_provider": "Gemini primary with OpenRouter backup failover for both visual detection and visual assessment",
         "vision_provider_usage": provider_usage(),
+        "vision_cache_usage": {
+            "cache_hits": provider_usage()["cache_hits"],
+            "cache_misses": provider_usage()["cache_misses"],
+        },
         "gemini_request_usage": request_usage(),
         "configured_vision_providers": [
             name for name, configured in (("gemini", bool(AI)), ("openrouter", bool(OPENROUTER_AI)), ("groq", bool(GROQ_AI)))

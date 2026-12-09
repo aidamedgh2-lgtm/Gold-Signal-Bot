@@ -18,6 +18,8 @@ _TOTAL_REQUESTS = 0
 _TOTAL_BUDGET = max(1, int(os.environ.get("VISION_MAX_TOTAL_REQUESTS", "280")))
 _OPENROUTER_REQUESTS = 0
 _OPENROUTER_BUDGET = max(1, int(os.environ.get("OPENROUTER_MAX_REQUESTS", "48")))
+_CACHE_HITS = 0
+_CACHE_MISSES = 0
 _DISABLED_PROVIDERS = set()
 _OPENROUTER_MODEL_DEFAULT = "nvidia/nemotron-3.5-super-vl:free"
 
@@ -29,6 +31,8 @@ def provider_usage():
         "gemini_attempts": request_usage()["requests"],
         "openrouter_attempts": _OPENROUTER_REQUESTS,
         "openrouter_request_budget": _OPENROUTER_BUDGET,
+        "cache_hits": _CACHE_HITS,
+        "cache_misses": _CACHE_MISSES,
         "disabled_providers": sorted(_DISABLED_PROVIDERS),
     }
 
@@ -216,7 +220,7 @@ def generate_json_with_fallback(
     openrouter_model=None, timeout=60,
 ):
     """Use configured providers in Gemini-first order; callers can select OpenRouter-only by omitting Gemini credentials."""
-    global _TOTAL_REQUESTS, _OPENROUTER_REQUESTS
+    global _TOTAL_REQUESTS, _OPENROUTER_REQUESTS, _CACHE_HITS, _CACHE_MISSES
     openrouter_model = (
         openrouter_model
         or os.environ.get("OPENROUTER_VISION_MODEL", _OPENROUTER_MODEL_DEFAULT)
@@ -242,9 +246,11 @@ def generate_json_with_fallback(
         bypass_cache = os.environ.get("VISION_CACHE_BYPASS", "").strip().lower() in ("1", "true", "yes")
         cached = None if bypass_cache else _cache_get(key)
         if cached is not None:
+            _CACHE_HITS += 1
             cached.setdefault("_vision_provider", provider)
             cached.setdefault("_vision_model", model)
             return cached
+        _CACHE_MISSES += 1
 
         if _TOTAL_REQUESTS >= _TOTAL_BUDGET:
             errors.append(

@@ -13,6 +13,8 @@ class VisionProviderFallbackTests(unittest.TestCase):
     def setUp(self):
         vision_provider._TOTAL_REQUESTS = 0
         vision_provider._OPENROUTER_REQUESTS = 0
+        vision_provider._CACHE_HITS = 0
+        vision_provider._CACHE_MISSES = 0
         vision_provider._DISABLED_PROVIDERS.clear()
         self.schema = {
             "type": "object",
@@ -117,6 +119,9 @@ class VisionProviderFallbackTests(unittest.TestCase):
         self.assertEqual(first, second)
         openrouter.assert_called_once()
         gemini.assert_not_called()
+        usage = vision_provider.provider_usage()
+        self.assertEqual(usage["cache_hits"], 1)
+        self.assertEqual(usage["cache_misses"], 1)
 
 
 class OpenRouterHTTPResponse:

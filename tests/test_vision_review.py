@@ -46,6 +46,67 @@ class VisionReviewTests(unittest.TestCase):
         self.assertEqual(result["criteria"]["departure"], 2)
         self.assertEqual(result["criteria"]["approach"], 1)
 
+    def test_null_risk_reward_evidence_is_normalized_without_inventing_a_score(self):
+        keys = ("departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach")
+        candidate = {
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree",
+            "criteria": {
+                "departure": 2, "risk_reward": None, "multi_timeframe": None,
+                "visits": None, "duration": None, "approach": 1,
+            },
+            "criterion_evidence": {
+                "departure": "Steep departure is visible.", "risk_reward": None,
+                "multi_timeframe": None, "visits": "", "duration": None,
+                "approach": "Impulsive return is visible.",
+            },
+            "criterion_unknown_reason": {
+                "departure": "", "risk_reward": "Entry, stop and opposing target are not visible.",
+                "multi_timeframe": "No aligned frames are visible.", "visits": "History unavailable.",
+                "duration": "Duration unavailable.", "approach": "",
+            },
+            "evidence": "Chart evidence.", "unknown_reason": "",
+        }
+        result = validate_visual_result(candidate)
+        self.assertIsNone(result["criteria"]["risk_reward"])
+        self.assertEqual(result["criterion_evidence"]["risk_reward"], "")
+        self.assertEqual(
+            result["criterion_unknown_reason"]["risk_reward"],
+            "Entry, stop and opposing target are not visible.",
+        )
+        self.assertIsNone(result["criteria"]["multi_timeframe"])
+        self.assertEqual(result["criterion_evidence"]["multi_timeframe"], "")
+        self.assertEqual(result["criteria"]["departure"], 2)
+        self.assertEqual(result["criteria"]["approach"], 1)
+
+    def test_non_null_criterion_score_with_null_evidence_is_downgraded_to_unknown(self):
+        keys = ("departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach")
+        result = validate_visual_result({
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree",
+            "criteria": {
+                "departure": 2, "risk_reward": 2, "multi_timeframe": None,
+                "visits": None, "duration": None, "approach": 1,
+            },
+            "criterion_evidence": {
+                "departure": "Steep departure is visible.", "risk_reward": None,
+                "multi_timeframe": None, "visits": None, "duration": None,
+                "approach": "Impulsive return is visible.",
+            },
+            "criterion_unknown_reason": {
+                "departure": "", "risk_reward": "Required R:R evidence is unavailable.",
+                "multi_timeframe": "No aligned frames are visible.", "visits": "History unavailable.",
+                "duration": "Duration unavailable.", "approach": "",
+            },
+            "evidence": "Chart evidence.", "unknown_reason": "",
+        })
+        self.assertIsNone(result["criteria"]["risk_reward"])
+        self.assertEqual(result["criterion_evidence"]["risk_reward"], "")
+        self.assertEqual(
+            result["criterion_unknown_reason"]["risk_reward"],
+            "Required R:R evidence is unavailable.",
+        )
+
     def test_uncertain_visuals_are_preserved(self):
         result = validate_visual_result({
             "departure": "uncertain", "approach": "uncertain",

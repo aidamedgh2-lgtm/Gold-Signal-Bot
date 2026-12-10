@@ -237,6 +237,60 @@ class VisionReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly the six"):
             validate_visual_result(full)
 
+    def test_partial_criterion_evidence_and_unknown_maps_are_completed_safely(self):
+        keys = ("departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach")
+        candidate = {
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree",
+            "criteria": {
+                "departure": 2, "risk_reward": None, "multi_timeframe": 1,
+                "visits": None, "duration": None, "approach": 1,
+            },
+            "criterion_evidence": {
+                "departure": "Steep departure is visible.",
+                "multi_timeframe": "Two aligned frames are visible.",
+                "approach": "Impulsive return is visible.",
+            },
+            "criterion_unknown_reason": {
+                "departure": "", "multi_timeframe": "", "approach": "",
+            },
+            "evidence": "Chart evidence.", "unknown_reason": "",
+        }
+        result = validate_visual_result(candidate)
+        self.assertEqual(set(result["criterion_evidence"]), set(keys))
+        self.assertEqual(set(result["criterion_unknown_reason"]), set(keys))
+        self.assertEqual(result["criterion_evidence"]["risk_reward"], "")
+        self.assertEqual(result["criterion_unknown_reason"]["risk_reward"],
+                         "Required visual evidence is absent or insufficient; criterion left unknown.")
+        self.assertEqual(result["criterion_unknown_reason"]["visits"],
+                         "Required visual evidence is absent or insufficient; criterion left unknown.")
+        self.assertEqual(result["criterion_unknown_reason"]["departure"], "")
+        self.assertEqual(result["criteria"]["departure"], 2)
+        self.assertEqual(result["criteria"]["multi_timeframe"], 1)
+        self.assertIsNone(result["criteria"]["risk_reward"])
+        self.assertIsNone(result["criteria"]["visits"])
+
+    def test_partial_criterion_maps_reject_unexpected_keys_and_invalid_value_types(self):
+        base = {
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree",
+            "criteria": {
+                "departure": 2, "risk_reward": None, "multi_timeframe": None,
+                "visits": None, "duration": None, "approach": 1,
+            },
+            "criterion_evidence": {"departure": "Visible.", "approach": "Visible."},
+            "criterion_unknown_reason": {"risk_reward": "Target unavailable."},
+            "evidence": "Chart evidence.", "unknown_reason": "",
+        }
+        unexpected = dict(base)
+        unexpected["criterion_evidence"] = dict(base["criterion_evidence"], mystery="not allowed")
+        with self.assertRaisesRegex(ValueError, "unexpected criterion keys"):
+            validate_visual_result(unexpected)
+        invalid_type = dict(base)
+        invalid_type["criterion_unknown_reason"] = {"risk_reward": ["not text"]}
+        with self.assertRaisesRegex(ValueError, "criterion_unknown_reason.risk_reward must be text"):
+            validate_visual_result(invalid_type)
+
     def test_criterion_value_must_be_integer_or_null_and_never_coerced(self):
         keys = ("departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach")
         result = {

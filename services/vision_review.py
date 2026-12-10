@@ -411,16 +411,36 @@ def validate_visual_result(result):
         raise ValueError("criteria, criterion_evidence, and criterion_unknown_reason must be supplied together")
     if all(supplied_maps):
         raw_criteria, raw_evidence, raw_unknown = (result[field] for field in map_fields)
-        for field, value in zip(map_fields, (raw_criteria, raw_evidence, raw_unknown)):
+        if not isinstance(raw_criteria, dict):
+            raise ValueError("criteria must be a JSON object")
+        if set(raw_criteria) != set(names):
+            raise ValueError("criteria must contain exactly the six PDF criterion keys")
+        for field, value in (("criterion_evidence", raw_evidence),
+                             ("criterion_unknown_reason", raw_unknown)):
             if not isinstance(value, dict):
                 raise ValueError(f"{field} must be a JSON object")
-            if set(value) != set(names):
-                raise ValueError(f"{field} must contain exactly the six PDF criterion keys")
+            unexpected = set(value) - set(names)
+            if unexpected:
+                raise ValueError(
+                    f"{field} contains unexpected criterion keys: {sorted(unexpected)}"
+                )
         for name in names:
+            # Missing evidence is deliberately empty: a numeric score without
+            # criterion-specific evidence is downgraded to unknown below.
+            if name not in raw_evidence:
+                raw_evidence[name] = ""
             if raw_evidence[name] is None:
                 raw_evidence[name] = ""
             elif not isinstance(raw_evidence[name], str):
                 raise ValueError(f"criterion_evidence.{name} must be text or null")
+
+            # Missing/empty rationale is safe only for an unknown criterion;
+            # scored criteria must not acquire an invented explanation.
+            if name not in raw_unknown:
+                raw_unknown[name] = (
+                    "Required visual evidence is absent or insufficient; criterion left unknown."
+                    if raw_criteria[name] is None else ""
+                )
             if raw_unknown[name] is None:
                 raw_unknown[name] = ""
             elif not isinstance(raw_unknown[name], str):

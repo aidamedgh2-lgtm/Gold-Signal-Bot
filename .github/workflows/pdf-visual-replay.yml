@@ -54,6 +54,11 @@ on:
         required: true
         default: false
         type: boolean
+      require_independent_review:
+        description: "Require an independent second visual review; false is historical-only and is labelled single_model_historical_backtest"
+        required: true
+        default: true
+        type: boolean
 
 concurrency:
   group: pdf-visual-replay-${{ github.ref }}
@@ -127,6 +132,8 @@ jobs:
           GEMINI_CACHE_DIR: .cache/gemini-vision
           VISION_CACHE_BYPASS: ${{ inputs.vision_cache_bypass == true && '1' || '0' }}
           REPLAY_SAMPLE_CHECKPOINT_INDICES: ${{ inputs.sample_checkpoint_indices }}
+          REPLAY_RUN_MODE: ${{ inputs.run_mode || 'historical' }}
+          REQUIRE_INDEPENDENT_REVIEW: ${{ inputs.require_independent_review != false && '1' || '0' }}
           GEMINI_MAX_REQUESTS: "250"
           OPENROUTER_MAX_REQUESTS: "100"
           OPENROUTER_FALLBACK_MODEL: openrouter/free

@@ -47,7 +47,7 @@ class VisionProviderFallbackTests(unittest.TestCase):
         )
         self.assertEqual(result["_vision_model"], "gemini-3.8-flash")
         self.assertEqual(
-            vision_provider.provider_usage()["gemini_model_requests"],
+            vision_provider._GEMINI_MODEL_REQUESTS,
             {"gemini-3.8-flash": 1},
         )
 

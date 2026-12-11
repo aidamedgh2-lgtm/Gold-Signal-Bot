@@ -75,7 +75,7 @@ class SecondPassReviewTests(unittest.TestCase):
         )
         self.assertFalse(result["review_independent"])
         self.assertEqual(result["review_route"], "unavailable")
-        self.assertIn("review_provider_was_not_independent", result["error"])
+        self.assertIn("review_model_matches_detector_model", result["error"])
 
     @patch("services.second_pass_review.assess_candidate")
     def test_same_model_result_is_rejected(self, mocked):

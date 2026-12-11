@@ -252,6 +252,33 @@ class OpenRouterVisionRequestTests(unittest.TestCase):
                     "nvidia/nemotron-3.5-super-vl:free",
                 )
 
+    def test_missing_criterion_evidence_keys_are_allowed_by_provider_schema(self):
+        payload = {
+            "choices": [{
+                "message": {"content": json.dumps({
+                    "criteria": {"departure": 2},
+                    "criterion_evidence": {"departure": "Visible"},
+                })},
+                "finish_reason": "stop",
+            }],
+        }
+        schema = {"type": "object", "required": ["criteria", "criterion_evidence"],
+                  "properties": {
+                      "criteria": {"type": "object", "required": ["departure"],
+                                   "properties": {"departure": {"type": "integer"}}},
+                      "criterion_evidence": {"type": "object",
+                          "required": ["departure", "risk_reward", "visits"],
+                          "properties": {"departure": {"type": "string"},
+                                         "risk_reward": {"type": "string"},
+                                         "visits": {"type": "string"}}},
+                  }}
+        with patch("services.vision_provider.urllib.request.urlopen",
+                   return_value=OpenRouterHTTPResponse(payload)):
+            result = vision_provider._generate_openrouter_json(
+                "inspect", b"png", schema, "router-key", "google/gemma-3-27b-it:free"
+            )
+        self.assertEqual(result["criterion_evidence"], {"departure": "Visible"})
+
     def test_missing_required_nested_json_fields_are_rejected(self):
         payload = {
             "choices": [{

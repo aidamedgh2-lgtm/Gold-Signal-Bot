@@ -131,7 +131,7 @@ def diagnose_mtf_candidate_pairs(parent_tf: str, parent_zone: Mapping,
                 reason = "direction_mismatch"
             elif candidate.get("status") not in (None, "VISUAL_REVIEW_AGREED",
                     "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED",
-                    "GEMINI_SINGLE_PROVIDER_ACCEPTED"):
+                    "GEMINI_SINGLE_PROVIDER_ACCEPTED", "SINGLE_MODEL_HISTORICAL_ACCEPTED"):
                 reason = "candidate_status_not_accepted"
             elif candidate.get("departure", candidate.get("detector_departure")) not in (
                     "sharp", "diagonal", None):
@@ -197,7 +197,7 @@ def matching_lower_timeframes(parent_tf: str, parent_zone: Mapping,
         for candidate in rows:
             if candidate.get("direction") != direction:
                 continue
-            if candidate.get("status") not in (None, "VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED"):
+            if candidate.get("status") not in (None, "VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED", "SINGLE_MODEL_HISTORICAL_ACCEPTED"):
                 continue
             candidate_departure = candidate.get("departure", candidate.get("detector_departure"))
             if candidate_departure not in ("sharp", "diagonal"):

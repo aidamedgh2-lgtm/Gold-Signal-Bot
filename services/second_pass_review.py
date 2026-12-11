@@ -18,7 +18,7 @@ def assess_candidate_second_pass(
     openrouter_model="nvidia/nemotron-3.5-super-vl:free",
     groq_api_key=None,
     m15_bars=None,
-    gemini_review_model="gemini-3.8-flash",
+    gemini_review_model="gemini-3.5-flash",
 ):
     """Prefer Groq, then OpenRouter; use a distinct Gemini model only as last resort."""
     detector_provider = str(

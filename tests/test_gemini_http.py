@@ -174,6 +174,17 @@ class GeminiClientTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "invalid JSON"):
                 generate_json("prompt", b"image", {"type": "object"}, "key", "model")
 
+    def test_retries_read_timeout_then_succeeds(self):
+        success = {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]}
+        with patch(
+            "services.gemini_http.urllib.request.urlopen",
+            side_effect=[TimeoutError("read timed out"), FakeResponse(success)],
+        ) as mocked, patch("services.gemini_http.time.sleep") as sleeper:
+            result = generate_json("timeout retry", b"png", {"type": "object"}, "key", "model")
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(mocked.call_count, 2)
+        sleeper.assert_called_once_with(1)
+
     def test_retries_transient_503_but_does_not_retry_quota_errors(self):
         unavailable = urllib.error.HTTPError(
             "https://generativelanguage.googleapis.com", 503, "Unavailable",

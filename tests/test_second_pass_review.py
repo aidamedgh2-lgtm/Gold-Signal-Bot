@@ -98,13 +98,13 @@ class SecondPassReviewTests(unittest.TestCase):
             {
                 "departure": "sharp", "approach": "fast",
                 "zone_readability": "clear", "zone_boundary_agreement": "agree",
-                "vision_provider": "gemini", "vision_model": "gemini-3.8-flash",
+                "vision_provider": "gemini", "vision_model": "gemini-3.5-flash",
             },
         ]
         result = assess_candidate_second_pass(
             self.bars, self.zone, gemini_api_key="same-gemini-key",
             gemini_model="gemini-3.5-flash-lite",
-            gemini_review_model="gemini-3.8-flash",
+            gemini_review_model="gemini-3.5-flash",
             groq_api_key="groq-key", openrouter_api_key="router-key",
             openrouter_model="google/gemma-3-27b-it:free",
         )
@@ -114,13 +114,13 @@ class SecondPassReviewTests(unittest.TestCase):
         self.assertEqual([a["provider"] for a in result["review_attempts"]],
                          ["groq", "openrouter", "gemini"])
         self.assertEqual([a["model"] for a in result["review_attempts"]],
-                         ["qwen/qwen3.8-27b", "google/gemma-3-27b-it:free", "gemini-3.8-flash"])
+                         ["qwen/qwen3.8-27b", "google/gemma-3-27b-it:free", "gemini-3.5-flash"])
         self.assertEqual([a["status"] for a in result["review_attempts"]],
                          ["failed", "failed", "success"])
         self.assertEqual(mocked.call_count, 3)
         final_args, final_kwargs = mocked.call_args_list[2]
         self.assertEqual(final_args[2], "same-gemini-key")
-        self.assertEqual(final_args[3], "gemini-3.8-flash")
+        self.assertEqual(final_args[3], "gemini-3.5-flash")
         self.assertIsNone(final_kwargs.get("openrouter_api_key"))
         self.assertIsNone(final_kwargs.get("groq_api_key"))
 
@@ -148,12 +148,12 @@ class SecondPassReviewTests(unittest.TestCase):
         result = assess_candidate_second_pass(
             self.bars, self.zone, gemini_api_key="g",
             groq_api_key="groq-key", openrouter_api_key="router-key",
-            gemini_review_model="gemini-3.8-flash",
+            gemini_review_model="gemini-3.5-flash",
         )
         self.assertFalse(result["review_independent"])
         self.assertEqual(mocked.call_count, 3)
         self.assertEqual(result["review_attempts"][-1]["provider"], "gemini")
-        self.assertEqual(result["review_attempts"][-1]["model"], "gemini-3.8-flash")
+        self.assertEqual(result["review_attempts"][-1]["model"], "gemini-3.5-flash")
         self.assertIn("250 of 250", result["review_attempts"][-1]["error"])
 
     def test_unavailable_review_helper_is_fail_closed(self):
@@ -174,22 +174,22 @@ class SecondPassReviewTests(unittest.TestCase):
         mocked.return_value = {
             "departure": "sharp", "approach": "fast",
             "zone_readability": "clear", "zone_boundary_agreement": "agree",
-            "vision_provider": "gemini", "vision_model": "gemini-3.8-flash",
+            "vision_provider": "gemini", "vision_model": "gemini-3.5-flash",
         }
         result = assess_candidate_second_pass(
             self.bars, self.zone, gemini_api_key="g",
             gemini_model="gemini-3.5-flash-lite",
-            gemini_review_model="gemini-3.8-flash",
+            gemini_review_model="gemini-3.5-flash",
         )
         self.assertTrue(result["review_independent"])
         self.assertEqual(result["review_route"], "independent_gemini_last_resort_after_groq_openrouter")
         self.assertEqual(result["review_independence_type"], "different_model_same_provider")
         self.assertEqual(result["review_attempts"], [
-            {"provider": "gemini", "model": "gemini-3.8-flash", "status": "success", "error": ""}
+            {"provider": "gemini", "model": "gemini-3.5-flash", "status": "success", "error": ""}
         ])
         args, kwargs = mocked.call_args
         self.assertEqual(args[2], "g")
-        self.assertEqual(args[3], "gemini-3.8-flash")
+        self.assertEqual(args[3], "gemini-3.5-flash")
         self.assertIsNone(kwargs.get("openrouter_api_key"))
         self.assertIsNone(kwargs.get("groq_api_key"))
 

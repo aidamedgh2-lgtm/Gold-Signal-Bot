@@ -21,6 +21,8 @@ _OPENROUTER_BUDGET = max(1, int(os.environ.get("OPENROUTER_MAX_REQUESTS", "100")
 _CACHE_HITS = 0
 _CACHE_MISSES = 0
 _GEMINI_MODEL_REQUESTS = {}
+# Isolate Gemini health state by model so a reviewer cannot disable the detector.
+_DISABLED_MODELS = set()
 _DISABLED_PROVIDERS = set()
 _OPENROUTER_MODEL_DEFAULT = "nvidia/nemotron-3.5-super-vl:free"
 _OPENROUTER_STICKY_MODEL = None
@@ -39,6 +41,10 @@ def provider_usage():
         "cache_hits": _CACHE_HITS,
         "cache_misses": _CACHE_MISSES,
         "disabled_providers": sorted(_DISABLED_PROVIDERS),
+        "disabled_models": [
+            {"provider": provider, "model": model}
+            for provider, model in sorted(_DISABLED_MODELS)
+        ],
         "openrouter_sticky_model": _OPENROUTER_STICKY_MODEL,
     }
 
@@ -279,6 +285,9 @@ def generate_json_with_fallback(
 
     errors = []
     for provider, model in providers:
+        if provider == "gemini" and (provider, model) in _DISABLED_MODELS:
+            errors.append(f"Gemini model {model}: disabled after daily quota exhaustion")
+            continue
         if provider in _DISABLED_PROVIDERS:
             errors.append(f"{provider}: disabled after quota/rate-limit response")
             continue
@@ -330,7 +339,8 @@ def generate_json_with_fallback(
                 message = str(exc).upper()
                 # Temporary or ambiguous 429s must not permanently disable Gemini.
                 if "GEMINI_QUOTA_EXHAUSTED" in message or "GEMINI_BUDGET_EXHAUSTED" in message:
-                    _DISABLED_PROVIDERS.add("gemini")
+                    # Disable only the exact model that exhausted its quota.
+                    _DISABLED_MODELS.add(("gemini", model))
         else:
             _TOTAL_REQUESTS += 1
             _OPENROUTER_REQUESTS += 1

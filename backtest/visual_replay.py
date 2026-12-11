@@ -39,7 +39,7 @@ REVIEW_MODEL = os.environ.get("GEMINI_VISION_REVIEW_MODEL", MODEL)
 OPENROUTER_MODEL = os.environ.get("OPENROUTER_VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free")
 # Dedicated independent reviewer model, separate from the detector model.
 OPENROUTER_REVIEW_MODEL = os.environ.get("OPENROUTER_VISION_REVIEW_MODEL", "google/gemma-3-27b-it:free")
-GEMINI_LAST_RESORT_MODEL = os.environ.get("GEMINI_VISION_LAST_RESORT_MODEL", "gemini-3.8-flash").strip()
+GEMINI_LAST_RESORT_MODEL = os.environ.get("GEMINI_VISION_LAST_RESORT_MODEL", "gemini-3.5-flash").strip()
 MTF_TOLERANCE_ALPHA = float(os.environ.get("MTF_TOLERANCE_ALPHA", "0.0"))
 MTF_TOLERANCE_METHOD = os.environ.get("MTF_TOLERANCE_METHOD", "mean").strip().lower()
 SYMBOL = "XAU/USD"

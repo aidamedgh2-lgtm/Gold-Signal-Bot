@@ -18,6 +18,7 @@ class VisionProviderFallbackTests(unittest.TestCase):
         vision_provider._CACHE_HITS = 0
         vision_provider._CACHE_MISSES = 0
         vision_provider._GEMINI_MODEL_REQUESTS.clear()
+        vision_provider._DISABLED_MODELS.clear()
         vision_provider._DISABLED_PROVIDERS.clear()
         self.schema = {
             "type": "object",
@@ -50,6 +51,52 @@ class VisionProviderFallbackTests(unittest.TestCase):
             vision_provider._GEMINI_MODEL_REQUESTS,
             {"gemini-3.8-flash": 1},
         )
+
+    @patch("services.vision_provider.generate_gemini_json")
+    def test_reviewer_quota_disable_is_scoped_to_that_model_not_primary_detector(self, gemini):
+        gemini.side_effect = [
+            RuntimeError("GEMINI_QUOTA_EXHAUSTED: reviewer daily quota exhausted"),
+            {"zones": []},
+        ]
+        with self.assertRaisesRegex(RuntimeError, "All configured vision providers failed"):
+            generate_json_with_fallback(
+                "review chart", b"review image", self.schema,
+                gemini_api_key="shared-key", gemini_model="gemini-3.5-flash",
+            )
+        self.assertIn(("gemini", "gemini-3.5-flash"), vision_provider._DISABLED_MODELS)
+        self.assertNotIn(("gemini", "gemini-3.5-flash-lite"), vision_provider._DISABLED_MODELS)
+        self.assertNotIn("gemini", vision_provider._DISABLED_PROVIDERS)
+
+        # The primary detector remains callable with the same API key.
+        result = generate_json_with_fallback(
+            "detect chart", b"detector image", self.schema,
+            gemini_api_key="shared-key", gemini_model="gemini-3.5-flash-lite",
+        )
+        self.assertEqual(result["_vision_provider"], "gemini")
+        self.assertEqual(result["_vision_model"], "gemini-3.5-flash-lite")
+        self.assertEqual(gemini.call_count, 2)
+        self.assertEqual(gemini.call_args_list[0].args[4], "gemini-3.5-flash")
+        self.assertEqual(gemini.call_args_list[1].args[4], "gemini-3.5-flash-lite")
+
+    @patch("services.vision_provider.generate_gemini_json")
+    def test_transient_reviewer_503_does_not_disable_primary_detector(self, gemini):
+        gemini.side_effect = [
+            RuntimeError("Gemini API request failed (HTTP 503): temporarily unavailable"),
+            {"zones": []},
+        ]
+        with self.assertRaisesRegex(RuntimeError, "All configured vision providers failed"):
+            generate_json_with_fallback(
+                "review chart", b"review image", self.schema,
+                gemini_api_key="shared-key", gemini_model="gemini-3.5-flash",
+            )
+        self.assertNotIn("gemini", vision_provider._DISABLED_PROVIDERS)
+        self.assertNotIn(("gemini", "gemini-3.5-flash"), vision_provider._DISABLED_MODELS)
+        result = generate_json_with_fallback(
+            "detect chart", b"detector image", self.schema,
+            gemini_api_key="shared-key", gemini_model="gemini-3.5-flash-lite",
+        )
+        self.assertEqual(result["_vision_model"], "gemini-3.5-flash-lite")
+        self.assertEqual(gemini.call_count, 2)
 
     @patch("services.vision_provider.generate_gemini_json")
     @patch("services.vision_provider._generate_openrouter_json")

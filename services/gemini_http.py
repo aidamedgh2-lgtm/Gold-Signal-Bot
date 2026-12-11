@@ -8,6 +8,7 @@ import hashlib
 from collections import OrderedDict
 import urllib.error
 import urllib.request
+import socket
 import time
 import os
 from pathlib import Path
@@ -194,15 +195,27 @@ def generate_json(prompt, image_bytes, schema, api_key, model, timeout=60, max_o
             if exc.code in {500, 502, 503, 504} and attempt < 2:
                 retry_after = exc.headers.get("Retry-After")
                 try:
-                    delay = float(retry_after) if retry_after else 2 ** (attempt + 1)
+                    delay = float(retry_after) if retry_after else 2 ** attempt
                 except (TypeError, ValueError):
-                    delay = 2 ** (attempt + 1)
-                time.sleep(min(max(delay, 1.0), 8.0))
+                    delay = 2 ** attempt
+                # Short bounded retry: transient reviewer failures never poison
+                # the primary detector or stall the replay for long periods.
+                time.sleep(min(max(delay, 1.0), 3.0))
                 continue
             raise RuntimeError(
                 f"Gemini API request failed (HTTP {exc.code}, {status}): {message}"
             ) from exc
+        except (TimeoutError, socket.timeout) as exc:
+            if attempt < 2:
+                time.sleep(min(2 ** attempt, 3))
+                continue
+            raise RuntimeError(f"Gemini API read timeout after retries: {exc}") from exc
         except urllib.error.URLError as exc:
+            if isinstance(exc.reason, (TimeoutError, socket.timeout)) and attempt < 2:
+                time.sleep(min(2 ** attempt, 3))
+                continue
+            if isinstance(exc.reason, (TimeoutError, socket.timeout)):
+                raise RuntimeError(f"Gemini API read timeout after retries: {exc.reason}") from exc
             raise RuntimeError(f"Gemini API network error: {exc.reason}") from exc
 
     candidates = payload.get("candidates") or []

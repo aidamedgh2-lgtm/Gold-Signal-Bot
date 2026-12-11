@@ -415,15 +415,19 @@ def validate_visual_result(result):
             raise ValueError("criteria must be a JSON object")
         if set(raw_criteria) != set(names):
             raise ValueError("criteria must contain exactly the six PDF criterion keys")
-        for field, value in (("criterion_evidence", raw_evidence),
-                             ("criterion_unknown_reason", raw_unknown)):
-            if not isinstance(value, dict):
-                raise ValueError(f"{field} must be a JSON object")
-            unexpected = set(value) - set(names)
-            if unexpected:
-                raise ValueError(
-                    f"{field} contains unexpected criterion keys: {sorted(unexpected)}"
-                )
+        if not isinstance(raw_evidence, dict):
+            raise ValueError("criterion_evidence must be a JSON object")
+        if not isinstance(raw_unknown, dict):
+            raise ValueError("criterion_unknown_reason must be a JSON object")
+        # Evidence maps are treated as untrusted model metadata: ignore
+        # unrecognized keys and retain only the six canonical PDF criteria.
+        # Missing canonical keys are completed below with empty evidence.
+        raw_evidence = {key: value for key, value in raw_evidence.items() if key in names}
+        unexpected_unknown = set(raw_unknown) - set(names)
+        if unexpected_unknown:
+            raise ValueError(
+                f"criterion_unknown_reason contains unexpected criterion keys: {sorted(unexpected_unknown)}"
+            )
         for name in names:
             # Missing evidence is deliberately empty: a numeric score without
             # criterion-specific evidence is downgraded to unknown below.

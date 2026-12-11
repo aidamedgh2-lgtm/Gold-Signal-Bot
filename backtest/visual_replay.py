@@ -980,7 +980,7 @@ def main():
     error_count = counts.get("ERROR", 0)
     summary = {
         "provider": "Twelve Data",
-        "vision_provider": "Gemini primary with OpenRouter backup failover for both visual detection and visual assessment",
+        "vision_provider": "Gemini primary detector; independent review order: Groq, OpenRouter with openrouter/free fallback, then a distinct Gemini last-resort model",
         "vision_provider_usage": provider_usage(),
         "vision_cache_usage": {
             "cache_hits": provider_usage()["cache_hits"],

@@ -96,8 +96,10 @@ class PdfLiveDryRunTests(unittest.TestCase):
         confirmation = {"confirmed": True, "confirmation_type": "BULLISH_REJECTION_WICK"}
         with tempfile.TemporaryDirectory() as directory:
             state_path = Path(directory) / "pdf_live_state.json"
-            with patch("pdf_live_dry_run.TELEGRAM_STATE_FILE", state_path), \\
-                 patch("pdf_live_dry_run.send_telegram_message") as send:
+            with (
+                patch("pdf_live_dry_run.TELEGRAM_STATE_FILE", state_path),
+                patch("pdf_live_dry_run.send_telegram_message") as send,
+            ):
                 state = load_live_state(state_path)
                 self.assertTrue(notify_zone_once(self.zone, monitor, None, state, enabled=True))
                 self.assertTrue(notify_zone_once(self.zone, market, confirmation, state, enabled=True))

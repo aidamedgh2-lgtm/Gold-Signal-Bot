@@ -120,6 +120,7 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
+          GEMINI_VISION_LAST_RESORT_MODEL: gemini-3.8-flash
           OPENROUTER_VISION_MODEL: nvidia/nemotron-3.5-super-vl:free
           OPENROUTER_VISION_REVIEW_MODEL: google/gemma-3-27b-it:free
           GEMINI_MIN_REQUEST_INTERVAL_SECONDS: "5.2"

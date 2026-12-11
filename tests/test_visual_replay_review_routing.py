@@ -22,6 +22,7 @@ class IndependentReplayReviewTests(unittest.TestCase):
             visual_replay, AI="gemini-key", MODEL="gemini-vision",
             GROQ_AI="groq-key", OPENROUTER_AI="openrouter-key",
             OPENROUTER_REVIEW_MODEL="google/gemma-3-27b-it:free",
+            GEMINI_LAST_RESORT_MODEL="gemini-3.8-flash",
         ):
             result = visual_replay.review_candidate_independently(self.bars, self.zone)
         self.assertTrue(result["review_independent"])
@@ -29,6 +30,7 @@ class IndependentReplayReviewTests(unittest.TestCase):
         self.assertEqual(kwargs["groq_api_key"], "groq-key")
         self.assertEqual(kwargs["openrouter_api_key"], "openrouter-key")
         self.assertEqual(kwargs["openrouter_model"], "google/gemma-3-27b-it:free")
+        self.assertEqual(kwargs["gemini_review_model"], "gemini-3.8-flash")
 
     def test_same_provider_cannot_be_accepted_as_independent(self):
         review = {"vision_provider": "gemini", "vision_model": "gemini-3.5-flash-lite",
@@ -41,6 +43,32 @@ class IndependentReplayReviewTests(unittest.TestCase):
                   "review_independent": True, "departure": "sharp",
                   "zone_readability": "clear", "zone_boundary_agreement": "agree"}
         self.assertEqual(visual_replay.classify_visual_review(self.zone, review), "REVIEW_UNAVAILABLE")
+
+    def test_distinct_gemini_model_last_resort_is_independent(self):
+        review = {
+            "vision_provider": "gemini", "vision_model": "gemini-3.8-flash",
+            "review_independent": True,
+            "review_independence_type": "different_model_same_provider",
+            "departure": "sharp", "zone_readability": "clear",
+            "zone_boundary_agreement": "agree",
+        }
+        self.assertEqual(
+            visual_replay.classify_visual_review(self.zone, review),
+            "VISUAL_REVIEW_AGREED",
+        )
+
+    def test_same_gemini_model_is_not_independent_even_with_last_resort_label(self):
+        review = {
+            "vision_provider": "gemini", "vision_model": "gemini-3.5-flash-lite",
+            "review_independent": True,
+            "review_independence_type": "different_model_same_provider",
+            "departure": "sharp", "zone_readability": "clear",
+            "zone_boundary_agreement": "agree",
+        }
+        self.assertEqual(
+            visual_replay.classify_visual_review(self.zone, review),
+            "REVIEW_UNAVAILABLE",
+        )
 
     def test_distinct_independent_provider_can_agree(self):
         review = {"vision_provider": "openrouter", "vision_model": "google/gemma-3-27b-it:free",

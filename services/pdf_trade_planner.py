@@ -71,6 +71,8 @@ def score_pdf_zone(zone: dict[str, Any], opposing_zone: dict[str, Any] | None) -
         ("visit_points", vp, (0, 1, 2)),
         ("approach_points", approach, (0, 1)),
     ):
+        if name == "approach_points" and value is None:
+            continue
         if isinstance(value, bool) or value not in allowed:
             raise ValueError(f"{name} outside PDF scoring scale")
     if isinstance(visits, bool) or not isinstance(visits, int) or visits < 0:
@@ -99,12 +101,28 @@ def score_pdf_zone(zone: dict[str, Any], opposing_zone: dict[str, Any] | None) -
         return {"status": "reject", "reason": "risk_reward_below_minimum_1_2",
                 "risk_reward": rr, "entry": entry, "stop": stop, "target": target, "score": None}
     rr_points = 2 if rr >= 3 else 1
-    score = departure + rr_points + mtf + vp + duration_points + approach
+    known_score = departure + rr_points + mtf + vp + duration_points
+    criteria = {
+        "departure": departure, "risk_reward": rr_points, "multi_timeframe": mtf,
+        "visits": vp, "duration": duration_points, "approach": approach,
+    }
+    if approach is None:
+        return {
+            "status": "incomplete",
+            "reason": "approach_unresolved",
+            "score": None,
+            "partial_score": known_score,
+            "criteria": criteria,
+            "entry": entry, "stop": stop, "target": target,
+            "risk_reward": rr, "risk_reward_points": rr_points,
+            "target_levels": targets,
+            "unknown": ["approach"],
+        }
+    score = known_score + approach
     return {
         "status": "eligible" if score >= 9 else "monitor" if score >= 7 else "reject",
         "score": score,
-        "criteria": {"departure": departure, "risk_reward": rr_points, "multi_timeframe": mtf,
-                     "visits": vp, "duration": duration_points, "approach": approach},
+        "criteria": criteria,
         "entry": entry, "stop": stop, "target": target, "risk_reward": rr,
         "target_levels": targets,
         "target_management": {

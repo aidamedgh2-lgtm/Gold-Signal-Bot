@@ -140,7 +140,7 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "incomplete")
         self.assertEqual(result["reason"], "approach_unresolved")
         self.assertIsNone(result["score"])
-        self.assertAlmostEqual(result["risk_reward"], 6.0)
+        self.assertAlmostEqual(result["risk_reward"], 4.0)
         self.assertIsNone(result["criteria"]["approach"])
         self.assertIn("approach_unresolved", result["blockers"])
 

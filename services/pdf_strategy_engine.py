@@ -34,6 +34,12 @@ def _evaluate_pdf_candidate_core(*,zone:Mapping,visual_review:Mapping,timeframe:
     if visual_review.get("zone_readability")!="clear": return {"status":"incomplete","reason":"zone_not_visually_clear","score":None}
     if visual_review.get("departure")!=zone.get("departure"): return {"status":"incomplete","reason":"visual_departure_disagreement","score":None}
     if visual_review.get("departure") in ("sideways","uncertain"): return {"status":"rejected","reason":"non_directional_departure","score":None}
+    approach_resolved = visual_review.get("approach") in ("fast", "diagonal", "sideways")
+    # Preserve the strict-mode fail-closed order. In explicitly labelled
+    # single-model historical mode, continue computing evidenced target/R:R
+    # and other criteria while leaving approach null and trade eligibility blocked.
+    if not approach_resolved and not single_model_historical:
+        return {"status":"incomplete","reason":"approach_unresolved","score":None}
     if not opposing_zone: return {"status":"incomplete","reason":"prior_opposing_destination_missing","score":None}
     if stop_buffer is None:
         return {"status":"incomplete","reason":"positive_stop_buffer_missing","score":None}
@@ -78,6 +84,8 @@ def _evaluate_pdf_candidate_core(*,zone:Mapping,visual_review:Mapping,timeframe:
           "duration_d1":duration["d1_count"],"duration_h4":duration["h4_count"],
           "planned_entry":proximal_entry,"planned_stop":stop}
         plan=score_pdf_zone(inputs,opposing_zone)
+        if not approach_resolved and plan.get("status") == "incomplete":
+            plan.setdefault("reason", "approach_unresolved")
         result={**plan,"timeframe":timeframe,"zone":{"low":low,"high":high,"direction":zone["direction"],"origin_start":zone["origin_start"],"origin_end":zone.get("origin_end",zone["origin_start"]),"origin_end_close":origin_close},
           "visual_review":dict(visual_review),"confirmation":dict(confirmation or {}),"stop_buffer":buffer_value,
           "mtf":mtf,"visits":visits,"duration":duration,"criteria_source":"unchanged six-criterion PDF rubric"}

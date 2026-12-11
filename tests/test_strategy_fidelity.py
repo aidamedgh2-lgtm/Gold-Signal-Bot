@@ -305,6 +305,27 @@ class FidelityTests(unittest.TestCase):
         self.assertEqual(result["aligned_timeframes"], ["H4", "H1", "M15"])
         self.assertEqual(result["points"], 2)
 
+    def test_single_model_historical_zones_can_participate_in_mtf_matching(self):
+        parent = {
+            "low": 100.0, "high": 102.0, "direction": "DEMAND",
+            "departure": "sharp", "reference_candle_range": 2.0,
+        }
+        candidates = {
+            "H1": [{
+                "low": 100.5, "high": 101.5, "direction": "DEMAND",
+                "departure": "sharp", "status": "SINGLE_MODEL_HISTORICAL_ACCEPTED",
+                "reference_candle_range": 1.0,
+            }],
+            "M15": [{
+                "low": 100.8, "high": 101.2, "direction": "DEMAND",
+                "departure": "sharp", "status": "SINGLE_MODEL_HISTORICAL_ACCEPTED",
+                "reference_candle_range": 0.5,
+            }],
+        }
+        result = matching_lower_timeframes("H4", parent, candidates)
+        self.assertEqual(result["aligned_timeframes"], ["H4", "H1", "M15"])
+        self.assertEqual(result["points"], 2)
+
     def test_agreed_unresolved_departure_zone_can_align_without_scoring_parent_departure(self):
         parent = {"direction": "DEMAND", "low": 100.0, "high": 110.0,
                   "departure": "sharp", "status": "VISUAL_REVIEW_AGREED"}

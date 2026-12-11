@@ -84,5 +84,25 @@ class PdfLiveDryRunTests(unittest.TestCase):
             self.assertIn(expected, message)
 
 
+    def test_monitor_notification_can_upgrade_once_to_confirmed_market_signal(self):
+        monitor = {"status": "incomplete", "score": 8, "timeframe": "H1"}
+        market = {
+            "status": "monitor", "score": 8, "order_type": "MARKET_BUY",
+            "entry": 100.5, "stop": 99.5, "target": 103.0,
+            "execution_risk_reward": 2.5, "timeframe": "H1",
+        }
+        confirmation = {"confirmed": True, "confirmation_type": "BULLISH_REJECTION_WICK"}
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "pdf_live_state.json"
+            with patch("pdf_live_dry_run.TELEGRAM_STATE_FILE", state_path), \\
+                 patch("pdf_live_dry_run.send_telegram_message") as send:
+                state = load_live_state(state_path)
+                self.assertTrue(notify_zone_once(self.zone, monitor, None, state, enabled=True))
+                self.assertTrue(notify_zone_once(self.zone, market, confirmation, state, enabled=True))
+                self.assertEqual(send.call_count, 2)
+                saved = json.loads(state_path.read_text(encoding="utf-8"))
+                self.assertEqual(next(iter(saved["zones"].values()))["status"], "market_sent")
+
+
 if __name__ == "__main__":
     unittest.main()

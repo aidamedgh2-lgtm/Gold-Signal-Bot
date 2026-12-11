@@ -139,9 +139,13 @@ class PdfReplayExecutionTests(unittest.TestCase):
         prior_target = dict(records[2])
         prior_target["status"] = "SINGLE_MODEL_HISTORICAL_ACCEPTED"
         prior_target["review_independent"] = False
+        future = self.m15 + [
+            {"time":"2026-01-03 13:15:00","open":102.0,"high":103.0,"low":100.5,"close":101.5},
+            {"time":"2026-01-03 13:30:00","open":101.5,"high":109.5,"low":101.0,"close":109.0},
+        ]
         outcomes = evaluate_replay_checkpoint(
             records=records[:2], closed_bars_by_tf=self.closed,
-            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            future_m15_bars=future, checkpoint_time=self.checkpoint,
             tick_size=0.01, cost_per_side=0,
             target_policy="first_reached_opposing_zone",
             historical_candidate_records=[prior_target],

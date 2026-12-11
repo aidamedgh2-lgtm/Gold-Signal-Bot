@@ -155,7 +155,9 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
                 global _TOTAL_REQUESTS, _OPENROUTER_REQUESTS
                 if (_OPENROUTER_REQUESTS >= _OPENROUTER_BUDGET
                         or _TOTAL_REQUESTS >= _TOTAL_BUDGET):
-                    break
+                    raise RuntimeError(
+                        "OpenRouter HTTP 503 retry skipped: request budget exhausted"
+                    ) from exc
                 _OPENROUTER_REQUESTS += 1
                 _TOTAL_REQUESTS += 1
                 retry_after = None

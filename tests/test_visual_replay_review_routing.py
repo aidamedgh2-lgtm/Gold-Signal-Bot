@@ -81,11 +81,13 @@ class IndependentReplayReviewTests(unittest.TestCase):
         details = visual_replay.build_review_policy([
             {"review_route": "independent_openrouter_fallback_after_groq",
              "review_independent": True,
+             "review_independence_type": "different_provider",
              "review_attempts": [
                  {"provider": "groq", "status": "failed", "error": "HTTP 403 1010"},
                  {"provider": "openrouter", "status": "success", "error": ""},
              ]},
             {"review_route": "unavailable", "review_independent": False,
+             "review_independence_type": "unknown",
              "review_attempts": [
                  {"provider": "groq", "status": "failed", "error": "HTTP 429"},
                  {"provider": "openrouter", "status": "failed", "error": "timeout"},
@@ -94,6 +96,8 @@ class IndependentReplayReviewTests(unittest.TestCase):
         self.assertEqual(details["status"], "independent_review_partially_completed")
         self.assertEqual(details["independent_reviews"], 1)
         self.assertEqual(details["attempts_by_provider"], {"groq": 2, "openrouter": 2})
+        self.assertEqual(details["independence_type_counts"],
+                         {"different_provider": 1, "unknown": 1})
         self.assertIn("automatic OpenRouter fallback", details["policy"])
         self.assertEqual(len(details["fallback_failures"]), 3)
 

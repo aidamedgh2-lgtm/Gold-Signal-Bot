@@ -78,7 +78,7 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
             "direction": candidate.get("direction"),
             "status": candidate.get("status"),
         }
-        accepted_statuses = ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+        accepted_statuses = ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED", "SINGLE_MODEL_HISTORICAL_ACCEPTED")
         if candidate.get("status") not in accepted_statuses:
             record("candidate_rejected", reason="status_not_accepted", **identity)
             continue
@@ -210,7 +210,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
 
     candidates_by_tf: dict[str, list[Mapping]] = {}
     for row in records:
-        if row.get("status") in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED") and row.get("direction") in ("DEMAND", "SUPPLY"):
+        if row.get("status") in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED", "SINGLE_MODEL_HISTORICAL_ACCEPTED") and row.get("direction") in ("DEMAND", "SUPPLY"):
             candidates_by_tf.setdefault(str(row["tf"]), []).append(row)
 
     current_candidates = [row for rows in candidates_by_tf.values() for row in rows]

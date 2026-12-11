@@ -113,7 +113,8 @@ def zone_identifier(zone: Mapping) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def load_live_state(path: Path = TELEGRAM_STATE_FILE) -> dict:
+def load_live_state(path: Path | None = None) -> dict:
+    path = path or TELEGRAM_STATE_FILE
     if not path.exists():
         return {"version": 1, "zones": {}}
     try:
@@ -126,7 +127,8 @@ def load_live_state(path: Path = TELEGRAM_STATE_FILE) -> dict:
     return state
 
 
-def save_live_state(state: dict, path: Path = TELEGRAM_STATE_FILE) -> None:
+def save_live_state(state: dict, path: Path | None = None) -> None:
+    path = path or TELEGRAM_STATE_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")

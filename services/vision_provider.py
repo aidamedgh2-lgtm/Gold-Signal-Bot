@@ -15,7 +15,7 @@ from pathlib import Path
 from services.gemini_http import generate_json as generate_gemini_json, request_usage
 
 _TOTAL_REQUESTS = 0
-_TOTAL_BUDGET = max(1, int(os.environ.get("VISION_MAX_TOTAL_REQUESTS", "280")))
+_TOTAL_BUDGET = max(1, int(os.environ.get("VISION_MAX_TOTAL_REQUESTS", "350")))
 _OPENROUTER_REQUESTS = 0
 _OPENROUTER_BUDGET = max(1, int(os.environ.get("OPENROUTER_MAX_REQUESTS", "100")))
 _CACHE_HITS = 0

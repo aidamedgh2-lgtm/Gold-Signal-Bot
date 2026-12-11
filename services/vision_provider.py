@@ -20,6 +20,7 @@ _OPENROUTER_REQUESTS = 0
 _OPENROUTER_BUDGET = max(1, int(os.environ.get("OPENROUTER_MAX_REQUESTS", "100")))
 _CACHE_HITS = 0
 _CACHE_MISSES = 0
+_GEMINI_MODEL_REQUESTS = {}
 _DISABLED_PROVIDERS = set()
 _OPENROUTER_MODEL_DEFAULT = "nvidia/nemotron-3.5-super-vl:free"
 _OPENROUTER_STICKY_MODEL = None
@@ -30,6 +31,9 @@ def provider_usage():
         "total_uncached_requests": _TOTAL_REQUESTS,
         "total_request_budget": _TOTAL_BUDGET,
         "gemini_attempts": request_usage()["requests"],
+        "gemini_request_budget": request_usage()["budget"],
+        "gemini_remaining_requests": request_usage()["remaining"],
+        "gemini_model_requests": dict(sorted(_GEMINI_MODEL_REQUESTS.items())),
         "openrouter_attempts": _OPENROUTER_REQUESTS,
         "openrouter_request_budget": _OPENROUTER_BUDGET,
         "cache_hits": _CACHE_HITS,
@@ -311,6 +315,8 @@ def generate_json_with_fallback(
                 )
                 used = request_usage()["requests"] - before
                 _TOTAL_REQUESTS += max(0, used)
+                if used:
+                    _GEMINI_MODEL_REQUESTS[model] = _GEMINI_MODEL_REQUESTS.get(model, 0) + used
                 result["_vision_provider"] = "gemini"
                 result["_vision_model"] = gemini_model
                 _cache_put(key, result)
@@ -318,6 +324,8 @@ def generate_json_with_fallback(
             except Exception as exc:
                 used = request_usage()["requests"] - before
                 _TOTAL_REQUESTS += max(0, used)
+                if used:
+                    _GEMINI_MODEL_REQUESTS[model] = _GEMINI_MODEL_REQUESTS.get(model, 0) + used
                 errors.append("Gemini: " + str(exc)[:500])
                 message = str(exc).upper()
                 # Temporary or ambiguous 429s must not permanently disable Gemini.

@@ -131,22 +131,55 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
         },
         method="POST",
     )
+    max_503_retries = max(0, min(3, int(os.environ.get("OPENROUTER_503_MAX_RETRIES", "2"))))
+    configured_delays = os.environ.get("OPENROUTER_503_RETRY_DELAYS_SECONDS", "2,5,10")
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
+        retry_delays = [max(0.0, min(10.0, float(value.strip())))
+                        for value in configured_delays.split(",") if value.strip()]
+    except ValueError:
+        retry_delays = [2.0, 5.0, 10.0]
+    if not retry_delays:
+        retry_delays = [2.0, 5.0, 10.0]
+
+    for attempt in range(max_503_retries + 1):
         try:
-            error = json.loads(detail).get("error", {})
-            message = error.get("message") or detail[:400]
-            code = error.get("code") or error.get("type") or ""
-        except (ValueError, AttributeError):
-            message, code = detail[:400] or str(exc), ""
-        raise RuntimeError(
-            f"OpenRouter API request failed (HTTP {exc.code}, {code}): {message}"
-        ) from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"OpenRouter API network error: {exc.reason}") from exc
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            if exc.code == 503 and attempt < max_503_retries:
+                # A 503 is transient provider capacity/service unavailability,
+                # not evidence that the OpenRouter credential or provider is
+                # permanently unusable. Retry briefly without disabling it.
+                global _TOTAL_REQUESTS, _OPENROUTER_REQUESTS
+                if (_OPENROUTER_REQUESTS >= _OPENROUTER_BUDGET
+                        or _TOTAL_REQUESTS >= _TOTAL_BUDGET):
+                    break
+                _OPENROUTER_REQUESTS += 1
+                _TOTAL_REQUESTS += 1
+                retry_after = None
+                if exc.headers is not None:
+                    retry_after = exc.headers.get("Retry-After")
+                try:
+                    delay = float(retry_after) if retry_after is not None else retry_delays[min(attempt, len(retry_delays) - 1)]
+                except (TypeError, ValueError):
+                    delay = retry_delays[min(attempt, len(retry_delays) - 1)]
+                time.sleep(max(0.0, min(10.0, delay)))
+                continue
+            try:
+                error = json.loads(detail).get("error", {})
+                message = error.get("message") or detail[:400]
+                code = error.get("code") or error.get("type") or ""
+            except (ValueError, AttributeError):
+                message, code = detail[:400] or str(exc), ""
+            raise RuntimeError(
+                f"OpenRouter API request failed (HTTP {exc.code}, {code}): {message}"
+            ) from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError(f"OpenRouter API network error: {exc.reason}") from exc
+    else:
+        raise RuntimeError("OpenRouter retry loop ended without a response")
 
     choices = payload.get("choices") or []
     if not choices:

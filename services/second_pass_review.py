@@ -1,8 +1,8 @@
-"""Independent second-pass visual assessment using the other configured provider.
+"""Independent second-pass visual assessment with a bounded last-resort model fallback.
 
-A detector result is reviewed only by a different vision provider. There is no
-same-provider fallback: if an independent reviewer is unavailable, the candidate
-remains unverified and the strategy engine must fail closed.
+Gemini detections are reviewed by Groq, then OpenRouter, then (only if both fail)
+a distinct Gemini model. The same-provider last resort is explicitly identified
+as model-level independence and must never reuse the detector model.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ def assess_candidate_second_pass(
     m15_bars=None,
     gemini_review_model="gemini-3.8-flash",
 ):
-    """Use a different provider; Groq failure automatically falls through to OpenRouter."""
+    """Prefer Groq, then OpenRouter; use a distinct Gemini model only as last resort."""
     detector_provider = str(
         zone.get("detector_provider") or zone.get("vision_provider") or ""
     ).strip().lower()

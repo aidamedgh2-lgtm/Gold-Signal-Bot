@@ -57,8 +57,10 @@ class PdfLiveDryRunTests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as directory:
             state_path = Path(directory) / "pdf_live_state.json"
-            with patch("pdf_live_dry_run.TELEGRAM_STATE_FILE", state_path), \
-                 patch("pdf_live_dry_run.send_telegram_message") as send:
+            with (
+                patch("pdf_live_dry_run.TELEGRAM_STATE_FILE", state_path),
+                patch("pdf_live_dry_run.send_telegram_message") as send,
+            ):
                 state = load_live_state(state_path)
                 self.assertTrue(notify_zone_once(self.zone, result, None, state, enabled=True))
                 self.assertFalse(notify_zone_once(self.zone, result, None, state, enabled=True))

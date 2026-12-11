@@ -87,7 +87,10 @@ def _validate_required_schema_fields(value, schema, path="$"):
         return
     if not isinstance(value, dict):
         raise RuntimeError(f"OpenRouter JSON schema mismatch at {path}: expected object")
-    missing = [key for key in schema.get("required", []) if key not in value]
+    # Criterion evidence is sparse by design: missing criterion-specific
+    # evidence is normalized to empty text by the visual-result validator.
+    required_keys = [] if path.endswith(".criterion_evidence") else schema.get("required", [])
+    missing = [key for key in required_keys if key not in value]
     if missing:
         raise RuntimeError(
             f"OpenRouter JSON missing required fields at {path}: {', '.join(missing)}"

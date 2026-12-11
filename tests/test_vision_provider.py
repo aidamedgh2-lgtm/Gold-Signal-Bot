@@ -17,6 +17,7 @@ class VisionProviderFallbackTests(unittest.TestCase):
         vision_provider._OPENROUTER_REQUESTS = 0
         vision_provider._CACHE_HITS = 0
         vision_provider._CACHE_MISSES = 0
+        vision_provider._GEMINI_MODEL_REQUESTS.clear()
         vision_provider._DISABLED_PROVIDERS.clear()
         self.schema = {
             "type": "object",
@@ -34,6 +35,21 @@ class VisionProviderFallbackTests(unittest.TestCase):
     def tearDown(self):
         self.cache_patch.stop()
         self.temp.cleanup()
+
+    @patch("services.vision_provider.generate_gemini_json")
+    @patch("services.vision_provider.request_usage",
+           side_effect=[{"requests": 0}, {"requests": 1, "budget": 250, "remaining": 249}])
+    def test_gemini_request_usage_is_attributed_to_the_actual_model(self, usage, gemini):
+        gemini.return_value = {"zones": []}
+        result = generate_json_with_fallback(
+            "prompt", b"image", self.schema,
+            gemini_api_key="gemini-key", gemini_model="gemini-3.8-flash",
+        )
+        self.assertEqual(result["_vision_model"], "gemini-3.8-flash")
+        self.assertEqual(
+            vision_provider.provider_usage()["gemini_model_requests"],
+            {"gemini-3.8-flash": 1},
+        )
 
     @patch("services.vision_provider.generate_gemini_json")
     @patch("services.vision_provider._generate_openrouter_json")

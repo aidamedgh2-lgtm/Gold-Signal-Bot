@@ -48,7 +48,10 @@ def score_pdf_zone(zone: dict[str, Any], opposing_zone: dict[str, Any] | None) -
     required = ("direction", "low", "high", "departure_points", "mtf_points",
                 "visit_points", "approach_points", "visits", "duration_d1",
                 "duration_h4", "planned_entry", "planned_stop")
-    missing = [key for key in required if key not in zone or zone[key] is None]
+    missing = [
+        key for key in required
+        if key not in zone or (zone[key] is None and key != "approach_points")
+    ]
     if missing:
         return {"status": "incomplete", "unknown": missing, "score": None}
     direction = zone["direction"]

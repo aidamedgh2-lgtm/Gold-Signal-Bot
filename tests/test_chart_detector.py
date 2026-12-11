@@ -68,6 +68,50 @@ class ChartDetectorTests(unittest.TestCase):
         self.assertEqual(generate.call_args.args[1], b"combined-reference")
 
 
+    @patch("services.chart_detector.compose_pdf_reference", return_value=b"combined-reference")
+    @patch("services.chart_detector._load_reference", return_value="PDF strategy reference")
+    @patch("services.chart_detector.generate_json_with_fallback")
+    @patch("services.chart_detector.render_market_chart")
+    def test_single_model_mode_requests_existing_approach_criterion_in_primary_call(
+            self, render, generate, load_reference, compose):
+        render.return_value = (b"image", CAL)
+        generate.return_value = {"zones": [], "_vision_provider": "gemini"}
+        detect_visual_zones(BARS, "H1", api_key="gemini-key", include_approach=True)
+        prompt = generate.call_args.args[0]
+        schema = generate.call_args.args[2]
+        props = schema["properties"]["zones"]["items"]["properties"]
+        self.assertIn("SINGLE-MODE HISTORICAL APPROACH CLASSIFICATION", prompt)
+        self.assertEqual(
+            props["approach"]["enum"],
+            ["fast", "diagonal", "sideways", "uncertain"],
+        )
+        self.assertIn("approach_evidence", props)
+        self.assertIn("approach", schema["properties"]["zones"]["items"]["required"])
+
+    def test_primary_approach_without_evidence_remains_unknown(self):
+        result = validate_zone_result({"zones": [{
+            "direction": "DEMAND", "bbox": [0.2, 0.3, 0.4, 0.4],
+            "departure": "sharp", "approach": "fast",
+            "approach_evidence": "", "confidence": 0.88,
+            "evidence": "Visible multi-candle demand base before sharp upward departure"
+        }]}, BARS, CAL)
+        self.assertEqual(result[0]["approach"], "uncertain")
+        self.assertEqual(result[0]["approach_evidence"], "")
+
+    def test_primary_approach_with_evidence_is_retained(self):
+        result = validate_zone_result({"zones": [{
+            "direction": "DEMAND", "bbox": [0.2, 0.3, 0.4, 0.4],
+            "departure": "sharp", "approach": "fast",
+            "approach_evidence": "Completed steep return into the source zone",
+            "confidence": 0.88,
+            "evidence": "Visible multi-candle demand base before sharp upward departure"
+        }]}, BARS, CAL)
+        self.assertEqual(result[0]["approach"], "fast")
+        self.assertEqual(
+            result[0]["approach_evidence"],
+            "Completed steep return into the source zone",
+        )
+
     def test_rendered_image_is_cropped_to_plot_and_calibration_matches(self):
         image_bytes, calibration = render_market_chart(BARS, "H1")
         with Image.open(io.BytesIO(image_bytes)) as image:

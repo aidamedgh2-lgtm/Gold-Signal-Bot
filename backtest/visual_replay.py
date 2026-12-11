@@ -117,6 +117,78 @@ def classify_visual_review(zone, review):
     return "VISUAL_REVIEW_AGREED"
 
 
+def parse_require_independent_review():
+    """Parse the explicit replay policy; single-model mode is historical-only."""
+    raw = os.getenv("REQUIRE_INDEPENDENT_REVIEW", "true").strip().lower()
+    if raw not in ("1", "true", "yes", "0", "false", "no"):
+        raise SystemExit("REQUIRE_INDEPENDENT_REVIEW must be a boolean")
+    required = raw in ("1", "true", "yes")
+    run_mode = os.getenv("REPLAY_RUN_MODE", "historical").strip().lower()
+    if not required and run_mode != "historical":
+        raise SystemExit(
+            "REQUIRE_INDEPENDENT_REVIEW=false is supported only for historical runs"
+        )
+    return required
+
+
+def build_single_model_review(candidate):
+    """Use only evidence returned by the primary detector; never fabricate unknowns."""
+    approach = candidate.get("approach", "uncertain")
+    approach_evidence = str(candidate.get("approach_evidence") or "").strip()
+    if approach not in ("fast", "diagonal", "sideways") or not approach_evidence:
+        approach = "uncertain"
+        approach_evidence = ""
+        approach_unknown = (
+            "The primary detector did not provide sufficient evidence to classify "
+            "the completed return path; criterion 6 remains unknown."
+        )
+    else:
+        approach_unknown = ""
+    departure = candidate.get("departure")
+    departure_evidence = str(candidate.get("evidence") or "")
+    criteria = {
+        "departure": 2 if departure == "sharp" else 1 if departure == "diagonal" else None,
+        "approach": 1 if approach == "fast" else 0 if approach in ("diagonal", "sideways") else None,
+    }
+    criterion_evidence = {
+        "departure": departure_evidence,
+        "approach": approach_evidence,
+    }
+    criterion_unknown_reason = {
+        "approach": approach_unknown,
+    } if approach_unknown else {}
+    return {
+        "departure": departure,
+        "approach": approach,
+        "zone_readability": "clear" if candidate.get("boundary_status") == "clear" else "unclear",
+        "zone_boundary_agreement": "single_model_only",
+        "confidence": candidate.get("confidence"),
+        "evidence": departure_evidence,
+        "unknown_reason": approach_unknown,
+        "criteria": criteria,
+        "criterion_evidence": criterion_evidence,
+        "criterion_unknown_reason": criterion_unknown_reason,
+        "review_independent": False,
+        "review_status": "SINGLE_MODEL_HISTORICAL_ACCEPTED",
+        "vision_provider": "not_requested",
+        "vision_model": None,
+        "review_route": "single_model_no_second_pass",
+        "review_independence_type": "not_applicable_single_model_historical",
+        "review_attempts": [],
+        "review_fallback_reason": "",
+        "error": "",
+    }
+
+
+def review_candidate_for_mode(bars, candidate, m15_bars=None,
+                              require_independent_review=True):
+    if require_independent_review:
+        return review_candidate_independently(
+            bars, candidate, m15_bars=m15_bars
+        )
+    return build_single_model_review(candidate)
+
+
 def review_candidate_independently(bars, candidate, m15_bars=None):
     """Route independent visual review with the checkpoint-bounded M15 path."""
     providers = ",".join(name for name, configured in (("gemini", bool(AI)), ("openrouter", bool(OPENROUTER_AI)), ("groq", bool(GROQ_AI))) if configured) or "none"
@@ -338,7 +410,7 @@ def historical_candidates_for_checkpoint(records, checkpoint_index):
     A candidate first detected at a later checkpoint is deliberately excluded;
     target evidence therefore cannot leak from the future.
     """
-    accepted = {"VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED"}
+    accepted = {"VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED", "SINGLE_MODEL_HISTORICAL_ACCEPTED"}
     unique = {}
     for row in records:
         if row.get("status") not in accepted or int(row.get("checkpoint", 0)) > int(checkpoint_index):
@@ -410,7 +482,7 @@ def build_case_diagnostics(records):
         "risk_reward_below_minimum_1_2": "The measured reward/risk is below the mandatory 1:2 minimum; reject the setup.",
     }
     cases = []
-    accepted_statuses = ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+    accepted_statuses = ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED", "SINGLE_MODEL_HISTORICAL_ACCEPTED")
     for row in records:
         if row.get("status") not in accepted_statuses:
             continue
@@ -519,6 +591,7 @@ def main():
     # Create the output directory before any network/AI work so partial evidence
     # is always uploadable, even when a provider quota is exhausted.
     OUT.mkdir(parents=True, exist_ok=True)
+    require_independent_review = parse_require_independent_review()
     if not AI and not OPENROUTER_AI and not GROQ_AI:
         raise SystemExit("Missing vision credentials: configure GEMINI_API_KEY, OPENROUTER_API_KEY, or GROQ_API_KEY")
     days = int(os.getenv("REPLAY_DAYS") or "90")
@@ -599,6 +672,7 @@ def main():
                 zones = detect_visual_zones(
                     window, label, AI, MODEL,
                     openrouter_api_key=OPENROUTER_AI, openrouter_model=OPENROUTER_MODEL,
+                    include_approach=not require_independent_review,
                 )
                 _replay_step_done("detector", detector_started, checkpoint=checkpoint_index, tf=label, zones=len(zones))
                 time.sleep(4.5)
@@ -609,19 +683,29 @@ def main():
                     })
                 for zone in zones:
                     candidate = {**zone, "tf": label, "created": zone["origin_start"]}
-                    # A candidate is reviewed only by a different provider.
-                    # Groq is preferred for Gemini detections; OpenRouter is the
-                    # fallback. OpenRouter detections are reviewed by Gemini.
+                    # Strict mode uses the independent second pass. Explicit historical
+                    # single-model mode uses only primary-detector evidence and records
+                    # its non-independent provenance without implying reviewer agreement.
                     checkpoint_m15_bars = [
                         bar for bar in histories["M15"]
                         if candle_close_time(bar, "15min") <= point
                     ]
                     _replay_log(f"START candidate_review checkpoint={checkpoint_index} tf={label} candidate_origin={zone.get('origin_start', 'unknown')}")
-                    review = review_candidate_independently(
-                        window, candidate, m15_bars=checkpoint_m15_bars
+                    review = review_candidate_for_mode(
+                        window, candidate, m15_bars=checkpoint_m15_bars,
+                        require_independent_review=require_independent_review,
                     )
-                    review_status = classify_visual_review(zone, review)
-                    agreed = review_status in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+                    review_status = (
+                        classify_visual_review(zone, review)
+                        if require_independent_review
+                        else "SINGLE_MODEL_HISTORICAL_ACCEPTED"
+                    )
+                    agreed = review_status in (
+                        "VISUAL_REVIEW_AGREED",
+                        "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED",
+                        "GEMINI_SINGLE_PROVIDER_ACCEPTED",
+                        "SINGLE_MODEL_HISTORICAL_ACCEPTED",
+                    )
                     departure_unresolved = review_status == "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED"
                     case_id = (
                         f"cp{checkpoint_index:02d}_{label}_{zone['direction']}_"
@@ -683,9 +767,9 @@ def main():
                         departure_visual=(
                             review["departure"] if agreed and not departure_unresolved else None
                         ),
-                        approach_visual=review["approach"],
+                        approach_visual=review.get("approach"),
                         rr_points=None,
-                        mtf_points=0,
+                        mtf_points=None,
                         visits=visits,
                         duration_points_value=duration["score"],
                     )
@@ -708,9 +792,9 @@ def main():
                         "departure_unresolved": departure_unresolved,
                         "reference_candle_time": zone.get("reference_candle_time"),
                         "reference_candle_range": zone.get("reference_candle_range"),
-                        "review_departure": review["departure"],
+                        "review_departure": review.get("departure"),
                         "departure_disagreement": departure_unresolved,
-                        "approach": review["approach"],
+                        "approach": review.get("approach"),
                         "readability": review["zone_readability"],
                         "zone_boundary_agreement": review.get("zone_boundary_agreement", "uncertain"),
                         "detector_confidence": zone["confidence"],
@@ -725,7 +809,7 @@ def main():
                         "review_attempts": review.get("review_attempts", []),
                         "review_error": review.get("error", ""),
                         "detector_fallback_reason": zone.get("fallback_reason", ""),
-                        "review_confidence": review["confidence"],
+                        "review_confidence": review.get("confidence"),
                         "ai_assessment": {
                             "status": (
                                 "complete" if isinstance(review.get("criteria"), dict)
@@ -740,8 +824,8 @@ def main():
                             "criterion_unknown_reason": review.get("criterion_unknown_reason", {}),
                         },
                         "evidence": zone["evidence"],
-                        "review_evidence": review["evidence"],
-                        "unknown_reason": review["unknown_reason"],
+                        "review_evidence": review.get("evidence", ""),
+                        "unknown_reason": review.get("unknown_reason", ""),
                         "zone_visits": visits,
                         "zone_visit_timestamps": visit_trace["visits"],
                         "zone_visit_merged_touch_clusters": visit_trace["merged_touch_clusters"],
@@ -778,7 +862,7 @@ def main():
     # may participate in diagnostics and downstream scoring.
     approved_records = [
         record for record in records
-        if record.get("status") in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+        if record.get("status") in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED", "SINGLE_MODEL_HISTORICAL_ACCEPTED")
         and record.get("zone_boundary_agreement") == "agree"
         and all(key in record for key in ("direction", "low", "high"))
     ]
@@ -815,7 +899,7 @@ def main():
         # A sharp parent zone is valid even without a lower-frame match;
         # criterion 3 then contributes zero. Only a diagonal parent requires
         # sharp lower-timeframe confirmation before it can be considered.
-        review_agreed = record.get("status") in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+        review_agreed = record.get("status") in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED", "SINGLE_MODEL_HISTORICAL_ACCEPTED")
         sharp_parent = record.get("departure") == "sharp"
         record["mtf_eligible"] = bool(
             review_agreed and (sharp_parent or aligned["eligible"])

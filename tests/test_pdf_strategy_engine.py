@@ -116,6 +116,34 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(result["reason"], "independent_visual_review_missing")
         self.assertIn("independent_visual_review_missing", result["blockers"])
 
+    def test_single_model_historical_review_can_use_primary_detector_evidence(self):
+        review = dict(
+            self.review,
+            review_independent=False,
+            review_status="SINGLE_MODEL_HISTORICAL_ACCEPTED",
+            zone_boundary_agreement="single_model_only",
+        )
+        result = self.evaluate(visual_review=review, confirmation=None)
+        self.assertEqual(result["status"], "eligible")
+        self.assertEqual(result["score"], 9)
+        self.assertEqual(result["order_type"], "BUY_LIMIT")
+
+    def test_single_model_unknown_approach_keeps_rr_but_never_invents_score(self):
+        review = dict(
+            self.review,
+            approach="uncertain",
+            review_independent=False,
+            review_status="SINGLE_MODEL_HISTORICAL_ACCEPTED",
+            zone_boundary_agreement="single_model_only",
+        )
+        result = self.evaluate(visual_review=review, confirmation=self.confirm)
+        self.assertEqual(result["status"], "incomplete")
+        self.assertEqual(result["reason"], "approach_unresolved")
+        self.assertIsNone(result["score"])
+        self.assertAlmostEqual(result["risk_reward"], 6.0)
+        self.assertIsNone(result["criteria"]["approach"])
+        self.assertIn("approach_unresolved", result["blockers"])
+
     def test_score_9_does_not_require_m15_confirmation(self):
         r=self.evaluate(confirmation=None)
         self.assertEqual(r["status"],"eligible")

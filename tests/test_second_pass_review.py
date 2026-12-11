@@ -90,6 +90,72 @@ class SecondPassReviewTests(unittest.TestCase):
         self.assertFalse(result["review_independent"])
         self.assertIn("review_model_matches_detector_model", result["error"])
 
+    @patch("services.second_pass_review.assess_candidate")
+    def test_groq_and_openrouter_fail_then_distinct_gemini_model_is_last_resort(self, mocked):
+        mocked.side_effect = [
+            RuntimeError("Groq HTTP 429 rate limit"),
+            RuntimeError("OpenRouter request_model=openrouter/free failed (HTTP 503)"),
+            {
+                "departure": "sharp", "approach": "fast",
+                "zone_readability": "clear", "zone_boundary_agreement": "agree",
+                "vision_provider": "gemini", "vision_model": "gemini-3.8-flash",
+            },
+        ]
+        result = assess_candidate_second_pass(
+            self.bars, self.zone, gemini_api_key="same-gemini-key",
+            gemini_model="gemini-3.5-flash-lite",
+            gemini_review_model="gemini-3.8-flash",
+            groq_api_key="groq-key", openrouter_api_key="router-key",
+            openrouter_model="google/gemma-3-27b-it:free",
+        )
+        self.assertTrue(result["review_independent"])
+        self.assertEqual(result["review_route"], "independent_gemini_last_resort_after_groq_openrouter")
+        self.assertEqual(result["review_independence_type"], "different_model_same_provider")
+        self.assertEqual([a["provider"] for a in result["review_attempts"]],
+                         ["groq", "openrouter", "gemini"])
+        self.assertEqual([a["model"] for a in result["review_attempts"]],
+                         ["qwen/qwen3.8-27b", "google/gemma-3-27b-it:free", "gemini-3.8-flash"])
+        self.assertEqual([a["status"] for a in result["review_attempts"]],
+                         ["failed", "failed", "success"])
+        self.assertEqual(mocked.call_count, 3)
+        final_args, final_kwargs = mocked.call_args_list[2]
+        self.assertEqual(final_args[2], "same-gemini-key")
+        self.assertEqual(final_args[3], "gemini-3.8-flash")
+        self.assertIsNone(final_kwargs.get("openrouter_api_key"))
+        self.assertIsNone(final_kwargs.get("groq_api_key"))
+
+    @patch("services.second_pass_review.assess_candidate")
+    def test_gemini_last_resort_refuses_same_detector_model(self, mocked):
+        mocked.side_effect = [RuntimeError("Groq failed"), RuntimeError("OpenRouter failed")]
+        result = assess_candidate_second_pass(
+            self.bars, self.zone, gemini_api_key="g",
+            groq_api_key="groq-key", openrouter_api_key="router-key",
+            gemini_review_model="gemini-3.5-flash-lite",
+        )
+        self.assertFalse(result["review_independent"])
+        self.assertEqual(mocked.call_count, 2)
+        self.assertEqual(result["review_attempts"][-1]["provider"], "gemini")
+        self.assertEqual(result["review_attempts"][-1]["status"], "skipped")
+        self.assertIn("different from detector_model", result["review_attempts"][-1]["error"])
+
+    @patch("services.second_pass_review.assess_candidate")
+    def test_gemini_last_resort_respects_shared_250_request_budget(self, mocked):
+        mocked.side_effect = [
+            RuntimeError("Groq HTTP 429 rate limit"),
+            RuntimeError("OpenRouter HTTP 503"),
+            RuntimeError("GEMINI_BUDGET_EXHAUSTED: used 250 of 250 uncached requests"),
+        ]
+        result = assess_candidate_second_pass(
+            self.bars, self.zone, gemini_api_key="g",
+            groq_api_key="groq-key", openrouter_api_key="router-key",
+            gemini_review_model="gemini-3.8-flash",
+        )
+        self.assertFalse(result["review_independent"])
+        self.assertEqual(mocked.call_count, 3)
+        self.assertEqual(result["review_attempts"][-1]["provider"], "gemini")
+        self.assertEqual(result["review_attempts"][-1]["model"], "gemini-3.8-flash")
+        self.assertIn("250 of 250", result["review_attempts"][-1]["error"])
+
     def test_unavailable_review_helper_is_fail_closed(self):
         from services.second_pass_review import unavailable_review
         result = unavailable_review("provider quota exhausted")
@@ -103,10 +169,29 @@ class SecondPassReviewTests(unittest.TestCase):
         self.assertFalse(result["review_independent"])
         self.assertEqual(result["error"], "detector_provider_unknown")
 
-    def test_no_alternate_provider_fails_closed_without_same_provider_fallback(self):
-        result = assess_candidate_second_pass(self.bars, self.zone, gemini_api_key="g")
-        self.assertFalse(result["review_independent"])
-        self.assertEqual(result["error"], "independent_review_provider_not_configured")
+    @patch("services.second_pass_review.assess_candidate")
+    def test_gemini_last_resort_is_used_when_groq_and_openrouter_are_unconfigured(self, mocked):
+        mocked.return_value = {
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree",
+            "vision_provider": "gemini", "vision_model": "gemini-3.8-flash",
+        }
+        result = assess_candidate_second_pass(
+            self.bars, self.zone, gemini_api_key="g",
+            gemini_model="gemini-3.5-flash-lite",
+            gemini_review_model="gemini-3.8-flash",
+        )
+        self.assertTrue(result["review_independent"])
+        self.assertEqual(result["review_route"], "independent_gemini_last_resort_after_groq_openrouter")
+        self.assertEqual(result["review_independence_type"], "different_model_same_provider")
+        self.assertEqual(result["review_attempts"], [
+            {"provider": "gemini", "model": "gemini-3.8-flash", "status": "success", "error": ""}
+        ])
+        args, kwargs = mocked.call_args
+        self.assertEqual(args[2], "g")
+        self.assertEqual(args[3], "gemini-3.8-flash")
+        self.assertIsNone(kwargs.get("openrouter_api_key"))
+        self.assertIsNone(kwargs.get("groq_api_key"))
 
     @patch("services.second_pass_review.assess_candidate", side_effect=RuntimeError("provider unavailable"))
     def test_alternate_provider_failure_fails_closed(self, mocked):
@@ -115,7 +200,7 @@ class SecondPassReviewTests(unittest.TestCase):
         )
         self.assertFalse(result["review_independent"])
         self.assertIn("provider unavailable", result["error"])
-        self.assertEqual(mocked.call_count, 1)
+        self.assertEqual(mocked.call_count, 2)
 
 
     @patch("services.second_pass_review.assess_candidate")

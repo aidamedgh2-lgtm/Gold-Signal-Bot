@@ -131,6 +131,55 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.assertEqual(h4["evaluation"]["status"], "eligible")
         self.assertFalse(h4["evaluation"]["visual_review"]["review_independent"])
 
+    def test_single_model_historical_candidate_flows_through_m15_rr_and_simulator(self):
+        records = [dict(row) for row in self.records]
+        records[0]["status"] = "SINGLE_MODEL_HISTORICAL_ACCEPTED"
+        records[0]["review_independent"] = False
+        records[0]["zone_boundary_agreement"] = "single_model_only"
+        prior_target = dict(records[2])
+        prior_target["status"] = "SINGLE_MODEL_HISTORICAL_ACCEPTED"
+        prior_target["review_independent"] = False
+        outcomes = evaluate_replay_checkpoint(
+            records=records[:2], closed_bars_by_tf=self.closed,
+            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+            historical_candidate_records=[prior_target],
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertEqual(h4["evaluation"]["status"], "eligible")
+        self.assertEqual(h4["evaluation"]["score"], 9)
+        self.assertEqual(h4["evaluation"]["risk_reward"], 4.0)
+        self.assertTrue(h4["m15_confirmation"]["confirmed"])
+        self.assertEqual(h4["simulation"]["status"], "WIN")
+        self.assertFalse(h4["evaluation"]["visual_review"]["review_independent"])
+        self.assertEqual(
+            h4["evaluation"]["visual_review"]["review_status"],
+            "SINGLE_MODEL_HISTORICAL_ACCEPTED",
+        )
+
+    def test_single_model_unknown_approach_computes_rr_but_never_simulates(self):
+        records = [dict(row) for row in self.records]
+        records[0]["status"] = "SINGLE_MODEL_HISTORICAL_ACCEPTED"
+        records[0]["review_independent"] = False
+        records[0]["zone_boundary_agreement"] = "single_model_only"
+        records[0]["approach"] = "uncertain"
+        prior_target = dict(records[2])
+        prior_target["status"] = "SINGLE_MODEL_HISTORICAL_ACCEPTED"
+        outcomes = evaluate_replay_checkpoint(
+            records=records[:2], closed_bars_by_tf=self.closed,
+            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+            historical_candidate_records=[prior_target],
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertEqual(h4["evaluation"]["status"], "incomplete")
+        self.assertEqual(h4["evaluation"]["reason"], "approach_unresolved")
+        self.assertAlmostEqual(h4["evaluation"]["risk_reward"], 4.0)
+        self.assertIsNone(h4["evaluation"]["score"])
+        self.assertIsNone(h4["simulation"])
+
     def test_gemini_disagreement_and_unavailable_records_are_not_execution_candidates(self):
         records = [dict(row) for row in self.records]
         records[0]["status"] = "GEMINI_SINGLE_PROVIDER_DISAGREES"

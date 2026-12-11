@@ -146,6 +146,17 @@ class GeminiClientTests(unittest.TestCase):
                 generate_json("daily quota", b"png", {"type":"object"}, "key", "model")
         self.assertEqual(mocked.call_count, 1)
 
+    def test_shared_gemini_budget_of_250_blocks_last_resort_model_before_request(self):
+        with patch("services.gemini_http._REQUEST_COUNT", 250), \
+             patch("services.gemini_http._REQUEST_BUDGET", 250), \
+             patch("services.gemini_http.urllib.request.urlopen") as mocked:
+            with self.assertRaisesRegex(RuntimeError, "GEMINI_BUDGET_EXHAUSTED.*250 of 250"):
+                generate_json(
+                    "last resort review", b"chart", {"type": "object"},
+                    "same-gemini-key", "gemini-3.8-flash",
+                )
+        mocked.assert_not_called()
+
     def test_missing_key_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "GEMINI_API_KEY"):
             generate_json("prompt", b"image", {"type": "object"}, "", "model")

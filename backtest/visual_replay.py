@@ -611,6 +611,10 @@ def main():
     # is always uploadable, even when a provider quota is exhausted.
     OUT.mkdir(parents=True, exist_ok=True)
     require_independent_review = parse_require_independent_review()
+    if not require_independent_review and not AI:
+        raise SystemExit(
+            "Single-model historical mode requires GEMINI_API_KEY for the primary detector"
+        )
     if not AI and not OPENROUTER_AI and not GROQ_AI:
         raise SystemExit("Missing vision credentials: configure GEMINI_API_KEY, OPENROUTER_API_KEY, or GROQ_API_KEY")
     days = int(os.getenv("REPLAY_DAYS") or "90")
@@ -690,9 +694,19 @@ def main():
                 _replay_log(f"START detector checkpoint={checkpoint_index} tf={label} bars={len(window)}")
                 zones = detect_visual_zones(
                     window, label, AI, MODEL,
-                    openrouter_api_key=OPENROUTER_AI, openrouter_model=OPENROUTER_MODEL,
+                    openrouter_api_key=(OPENROUTER_AI if require_independent_review else None),
+                    openrouter_model=OPENROUTER_MODEL,
                     include_approach=not require_independent_review,
                 )
+                if not require_independent_review:
+                    for detected_zone in zones:
+                        if (
+                            detected_zone.get("detector_provider") != "gemini"
+                            or detected_zone.get("detector_model") != MODEL
+                        ):
+                            raise RuntimeError(
+                                "Single-model historical mode requires the configured Gemini primary detector"
+                            )
                 _replay_step_done("detector", detector_started, checkpoint=checkpoint_index, tf=label, zones=len(zones))
                 time.sleep(4.5)
                 if not zones:
@@ -780,8 +794,8 @@ def main():
                     duration = duration_points_by_timeframe(
                         d1_after, h4_after, zone["low"], zone["high"]
                     )
-                    # R:R stays unresolved: the PDF requires the prior opposing
-                    # destination and a planned entry/stop, neither may be guessed.
+                    # Preliminary diagnostics do not guess an opposing target or R:R.
+                    # The execution evaluator resolves them later from closed history.
                     partial_score = score_six_criteria(
                         departure_visual=(
                             review["departure"] if agreed and not departure_unresolved else None
@@ -1111,6 +1125,11 @@ def main():
         "checkpoints": len(checkpoints),
         "selected_checkpoint_indices": [index for index, _point in checkpoint_entries],
         "model": MODEL,
+        "detector_model": MODEL,
+        "detector_provider_required": "gemini" if not require_independent_review else None,
+        "second_pass_providers_used": (
+            None if require_independent_review else []
+        ),
         "review_model": REVIEW_MODEL if require_independent_review else None,
         "gemini_last_resort_review_model": GEMINI_LAST_RESORT_MODEL if require_independent_review else None,
         "review_policy": review_policy_details["policy"],

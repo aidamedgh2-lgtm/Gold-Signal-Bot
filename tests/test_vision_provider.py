@@ -1,7 +1,9 @@
+import io
 import json
 import os
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
@@ -133,6 +135,61 @@ class OpenRouterHTTPResponse:
 
 
 class OpenRouterVisionRequestTests(unittest.TestCase):
+    def test_http_503_is_retried_with_bounded_delay_then_succeeds(self):
+        error = urllib.error.HTTPError(
+            "https://openrouter.ai/api/v1/chat/completions",
+            503, "Service Unavailable", {},
+            io.BytesIO(b'{"error":{"message":"temporary capacity issue","code":503}}'),
+        )
+        payload = {
+            "choices": [{
+                "message": {"content": json.dumps({"ok": True})},
+                "finish_reason": "stop",
+            }],
+            "model": "nvidia/nemotron-3.5-super-vl:free",
+        }
+        with patch.dict(os.environ, {
+            "OPENROUTER_503_MAX_RETRIES": "2",
+            "OPENROUTER_503_RETRY_DELAYS_SECONDS": "2,5",
+        }):
+            with patch("services.vision_provider.urllib.request.urlopen",
+                       side_effect=[error, OpenRouterHTTPResponse(payload)]) as mocked:
+                with patch("services.vision_provider.time.sleep") as sleep:
+                    result = vision_provider._generate_openrouter_json(
+                        "inspect chart", b"png", {"type": "object"},
+                        "router-key", "nvidia/nemotron-3.5-super-vl:free",
+                    )
+        self.assertTrue(result["ok"])
+        self.assertEqual(mocked.call_count, 2)
+        sleep.assert_called_once_with(2.0)
+
+    def test_repeated_http_503_does_not_disable_openrouter(self):
+        errors = [
+            urllib.error.HTTPError(
+                "https://openrouter.ai/api/v1/chat/completions",
+                503, "Service Unavailable", {},
+                io.BytesIO(b'{"error":{"message":"temporary outage","code":503}}'),
+            )
+            for _ in range(3)
+        ]
+        vision_provider._TOTAL_REQUESTS = 0
+        vision_provider._OPENROUTER_REQUESTS = 0
+        vision_provider._DISABLED_PROVIDERS.clear()
+        with patch.dict(os.environ, {
+            "OPENROUTER_503_MAX_RETRIES": "2",
+            "OPENROUTER_503_RETRY_DELAYS_SECONDS": "0,0",
+        }):
+            with patch("services.vision_provider.urllib.request.urlopen",
+                       side_effect=errors) as mocked:
+                with patch("services.vision_provider.time.sleep"):
+                    with self.assertRaisesRegex(RuntimeError, "HTTP 503"):
+                        generate_json_with_fallback(
+                            "inspect chart", b"png", {"type": "object"},
+                            openrouter_api_key="router-key",
+                        )
+        self.assertEqual(mocked.call_count, 3)
+        self.assertNotIn("openrouter", vision_provider._DISABLED_PROVIDERS)
+
     def test_default_reviewer_is_an_explicit_multimodal_model(self):
         self.assertEqual(
             vision_provider._OPENROUTER_MODEL_DEFAULT,

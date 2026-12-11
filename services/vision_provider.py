@@ -100,74 +100,63 @@ def _validate_required_schema_fields(value, schema, path="$"):
 def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeout=60):
     if not api_key:
         raise RuntimeError("OPENROUTER_API_KEY is missing")
-    body = {
-        "model": model,
-        "provider": {"options": {"chat_template_kwargs": {"enable_thinking": False}}},
-        "messages": [{
-            "role": "user",
-            "content": [
-                {"type": "text", "text": prompt},
-                {"type": "image_url", "image_url": {
-                    "url": "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii")
-                }},
-            ],
-        }],
-        # OpenRouter's unified reasoning control explicitly disables hidden
-        # reasoning for JSON-only vision extraction. Keep a hard output ceiling
-        # so an unsupported model setting cannot consume an 8k-token budget.
-        "reasoning": {"effort": "none"},
-        "response_format": {"type": "json_object"},
-        "temperature": 0.2,
-        "max_tokens": min(1800, max(256, int(os.environ.get("OPENROUTER_MAX_OUTPUT_TOKENS", "1800")))),
-    }
-    request = urllib.request.Request(
-        "https://openrouter.ai/api/v1/chat/completions",
-        data=json.dumps(body).encode("utf-8"),
-        headers={
-            "Authorization": "Bearer " + api_key,
-            "Content-Type": "application/json",
-            "HTTP-Referer": "https://github.com/aidamedgh2-lgtm/Gold-Signal-Bot",
-            "X-Title": "Gold Signal Bot vision review",
-        },
-        method="POST",
-    )
-    max_503_retries = max(0, min(3, int(os.environ.get("OPENROUTER_503_MAX_RETRIES", "2"))))
-    configured_delays = os.environ.get("OPENROUTER_503_RETRY_DELAYS_SECONDS", "2,5,10")
-    try:
-        retry_delays = [max(0.0, min(10.0, float(value.strip())))
-                        for value in configured_delays.split(",") if value.strip()]
-    except ValueError:
-        retry_delays = [2.0, 5.0, 10.0]
-    if not retry_delays:
-        retry_delays = [2.0, 5.0, 10.0]
+    fallback_model = os.environ.get("OPENROUTER_FALLBACK_MODEL", "openrouter/free").strip() or "openrouter/free"
+    request_models = [model]
+    if fallback_model != model:
+        request_models.append(fallback_model)
 
-    for attempt in range(max_503_retries + 1):
+    def make_request(request_model):
+        body = {
+            "model": request_model,
+            "provider": {"options": {"chat_template_kwargs": {"enable_thinking": False}}},
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {"type": "image_url", "image_url": {
+                        "url": "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii")
+                    }},
+                ],
+            }],
+            "reasoning": {"effort": "none"},
+            "response_format": {"type": "json_object"},
+            "temperature": 0.2,
+            "max_tokens": min(1800, max(256, int(os.environ.get("OPENROUTER_MAX_OUTPUT_TOKENS", "1800")))),
+        }
+        return urllib.request.Request(
+            "https://openrouter.ai/api/v1/chat/completions",
+            data=json.dumps(body).encode("utf-8"),
+            headers={
+                "Authorization": "Bearer " + api_key,
+                "Content-Type": "application/json",
+                "HTTP-Referer": "https://github.com/aidamedgh2-lgtm/Gold-Signal-Bot",
+                "X-Title": "Gold Signal Bot vision review",
+            },
+            method="POST",
+        )
+
+    global _TOTAL_REQUESTS, _OPENROUTER_REQUESTS
+    payload = None
+    routed_model = model
+    for model_index, request_model in enumerate(request_models):
+        if model_index > 0:
+            if (_OPENROUTER_REQUESTS >= _OPENROUTER_BUDGET
+                    or _TOTAL_REQUESTS >= _TOTAL_BUDGET):
+                raise RuntimeError("OpenRouter fallback skipped: request budget exhausted")
+            _OPENROUTER_REQUESTS += 1
+            _TOTAL_REQUESTS += 1
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with urllib.request.urlopen(make_request(request_model), timeout=timeout) as response:
                 payload = json.loads(response.read().decode("utf-8"))
+            routed_model = request_model
             break
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
-            if exc.code == 503 and attempt < max_503_retries:
-                # A 503 is transient provider capacity/service unavailability,
-                # not evidence that the OpenRouter credential or provider is
-                # permanently unusable. Retry briefly without disabling it.
-                global _TOTAL_REQUESTS, _OPENROUTER_REQUESTS
-                if (_OPENROUTER_REQUESTS >= _OPENROUTER_BUDGET
-                        or _TOTAL_REQUESTS >= _TOTAL_BUDGET):
-                    raise RuntimeError(
-                        "OpenRouter HTTP 503 retry skipped: request budget exhausted"
-                    ) from exc
-                _OPENROUTER_REQUESTS += 1
-                _TOTAL_REQUESTS += 1
-                retry_after = None
-                if exc.headers is not None:
-                    retry_after = exc.headers.get("Retry-After")
-                try:
-                    delay = float(retry_after) if retry_after is not None else retry_delays[min(attempt, len(retry_delays) - 1)]
-                except (TypeError, ValueError):
-                    delay = retry_delays[min(attempt, len(retry_delays) - 1)]
-                time.sleep(max(0.0, min(10.0, delay)))
+            transient_status = exc.code in (408, 429, 500, 502, 503, 504)
+            if transient_status and model_index == 0 and len(request_models) > 1:
+                # Do not spend repeated calls on the same unavailable model.
+                # Route the next single attempt through OpenRouter's official
+                # free-model router; it selects an available compatible model.
                 continue
             try:
                 error = json.loads(detail).get("error", {})
@@ -179,9 +168,13 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
                 f"OpenRouter API request failed (HTTP {exc.code}, {code}): {message}"
             ) from exc
         except urllib.error.URLError as exc:
+            if model_index == 0 and len(request_models) > 1:
+                # DNS/connectivity/temporary transport failures also get one
+                # router-level fallback attempt, without disabling OpenRouter.
+                continue
             raise RuntimeError(f"OpenRouter API network error: {exc.reason}") from exc
-    else:
-        raise RuntimeError("OpenRouter retry loop ended without a response")
+    if payload is None:
+        raise RuntimeError("OpenRouter fallback routing ended without a response")
 
     choices = payload.get("choices") or []
     if not choices:
@@ -245,7 +238,7 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
                 item["confidence"] = float(value.strip())
             except ValueError:
                 pass
-    result["_routed_model"] = payload.get("model", model)
+    result["_routed_model"] = payload.get("model", routed_model)
     return result
 
 

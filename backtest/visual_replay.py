@@ -587,6 +587,25 @@ def build_review_policy(records):
     }
 
 
+def review_policy_for_mode(records, require_independent_review):
+    if require_independent_review:
+        return build_review_policy(records)
+    candidates = sum(
+        1 for row in records
+        if row.get("status") == "SINGLE_MODEL_HISTORICAL_ACCEPTED"
+    )
+    return {
+        "policy": "single_model_historical_backtest",
+        "status": "independent_review_skipped_by_configuration",
+        "independent_review_required": False,
+        "second_pass_requests": 0,
+        "single_model_candidates": candidates,
+        "independent_reviews": 0,
+        "provenance": "Primary detector only; this is not independent or dual-model validation.",
+        "unknown_criteria_policy": "Unknown or unsupported criteria remain null and cannot qualify a trade.",
+    }
+
+
 def main():
     # Create the output directory before any network/AI work so partial evidence
     # is always uploadable, even when a provider quota is exhausted.
@@ -1062,9 +1081,19 @@ def main():
     for record in records:
         counts[record["status"]] = counts.get(record["status"], 0) + 1
     error_count = counts.get("ERROR", 0)
+    review_policy_details = review_policy_for_mode(records, require_independent_review)
     summary = {
         "provider": "Twelve Data",
-        "vision_provider": "Gemini primary detector; independent review order: Groq, OpenRouter with openrouter/free fallback, then a distinct Gemini last-resort model",
+        "vision_provider": (
+            "Gemini primary detector only; independent second-pass review explicitly skipped"
+            if not require_independent_review else
+            "Gemini primary detector; independent review order: Groq, OpenRouter with openrouter/free fallback, then a distinct Gemini last-resort model"
+        ),
+        "require_independent_review": require_independent_review,
+        "review_mode": (
+            "independent_dual_model_review" if require_independent_review
+            else "single_model_historical_backtest"
+        ),
         "vision_provider_usage": provider_usage(),
         "vision_cache_usage": {
             "cache_hits": provider_usage()["cache_hits"],
@@ -1082,10 +1111,10 @@ def main():
         "checkpoints": len(checkpoints),
         "selected_checkpoint_indices": [index for index, _point in checkpoint_entries],
         "model": MODEL,
-        "review_model": REVIEW_MODEL,
-        "gemini_last_resort_review_model": GEMINI_LAST_RESORT_MODEL,
-        "review_policy": build_review_policy(records)["policy"],
-        "review_policy_details": build_review_policy(records),
+        "review_model": REVIEW_MODEL if require_independent_review else None,
+        "gemini_last_resort_review_model": GEMINI_LAST_RESORT_MODEL if require_independent_review else None,
+        "review_policy": review_policy_details["policy"],
+        "review_policy_details": review_policy_details,
         "mtf_tolerance_alpha": MTF_TOLERANCE_ALPHA,
         "mtf_tolerance_method": MTF_TOLERANCE_METHOD,
         "mtf_tolerance_default": "zero_until_sweep_review",
@@ -1102,7 +1131,13 @@ def main():
         "target_policy": target_policy,
         "tick_size": tick_size,
         "cost_per_side": cost_per_side,
-        "scope": "Visual detection, AI review, complete PDF scoring where all inputs are known, and M15 forward simulation where explicitly configured.",
+        "scope": (
+            "Primary-model visual detection without independent second-pass review; "
+            "complete PDF scoring only where all criteria are evidenced, with M15 "
+            "confirmation, opposing-zone target, R:R and forward simulation gates unchanged."
+            if not require_independent_review else
+            "Visual detection, independent AI review, complete PDF scoring where all inputs are known, and M15 forward simulation where explicitly configured."
+        ),
         "not_computed": (
             (["Final six-criterion /10 score", "Source-defined opposing target and reward/risk",
               "Trade entry/stop levels"] if execution_summary["complete_scores"] == 0 else [])

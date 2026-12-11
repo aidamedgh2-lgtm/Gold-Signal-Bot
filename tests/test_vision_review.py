@@ -270,7 +270,7 @@ class VisionReviewTests(unittest.TestCase):
         self.assertIsNone(result["criteria"]["risk_reward"])
         self.assertIsNone(result["criteria"]["visits"])
 
-    def test_partial_criterion_maps_reject_unexpected_keys_and_invalid_value_types(self):
+    def test_partial_criterion_evidence_ignores_unexpected_keys_but_validates_values(self):
         base = {
             "departure": "sharp", "approach": "fast",
             "zone_readability": "clear", "zone_boundary_agreement": "agree",
@@ -278,18 +278,27 @@ class VisionReviewTests(unittest.TestCase):
                 "departure": 2, "risk_reward": None, "multi_timeframe": None,
                 "visits": None, "duration": None, "approach": 1,
             },
-            "criterion_evidence": {"departure": "Visible.", "approach": "Visible."},
+            "criterion_evidence": {
+                "departure": "Visible.", "approach": "Visible.",
+                "zone_boundary_agreement": "unexpected model metadata",
+            },
             "criterion_unknown_reason": {"risk_reward": "Target unavailable."},
             "evidence": "Chart evidence.", "unknown_reason": "",
         }
-        unexpected = dict(base)
-        unexpected["criterion_evidence"] = dict(base["criterion_evidence"], mystery="not allowed")
-        with self.assertRaisesRegex(ValueError, "unexpected criterion keys"):
-            validate_visual_result(unexpected)
+        normalized = validate_visual_result(base)
+        self.assertNotIn("zone_boundary_agreement", normalized["criterion_evidence"])
+        self.assertEqual(normalized["criterion_evidence"]["departure"], "Visible.")
+        self.assertEqual(normalized["criterion_evidence"]["risk_reward"], "")
         invalid_type = dict(base)
-        invalid_type["criterion_unknown_reason"] = {"risk_reward": ["not text"]}
-        with self.assertRaisesRegex(ValueError, "criterion_unknown_reason.risk_reward must be text"):
+        invalid_type["criterion_evidence"] = {"departure": ["not text"]}
+        with self.assertRaisesRegex(ValueError, "criterion_evidence.departure must be text"):
             validate_visual_result(invalid_type)
+        invalid_unknown = dict(base)
+        invalid_unknown["criterion_unknown_reason"] = {
+            "risk_reward": "Target unavailable.", "unexpected": "not accepted"
+        }
+        with self.assertRaisesRegex(ValueError, "criterion_unknown_reason contains unexpected"):
+            validate_visual_result(invalid_unknown)
 
     def test_criterion_value_must_be_integer_or_null_and_never_coerced(self):
         keys = ("departure", "risk_reward", "multi_timeframe", "visits", "duration", "approach")

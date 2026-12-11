@@ -135,6 +135,61 @@ class OpenRouterHTTPResponse:
 
 
 class OpenRouterVisionRequestTests(unittest.TestCase):
+    def setUp(self):
+        vision_provider._TOTAL_REQUESTS = 0
+        vision_provider._OPENROUTER_REQUESTS = 0
+        vision_provider._OPENROUTER_STICKY_MODEL = None
+
+    def test_http_503_error_identifies_the_actual_request_model(self):
+        error = urllib.error.HTTPError(
+            "https://openrouter.ai/api/v1/chat/completions",
+            503, "Service Unavailable", {},
+            io.BytesIO(b'{"error":{"message":"temporary capacity issue","code":503}}'),
+        )
+        model = "google/gemma-3-27b-it:free"
+        with patch.dict(os.environ, {"OPENROUTER_FALLBACK_MODEL": model}):
+            with patch("services.vision_provider.urllib.request.urlopen", side_effect=error):
+                with self.assertRaisesRegex(RuntimeError, "request_model=google/gemma-3-27b-it:free.*HTTP 503"):
+                    vision_provider._generate_openrouter_json(
+                        "inspect", b"png", {"type": "object"}, "router-key", model
+                    )
+
+    def test_503_fallback_is_sticky_for_later_images(self):
+        error = urllib.error.HTTPError(
+            "https://openrouter.ai/api/v1/chat/completions",
+            503, "Service Unavailable", {},
+            io.BytesIO(b'{"error":{"message":"primary unavailable","code":503}}'),
+        )
+        payload = {
+            "choices": [{
+                "message": {"content": json.dumps({"ok": True})},
+                "finish_reason": "stop",
+            }],
+            "model": "openrouter/free",
+        }
+        with patch.dict(os.environ, {"OPENROUTER_FALLBACK_MODEL": "openrouter/free"}):
+            with patch("services.vision_provider.urllib.request.urlopen",
+                       side_effect=[error, OpenRouterHTTPResponse(payload),
+                                    OpenRouterHTTPResponse(payload)]) as mocked:
+                first = vision_provider._generate_openrouter_json(
+                    "first image", b"png-1", {"type": "object"},
+                    "router-key", "google/gemma-3-27b-it:free",
+                )
+                second = vision_provider._generate_openrouter_json(
+                    "second image", b"png-2", {"type": "object"},
+                    "router-key", "google/gemma-3-27b-it:free",
+                )
+        self.assertEqual(first["_routed_model"], "openrouter/free")
+        self.assertEqual(second["_routed_model"], "openrouter/free")
+        models = [
+            json.loads(call.args[0].data.decode("utf-8"))["model"]
+            for call in mocked.call_args_list
+        ]
+        self.assertEqual(models, [
+            "google/gemma-3-27b-it:free", "openrouter/free", "openrouter/free"
+        ])
+        self.assertEqual(vision_provider.provider_usage()["openrouter_sticky_model"], "openrouter/free")
+
     def test_http_503_routes_next_attempt_to_openrouter_free_then_succeeds(self):
         error = urllib.error.HTTPError(
             "https://openrouter.ai/api/v1/chat/completions",

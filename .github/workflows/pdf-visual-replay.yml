@@ -127,10 +127,10 @@ jobs:
           VISION_CACHE_BYPASS: ${{ inputs.vision_cache_bypass == true && '1' || '0' }}
           REPLAY_SAMPLE_CHECKPOINT_INDICES: ${{ inputs.sample_checkpoint_indices }}
           GEMINI_MAX_REQUESTS: "250"
-          OPENROUTER_MAX_REQUESTS: "48"
+          OPENROUTER_MAX_REQUESTS: "100"
           OPENROUTER_FALLBACK_MODEL: openrouter/free
           OPENROUTER_MAX_OUTPUT_TOKENS: "1800"
-          VISION_MAX_TOTAL_REQUESTS: "280"
+          VISION_MAX_TOTAL_REQUESTS: "350"
           MTF_TOLERANCE_ALPHA: "0.0"
           MTF_TOLERANCE_METHOD: "mean"
           REPLAY_DAYS: ${{ inputs.replay_days || '60' }}

@@ -7,7 +7,7 @@ from backtest.pdf_replay_execution import (
 
 class PdfReplayExecutionTests(unittest.TestCase):
     def setUp(self):
-        self.checkpoint = "2026-01-03 00:00:00"
+        self.checkpoint = "2026-01-03 13:00:00"
         self.records = [
             {
                 "tf": "H4", "status": "VISUAL_REVIEW_AGREED", "direction": "DEMAND",
@@ -46,22 +46,23 @@ class PdfReplayExecutionTests(unittest.TestCase):
                 {"time": "2026-01-03 00:00:00", "low": 102, "high": 103},
             ],
             "M15": [
-                {"time": "2026-01-01 00:00:00", "low": 100, "high": 101},
-                {"time": "2026-01-01 00:15:00", "low": 102, "high": 103},
-                {"time": "2026-01-02 01:00:00", "low": 107.5, "high": 109},
+                {"time": "2026-01-01 00:00:00", "open": 100.2, "high": 101, "low": 100, "close": 100.5},
+                {"time": "2026-01-01 00:15:00", "open": 102.1, "high": 103, "low": 102, "close": 102.5},
+                {"time": "2026-01-02 01:00:00", "open": 108, "high": 109, "low": 107.5, "close": 108.5},
             ],
             "H1": [
                 {"time": "2026-01-02 00:00:00", "low": 108, "high": 109},
             ],
         }
         self.m15 = [
-            # Strictly after checkpoint: touch candle, then a completed bullish engulfing.
+            # Touch and valid bullish engulfing close before the checkpoint.
             {"time": "2026-01-03 12:00:00", "open": 102, "high": 103, "low": 100.5, "close": 101},
             {"time": "2026-01-03 12:15:00", "open": 100.7, "high": 101.5, "low": 99.6, "close": 101.2},
-            # Confirmation-close market entry; target is reached later.
+            # Bars strictly after confirmation close are available for simulation.
             {"time": "2026-01-03 12:30:00", "open": 101.2, "high": 103, "low": 100.4, "close": 101.5},
             {"time": "2026-01-03 12:45:00", "open": 101.5, "high": 109, "low": 100.2, "close": 108.5},
         ]
+        self.closed["M15"].extend(self.m15[:2])
 
     def test_target_policy_must_be_explicit(self):
         outcomes = evaluate_replay_checkpoint(
@@ -74,15 +75,21 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.assertEqual(h4["evaluation"]["reason"], "prior_opposing_destination_missing")
 
     def test_reached_opposing_target_flows_into_forward_simulator(self):
+        future = self.m15 + [
+            {"time":"2026-01-03 13:15:00","open":102.0,"high":103.0,"low":100.5,"close":101.5},
+            {"time":"2026-01-03 13:30:00","open":101.5,"high":109.5,"low":101.0,"close":109.0},
+        ]
         outcomes = evaluate_replay_checkpoint(
             records=self.records, closed_bars_by_tf=self.closed,
-            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            future_m15_bars=future, checkpoint_time=self.checkpoint,
             tick_size=0.01, cost_per_side=0,
             target_policy="first_reached_opposing_zone",
         )
         h4 = next(row for row in outcomes if row["timeframe"] == "H4")
         self.assertEqual(h4["evaluation"]["status"], "eligible")
         self.assertEqual(h4["evaluation"]["score"], 9)
+        self.assertEqual(h4["evaluation"]["order_type"], "BUY_LIMIT")
+        self.assertEqual(h4["evaluation"]["entry"], 101.0)
         self.assertEqual(h4["simulation"]["status"], "WIN")
 
 
@@ -123,6 +130,59 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.assertEqual(h4["target_origin"], prior_target["origin_start"])
         self.assertEqual(h4["evaluation"]["status"], "eligible")
         self.assertFalse(h4["evaluation"]["visual_review"]["review_independent"])
+
+    def test_single_model_historical_candidate_flows_through_m15_rr_and_simulator(self):
+        records = [dict(row) for row in self.records]
+        records[0]["status"] = "SINGLE_MODEL_HISTORICAL_ACCEPTED"
+        records[0]["review_independent"] = False
+        records[0]["zone_boundary_agreement"] = "single_model_only"
+        prior_target = dict(records[2])
+        prior_target["status"] = "SINGLE_MODEL_HISTORICAL_ACCEPTED"
+        prior_target["review_independent"] = False
+        future = self.m15 + [
+            {"time":"2026-01-03 13:15:00","open":102.0,"high":103.0,"low":100.5,"close":101.5},
+            {"time":"2026-01-03 13:30:00","open":101.5,"high":109.5,"low":101.0,"close":109.0},
+        ]
+        outcomes = evaluate_replay_checkpoint(
+            records=records[:2], closed_bars_by_tf=self.closed,
+            future_m15_bars=future, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+            historical_candidate_records=[prior_target],
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertEqual(h4["evaluation"]["status"], "eligible")
+        self.assertEqual(h4["evaluation"]["score"], 9)
+        self.assertGreaterEqual(h4["evaluation"]["risk_reward"], 2.0)
+        self.assertTrue(h4["m15_confirmation"]["confirmed"])
+        self.assertEqual(h4["simulation"]["status"], "WIN")
+        self.assertFalse(h4["evaluation"]["visual_review"]["review_independent"])
+        self.assertEqual(
+            h4["evaluation"]["visual_review"]["review_status"],
+            "SINGLE_MODEL_HISTORICAL_ACCEPTED",
+        )
+
+    def test_single_model_unknown_approach_computes_rr_but_never_simulates(self):
+        records = [dict(row) for row in self.records]
+        records[0]["status"] = "SINGLE_MODEL_HISTORICAL_ACCEPTED"
+        records[0]["review_independent"] = False
+        records[0]["zone_boundary_agreement"] = "single_model_only"
+        records[0]["approach"] = "uncertain"
+        prior_target = dict(records[2])
+        prior_target["status"] = "SINGLE_MODEL_HISTORICAL_ACCEPTED"
+        outcomes = evaluate_replay_checkpoint(
+            records=records[:2], closed_bars_by_tf=self.closed,
+            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+            historical_candidate_records=[prior_target],
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertEqual(h4["evaluation"]["status"], "incomplete")
+        self.assertEqual(h4["evaluation"]["reason"], "approach_unresolved")
+        self.assertGreaterEqual(h4["evaluation"]["risk_reward"], 2.0)
+        self.assertIsNone(h4["evaluation"]["score"])
+        self.assertIsNone(h4["simulation"])
 
     def test_gemini_disagreement_and_unavailable_records_are_not_execution_candidates(self):
         records = [dict(row) for row in self.records]
@@ -186,7 +246,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.assertEqual(h4["evaluation"]["status"], "incomplete")
         self.assertEqual(h4["evaluation"]["reason"], "independent_visual_review_missing")
 
-    def test_missing_m15_confirmation_blocks_forward_simulation(self):
+    def test_score_9_pending_order_does_not_require_m15_confirmation(self):
         no_engulfing = [
             self.m15[0],
             {"time": "2026-01-03 12:00:00", "open": 102, "high": 103, "low": 100.5, "close": 102},
@@ -194,17 +254,19 @@ class PdfReplayExecutionTests(unittest.TestCase):
             # No valid confirmation is present in this negative fixture.
 
         ]
+        closed_without_confirmation = dict(self.closed)
+        closed_without_confirmation["M15"] = self.closed["M15"][:-2]
         outcomes = evaluate_replay_checkpoint(
-            records=self.records, closed_bars_by_tf=self.closed,
+            records=self.records, closed_bars_by_tf=closed_without_confirmation,
             future_m15_bars=no_engulfing, checkpoint_time=self.checkpoint,
             tick_size=0.01, cost_per_side=0,
             target_policy="first_reached_opposing_zone",
         )
         h4 = next(row for row in outcomes if row["timeframe"] == "H4")
-        self.assertEqual(h4["evaluation"]["status"], "incomplete")
-        self.assertEqual(h4["evaluation"]["reason"], "confirmation_missing")
+        self.assertEqual(h4["evaluation"]["status"], "eligible")
+        self.assertEqual(h4["evaluation"]["order_type"], "BUY_LIMIT")
         self.assertFalse(h4["m15_confirmation"]["confirmed"])
-        self.assertIsNone(h4["simulation"])
+        self.assertEqual(h4["simulation"]["status"], "NO_FORWARD_DATA")
 
     def test_target_is_selected_by_first_price_touch_not_creation_time(self):
         demand = {
@@ -400,6 +462,135 @@ class PdfReplayExecutionTests(unittest.TestCase):
             baseline_h4["evaluation"].get("risk_reward"),
             stress_h4["evaluation"].get("risk_reward"),
         )
+
+
+    def test_future_m15_confirmation_is_research_only_not_checkpoint_confirmation(self):
+        closed_without_touch = dict(self.closed)
+        closed_without_touch["M15"] = self.closed["M15"][:-2]
+        outcomes = evaluate_replay_checkpoint(
+            records=self.records, closed_bars_by_tf=closed_without_touch,
+            future_m15_bars=self.m15, checkpoint_time="2026-01-03 12:00:00",
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertFalse(h4["m15_confirmation"]["confirmed"])
+        self.assertTrue(h4["m15_confirmation_after_checkpoint_research_only"]["confirmed"])
+        self.assertEqual(h4["m15_confirmation_after_checkpoint_research_only"]["candle_time"],
+                         "2026-01-03 12:15:00")
+
+    def test_score_9_uses_proximal_limit_not_historical_confirmation_close(self):
+        checkpoint = "2026-01-03 13:00:00"
+        bars = [
+            {"time": "2026-01-01 04:00:00", "open": 101.0, "high": 102.0, "low": 101.0, "close": 101.5},
+            {"time": "2026-01-02 01:00:00", "open": 107.0, "high": 109.0, "low": 107.0, "close": 108.0},
+            {"time": "2026-01-03 12:00:00", "open": 101.5, "high": 102.0, "low": 100.5, "close": 100.7},
+            # Bullish engulfing confirms at this candle's close (12:30), not its open.
+            {"time": "2026-01-03 12:15:00", "open": 100.5, "high": 102.0, "low": 100.0, "close": 101.8},
+            {"time": "2026-01-03 12:30:00", "open": 102.5, "high": 103.0, "low": 102.0, "close": 102.8},
+            {"time": "2026-01-03 12:45:00", "open": 102.8, "high": 109.0, "low": 102.0, "close": 108.5},
+        ]
+        closed = dict(self.closed)
+        closed["M15"] = bars[:4]
+        outcomes = evaluate_replay_checkpoint(
+            records=self.records, closed_bars_by_tf=closed,
+            future_m15_bars=bars, checkpoint_time=checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertTrue(h4["m15_confirmation"]["confirmed"])
+        self.assertEqual(h4["evaluation"]["status"], "eligible")
+        self.assertEqual(h4["m15_confirmation"]["candle_time"], "2026-01-03 12:15:00")
+        self.assertEqual(h4["m15_confirmation"]["candle_close_time"], "2026-01-03 12:30:00")
+        self.assertEqual(h4["evaluation"]["entry"], 101.0)
+        self.assertEqual(h4["evaluation"]["order_type"], "BUY_LIMIT")
+        self.assertEqual(h4["simulation"]["status"], "NO_FORWARD_DATA")
+
+    def test_agreed_unresolved_departure_zone_is_valid_opposing_target(self):
+        source = [dict(self.records[0]), dict(self.records[1])]
+        prior_target = dict(self.records[2])
+        prior_target["checkpoint"] = 1
+        prior_target["status"] = "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED"
+        prior_target["review_departure"] = "diagonal"
+        closed = dict(self.closed)
+        closed["M15"] = self.closed["M15"] + [
+            {"time": "2026-01-02 01:00:00", "low": 108.2, "high": 109.2},
+        ]
+        outcomes = evaluate_replay_checkpoint(
+            records=source, closed_bars_by_tf=closed,
+            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+            historical_candidate_records=[prior_target],
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertEqual(h4["target_origin"], prior_target["origin_start"])
+
+
+    def test_target_diagnostics_explain_candidate_acceptance_and_rejections(self):
+        demand = {
+            "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 101.0,
+            "origin_start": "2026-01-01 00:00:00",
+        }
+        candidates = [
+            {"tf": "H1", "direction": "SUPPLY", "low": 103, "high": 104,
+             "origin_start": "2025-12-31 00:00:00", "status": "REJECTED"},
+            {"tf": "H1", "direction": "DEMAND", "low": 103, "high": 104,
+             "origin_start": "2025-12-31 00:00:00", "status": "VISUAL_REVIEW_AGREED"},
+            {"tf": "H1", "direction": "SUPPLY", "low": 103, "high": 104,
+             "status": "VISUAL_REVIEW_AGREED"},
+            {"tf": "H1", "direction": "SUPPLY", "low": 103, "high": 104,
+             "origin_start": "2026-01-02 00:00:00", "status": "VISUAL_REVIEW_AGREED"},
+            {"tf": "H1", "direction": "SUPPLY", "low": 100.5, "high": 101.5,
+             "origin_start": "2025-12-31 00:00:00", "status": "VISUAL_REVIEW_AGREED"},
+            {"tf": "H1", "direction": "SUPPLY", "low": 120, "high": 121,
+             "origin_start": "2025-12-31 00:00:00", "status": "VISUAL_REVIEW_AGREED"},
+            {"tf": "H1", "direction": "SUPPLY", "low": 103, "high": 104,
+             "origin_start": "2025-12-31 00:00:00", "status": "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED"},
+        ]
+        execution_bars = [
+            {"time": "2026-01-01 04:00:00", "low": 102, "high": 103},
+            {"time": "2026-01-01 05:00:00", "low": 103.2, "high": 103.8},
+        ]
+        diagnostics = []
+        selected = _target_for(
+            demand, candidates, execution_bars,
+            {"H4": [{"time": "2026-01-01 00:00:00", "low": 100, "high": 101}]},
+            "2026-01-01 10:00:00", "first_reached_opposing_zone",
+            diagnostics=diagnostics,
+        )
+        self.assertIs(selected, candidates[-1])
+        reasons = [item.get("reason") for item in diagnostics]
+        self.assertIn("status_not_accepted", reasons)
+        self.assertIn("not_opposing_direction", reasons)
+        self.assertIn("missing_origin_time", reasons)
+        self.assertIn("created_after_checkpoint", reasons)
+        self.assertIn("not_beyond_source_zone", reasons)
+        self.assertIn("not_reached_before_source_return", reasons)
+        accepted = next(item for item in diagnostics if item.get("event") == "candidate_accepted")
+        self.assertEqual(accepted["reason"], "reached_before_source_return")
+        self.assertEqual(accepted["first_reached_time"], "2026-01-01 04:00:00")
+        self.assertTrue(any(item.get("event") == "target_selected" for item in diagnostics))
+
+    def test_target_diagnostics_report_policy_and_source_departure_blockers(self):
+        demand = {
+            "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 101.0,
+            "origin_start": "2026-01-01 00:00:00",
+        }
+        no_departure = [{"time": "2026-01-01 04:00:00", "low": 100.2, "high": 100.8}]
+        diagnostics = []
+        self.assertIsNone(_target_for(
+            demand, [], no_departure, {}, "2026-01-01 10:00:00",
+            "first_reached_opposing_zone", diagnostics=diagnostics,
+        ))
+        self.assertEqual(diagnostics[-1]["reason"], "source_zone_not_departed")
+        diagnostics = []
+        self.assertIsNone(_target_for(
+            demand, [], [], {}, "2026-01-01 10:00:00",
+            "unresolved", diagnostics=diagnostics,
+        ))
+        self.assertEqual(diagnostics[0]["reason"], "target_policy_not_enabled")
 
 
 if __name__ == "__main__":

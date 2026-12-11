@@ -14,6 +14,18 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(r["risk_reward"],6.5)
         self.assertEqual(r["score"],10)
 
+    def test_unknown_approach_preserves_rr_and_known_partial_score_without_full_score(self):
+        z = dict(self.zone, approach_points=None)
+        result = score_pdf_zone(z, self.opposing)
+        self.assertEqual(result["status"], "incomplete")
+        self.assertEqual(result["reason"], "approach_unresolved")
+        self.assertIsNone(result["score"])
+        self.assertEqual(result["partial_score"], 9)
+        self.assertEqual(result["risk_reward"], 6.5)
+        self.assertEqual(result["criteria"]["risk_reward"], 2)
+        self.assertIsNone(result["criteria"]["approach"])
+        self.assertEqual(result["unknown"], ["approach"])
+
     def test_entry_can_be_confirmation_close_outside_zone(self):
         z=dict(self.zone,planned_entry=102.0,planned_stop=99.5)
         r=score_pdf_zone(z,self.opposing)
@@ -32,6 +44,13 @@ class PlannerTests(unittest.TestCase):
         r=score_pdf_zone(z,self.opposing)
         self.assertEqual(r["risk_reward"],2.0)
         self.assertEqual(r["criteria"]["risk_reward"],1)
+
+    def test_score_six_or_less_is_rejected(self):
+        z=dict(self.zone,departure_points=2,mtf_points=0,visit_points=2,visits=1,
+               duration_d1=5,duration_h4=5,approach_points=0)
+        r=score_pdf_zone(z,self.opposing)
+        self.assertEqual(r["score"],6)
+        self.assertEqual(r["status"],"reject")
 
     def test_supply_stop_above_zone(self):
         z=dict(self.zone,direction="SUPPLY",low=110,high=111,planned_entry=109,planned_stop=111.5)

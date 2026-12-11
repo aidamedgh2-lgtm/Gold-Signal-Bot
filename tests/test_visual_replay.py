@@ -33,7 +33,7 @@ class VisualReviewClassificationTests(unittest.TestCase):
         )
         self.assertEqual(status, "REVIEW_UNAVAILABLE")
 
-    def test_gemini_single_provider_assessment_is_accepted_but_not_independent(self):
+    def test_same_provider_assessment_is_never_accepted(self):
         status = visual_replay.classify_visual_review(
             {"departure": "sharp", "detector_provider": "gemini",
              "detector_model": "gemini-3.5-flash-lite"},
@@ -41,9 +41,9 @@ class VisualReviewClassificationTests(unittest.TestCase):
              "vision_model": "gemini-3.5-flash-lite", "departure": "sharp",
              "zone_readability": "clear", "zone_boundary_agreement": "agree"},
         )
-        self.assertEqual(status, "GEMINI_SINGLE_PROVIDER_ACCEPTED")
+        self.assertEqual(status, "REVIEW_UNAVAILABLE")
 
-    def test_gemini_single_provider_disagreement_is_not_approved(self):
+    def test_same_provider_disagreement_is_unavailable_not_a_second_opinion(self):
         status = visual_replay.classify_visual_review(
             {"departure": "sharp", "detector_provider": "gemini",
              "detector_model": "gemini-3.5-flash-lite"},
@@ -51,20 +51,41 @@ class VisualReviewClassificationTests(unittest.TestCase):
              "vision_model": "gemini-3.5-flash-lite", "departure": "diagonal",
              "zone_readability": "clear", "zone_boundary_agreement": "agree"},
         )
-        self.assertEqual(status, "GEMINI_SINGLE_PROVIDER_DISAGREES")
+        self.assertEqual(status, "REVIEW_UNAVAILABLE")
 
     def test_successful_independent_disagreement_is_counted(self):
         status = visual_replay.classify_visual_review(
-            {"departure": "sharp"},
+            {"departure": "sharp", "detector_provider": "gemini"},
             {"review_independent": True, "vision_provider": "openrouter",
              "departure": "diagonal", "zone_readability": "clear",
              "zone_boundary_agreement": "agree"},
         )
-        self.assertEqual(status, "REVIEW_DISAGREES")
+        self.assertEqual(status, "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED")
+
+    def test_sharp_diagonal_disagreement_keeps_clear_agreed_zone_but_not_departure_score(self):
+        status = visual_replay.classify_visual_review(
+            {"departure": "sharp", "detector_provider": "gemini",
+             "direction": "DEMAND"},
+            {"review_independent": True, "vision_provider": "groq",
+             "departure": "diagonal", "zone_readability": "clear",
+             "zone_boundary_agreement": "agree"},
+        )
+        self.assertEqual(status, "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED")
+
+    def test_sideways_or_uncertain_departure_is_not_accepted_as_directional_zone(self):
+        for departure in ("sideways", "uncertain"):
+            with self.subTest(departure=departure):
+                status = visual_replay.classify_visual_review(
+                    {"departure": "sharp", "detector_provider": "gemini"},
+                    {"review_independent": True, "vision_provider": "groq",
+                     "departure": departure, "zone_readability": "clear",
+                     "zone_boundary_agreement": "agree"},
+                )
+                self.assertEqual(status, "REVIEW_DISAGREES")
 
     def test_only_complete_independent_agreement_is_approved(self):
         status = visual_replay.classify_visual_review(
-            {"departure": "sharp"},
+            {"departure": "sharp", "detector_provider": "gemini"},
             {"review_independent": True, "vision_provider": "openrouter",
              "departure": "sharp", "zone_readability": "clear",
              "zone_boundary_agreement": "agree"},
@@ -75,12 +96,12 @@ class VisualReviewClassificationTests(unittest.TestCase):
 class CaseDiagnosticsTests(unittest.TestCase):
     def test_case_diagnostics_preserve_unknowns_and_explain_blockers(self):
         report = visual_replay.build_case_diagnostics([{
-            "status": "GEMINI_SINGLE_PROVIDER_ACCEPTED",
+            "status": "VISUAL_REVIEW_AGREED",
             "case_id": "cp01_H4_DEMAND_example",
             "checkpoint": 1, "time_utc": "2026-12-01T00:00:00+00:00",
             "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 102.0,
-            "review_provider": "gemini", "review_model": "gemini-test",
-            "review_independent": False, "review_departure": "sharp",
+            "review_provider": "openrouter", "review_model": "google/gemma-3-27b-it:free",
+            "review_independent": True, "review_departure": "sharp",
             "approach": "uncertain", "readability": "clear",
             "zone_boundary_agreement": "agree", "review_confidence": 0.9,
             "partial_criteria": {"departure": 2, "risk_reward": None},
@@ -92,9 +113,26 @@ class CaseDiagnosticsTests(unittest.TestCase):
         case = report["cases"][0]
         self.assertEqual(case["score"], None)
         self.assertEqual(case["criteria"]["risk_reward"], None)
-        self.assertFalse(case["visual_review"]["independent"])
+        self.assertTrue(case["visual_review"]["independent"])
         self.assertEqual(len(case["blocker_explanations"]), 2)
         self.assertEqual(case["chart_path"], "charts/example.png")
+
+
+class HistoricalTargetCoverageTests(unittest.TestCase):
+    def test_historical_candidates_are_deduplicated_and_never_include_future_checkpoints(self):
+        earlier = {
+            "checkpoint": 2, "tf": "H1", "direction": "SUPPLY",
+            "origin_start": "2026-01-02 00:00:00", "low": 105.0, "high": 106.0,
+            "status": "VISUAL_REVIEW_AGREED",
+        }
+        duplicate = dict(earlier, checkpoint=3)
+        future = dict(earlier, checkpoint=5, origin_start="2026-01-04 00:00:00")
+        rejected = dict(earlier, checkpoint=1, status="REVIEW_DISAGREES")
+        selected = visual_replay.historical_candidates_for_checkpoint(
+            [earlier, duplicate, future, rejected], 3
+        )
+        self.assertEqual(selected, [earlier])
+        self.assertEqual(selected[0]["checkpoint"], 2)
 
 
 class ReplayEvidenceAttachmentTests(unittest.TestCase):
@@ -175,6 +213,25 @@ class VisualReplayFetchTests(unittest.TestCase):
         times = [bar["time"] for bar in bars]
         self.assertIn("2026-11-28 10:15:00", times)
         self.assertNotIn("2026-11-28 10:30:00", times)
+
+    def test_fixed_replay_end_date_resolves_to_next_utc_midnight(self):
+        self.assertEqual(
+            visual_replay.parse_replay_end_date("2026-12-07"),
+            dt.datetime(2026, 12, 8, 0, 0, tzinfo=dt.timezone.utc),
+        )
+
+    def test_empty_replay_end_date_keeps_automatic_mode(self):
+        self.assertIsNone(visual_replay.parse_replay_end_date(""))
+
+    def test_required_empty_replay_end_date_fails_closed(self):
+        with self.assertRaisesRegex(SystemExit, "REPLAY_END_DATE is required"):
+            visual_replay.parse_replay_end_date("", required=True)
+
+    def test_invalid_replay_end_date_is_rejected(self):
+        for value in ("2026-2-07", "2026-02-30", "yesterday"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(SystemExit, "YYYY-MM-DD"):
+                    visual_replay.parse_replay_end_date(value)
 
     def test_parses_date_only_daily_candle_timestamp(self):
         stamp = visual_replay.parse_utc("2026-11-27")

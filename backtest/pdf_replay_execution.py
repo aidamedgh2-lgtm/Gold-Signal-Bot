@@ -29,8 +29,15 @@ def _touches(bar: Mapping, zone: Mapping) -> bool:
 def _target_for(zone: Mapping, candidates: Sequence[Mapping],
                 execution_bars: Sequence[Mapping],
                 closed_bars_by_tf: Mapping[str, Sequence[Mapping]],
-                checkpoint_time: str, policy: str) -> Mapping | None:
+                checkpoint_time: str, policy: str,
+                diagnostics: list[dict] | None = None) -> Mapping | None:
+    """Select the first evidenced opposing target; optionally explain every decision."""
+    def record(event: str, **details) -> None:
+        if diagnostics is not None:
+            diagnostics.append({"event": event, **details})
+
     if policy != "first_reached_opposing_zone":
+        record("target_search_skipped", reason="target_policy_not_enabled", policy=policy)
         return None
     origin_time = str(zone.get("origin_end") or zone["origin_start"])
     origin_close = str(zone.get("origin_end_close") or
@@ -46,6 +53,8 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
         None,
     )
     if departure_end_index is None:
+        record("target_search_blocked", reason="source_zone_not_departed",
+               source_direction=zone.get("direction"), checkpoint_time=checkpoint_time)
         return None
     first_return = next(
         (bar for bar in path_bars[departure_end_index + 1:] if _touches(bar, zone)),
@@ -55,24 +64,47 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
     # target of the original impulse. Exclude the whole return candle because
     # its OHLC does not reveal the intrabar order of touches.
     return_time = str(first_return["time"]) if first_return else str(checkpoint_time)
+    record("source_path_resolved", departure_time=str(path_bars[departure_end_index]["time"]),
+           first_return_time=first_return.get("time") if first_return else None,
+           effective_return_boundary=return_time)
 
     opposite = "SUPPLY" if zone["direction"] == "DEMAND" else "DEMAND"
     possible = []
-    for candidate in candidates:
-        if candidate.get("status") not in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED") or candidate.get("direction") != opposite:
+    for candidate_index, candidate in enumerate(candidates):
+        identity = {
+            "candidate_index": candidate_index,
+            "origin_start": candidate.get("origin_start"),
+            "timeframe": candidate.get("tf"),
+            "direction": candidate.get("direction"),
+            "status": candidate.get("status"),
+        }
+        accepted_statuses = ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED", "SINGLE_MODEL_HISTORICAL_ACCEPTED")
+        if candidate.get("status") not in accepted_statuses:
+            record("candidate_rejected", reason="status_not_accepted", **identity)
+            continue
+        if candidate.get("direction") != opposite:
+            record("candidate_rejected", reason="not_opposing_direction",
+                   expected_direction=opposite, **identity)
             continue
         created_open = str(candidate.get("origin_end") or candidate.get("origin_start", ""))
         if not created_open:
+            record("candidate_rejected", reason="missing_origin_time", **identity)
             continue
         created_close = str(candidate.get("origin_end_close") or
                             timeframe_candle_close(created_open, str(candidate.get("tf", zone.get("tf", "M15")))))
         if _utc(created_close) > _utc(checkpoint_time):
+            record("candidate_rejected", reason="created_after_checkpoint",
+                   created_close=created_close, **identity)
             continue
         if zone["direction"] == "DEMAND":
             if float(candidate["low"]) <= float(zone["high"]):
+                record("candidate_rejected", reason="not_beyond_source_zone",
+                       **identity)
                 continue
         else:
             if float(candidate["high"]) >= float(zone["low"]):
+                record("candidate_rejected", reason="not_beyond_source_zone",
+                       **identity)
                 continue
         # The opposing zone must have been reached by price before this
         # checkpoint; otherwise it is not a previously reached destination.
@@ -84,8 +116,16 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
             and _touches(bar, candidate)
         ]
         if reached_times:
-            possible.append((min(reached_times), candidate))
+            first_reached_time = min(reached_times)
+            possible.append((first_reached_time, candidate))
+            record("candidate_accepted", reason="reached_before_source_return",
+                   first_reached_time=first_reached_time, **identity)
+        else:
+            record("candidate_rejected", reason="not_reached_before_source_return",
+                   source_return_time=first_return.get("time") if first_return else None,
+                   **identity)
     if not possible:
+        record("target_search_empty", reason="no_eligible_reached_candidate")
         return None
     # Reject ambiguous same-candle touches: OHLC cannot establish their order.
     by_touch = {}
@@ -94,6 +134,9 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
     for same_bar in by_touch.values():
         bounds = {(float(item["low"]), float(item["high"])) for item in same_bar}
         if len(bounds) > 1:
+            record("target_search_blocked", reason="ambiguous_same_candle_touches",
+                   candidate_count=len(same_bar), touch_time=next(
+                       (time for time, items in by_touch.items() if items is same_bar), None))
             return None
 
     # Target 1 is the first opposing zone actually reached by price. Preserve
@@ -110,6 +153,10 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
         ordered = sorted(unique_by_bounds.values(), key=lambda item: float(item["low"]))
     else:
         ordered = sorted(unique_by_bounds.values(), key=lambda item: float(item["high"]), reverse=True)
+    record("target_selected", reason="first_reached_opposing_zone",
+           first_reached_time=first_touched_time,
+           selected_origin_start=first_touched.get("origin_start"),
+           target_count=len(ordered))
     if len(ordered) == 1:
         # Keep object identity and the original candidate shape when no ladder
         # exists; one evidenced destination is not a staged trade.
@@ -150,7 +197,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
                                historical_candidate_records: Sequence[Mapping] | None = None,
                                mtf_tolerance_alpha: float = 0.0,
                                mtf_tolerance_method: str = "mean") -> list[dict]:
-    """Score each agreed candidate and simulate only fully qualified score 9/10.
+    """Score each agreed candidate and simulate PDF-qualified score 7-10 setups.
 
     closed_bars_by_tf must contain only candles closed by checkpoint_time.
     future_m15_bars is execution data; the simulator filters to bars strictly
@@ -163,7 +210,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
 
     candidates_by_tf: dict[str, list[Mapping]] = {}
     for row in records:
-        if row.get("status") in ("VISUAL_REVIEW_AGREED", "GEMINI_SINGLE_PROVIDER_ACCEPTED") and row.get("direction") in ("DEMAND", "SUPPLY"):
+        if row.get("status") in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED", "SINGLE_MODEL_HISTORICAL_ACCEPTED") and row.get("direction") in ("DEMAND", "SUPPLY"):
             candidates_by_tf.setdefault(str(row["tf"]), []).append(row)
 
     current_candidates = [row for rows in candidates_by_tf.values() for row in rows]
@@ -193,18 +240,43 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "review_status": row.get("status"),
             "zone_boundary_agreement": row.get("zone_boundary_agreement", "uncertain"),
         }
+        ai_assessment = row.get("ai_assessment")
         # Target history must be drawn from candles already closed at the
         # checkpoint. future_m15_bars is strictly post-checkpoint execution
         # data and can never prove that an opposing zone was reached earlier.
         historical_m15_bars = closed_bars_by_tf.get("M15", ())
+        target_diagnostics: list[dict] = []
         target = _target_for(
             zone, target_candidates, historical_m15_bars, closed_bars_by_tf,
-            checkpoint_time, target_policy
+            checkpoint_time, target_policy, diagnostics=target_diagnostics
         )
+        # Search the full, chronologically closed M15 history from the source
+        # base close. This recovers retests/confirmations that occurred before
+        # the current replay checkpoint instead of incorrectly treating them
+        # as a new post-checkpoint entry. future_m15_bars contains only closed
+        # candles (the data fetcher enforces this); the first valid confirmation
+        # therefore has a historically observable candle close.
+        origin_close = str(zone.get("origin_end_close") or
+                           timeframe_candle_close(zone["origin_end"], str(zone["tf"])))
+        # A checkpoint evaluation may inspect only candles closed by that
+        # checkpoint. Later confirmations are retained separately as research
+        # evidence and must never be attributed to this checkpoint.
+        checkpoint_m15_bars = tuple(closed_bars_by_tf.get("M15", ()))
         confirmation = find_first_m15_confirmation(
+            checkpoint_m15_bars, zone, after_time=origin_close
+        )
+        if confirmation.get("confirmed"):
+            confirmation["candle_close_time"] = timeframe_candle_close(
+                confirmation["candle_time"], "M15"
+            )
+        later_confirmation = find_first_m15_confirmation(
             future_m15_bars, zone, after_time=checkpoint_time
         )
-        atr = _atr14(future_m15_bars, confirmation.get("candle_time", "")) if confirmation.get("confirmed") else None
+        if later_confirmation.get("confirmed"):
+            later_confirmation["candle_close_time"] = timeframe_candle_close(
+                later_confirmation["candle_time"], "M15"
+            )
+        atr = _atr14(checkpoint_m15_bars, confirmation.get("candle_time", "")) if confirmation.get("confirmed") else None
         # Stop placement is a strategy parameter, not a transaction-cost scenario.
         # Keep it identical in baseline/stress P&L runs; cost_per_side is charged
         # only by the execution simulator. The floor is the verified full-spread
@@ -221,23 +293,34 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             mtf_tolerance_method=mtf_tolerance_method,
         )
         simulation = None
-        if evaluation.get("status") == "eligible":
-            if not confirmation.get("confirmed"):
-                simulation = {"status": "BLOCKED_M15_CONFIRMATION_MISSING"}
-            elif cost_per_side is None:
+        if evaluation.get("status") in ("eligible", "monitor"):
+            if cost_per_side is None:
                 simulation = {"status": "BLOCKED_COST_MODEL_MISSING"}
             else:
+                is_pending = evaluation.get("status") == "eligible"
+                if is_pending:
+                    execution_start = checkpoint_time
+                    execution_bars = future_m15_bars
+                else:
+                    execution_start = confirmation["candle_close_time"]
+                    # Some callers provide overlapping closed-history and
+                    # forward windows. Merge by candle-open timestamp so the
+                    # simulator receives one strictly ordered OHLC series.
+                    merged_bars = {str(bar["time"]): dict(bar) for bar in checkpoint_m15_bars}
+                    for bar in future_m15_bars:
+                        merged_bars.setdefault(str(bar["time"]), dict(bar))
+                    execution_bars = [merged_bars[key] for key in sorted(merged_bars)]
                 setup = {
-                    "order_type": "MARKET_BUY" if evaluation["direction"] == "BUY" else "MARKET_SELL",
+                    "order_type": evaluation["order_type"],
                     "entry": evaluation["entry"],
                     "stop": evaluation["stop"],
                     "target": evaluation["target"],
                     "target_levels": evaluation.get("target_levels"),
                     "score": evaluation["score"],
-                    "checkpoint_time": confirmation["candle_time"],
+                    "checkpoint_time": execution_start,
                 }
                 simulation = simulate_pending_order(
-                    setup=setup, bars=future_m15_bars, cost_per_side=cost_per_side
+                    setup=setup, bars=execution_bars, cost_per_side=cost_per_side
                 )
         outcomes.append({
             "timeframe": row["tf"],
@@ -247,8 +330,11 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "zone_high": row["high"],
             "target_policy": target_policy,
             "target_origin": target.get("origin_start") if target else None,
+            "target_diagnostics": target_diagnostics,
             "evaluation": evaluation,
             "m15_confirmation": confirmation,
+            "m15_confirmation_after_checkpoint_research_only": later_confirmation,
+            "ai_assessment": ai_assessment,
             "stop_buffer": stop_buffer,
             "simulation": simulation,
         })
@@ -258,12 +344,16 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
 def summarize_replay_execution(outcomes: Sequence[Mapping]) -> dict:
     evaluations = [row["evaluation"] for row in outcomes]
     eligible = [row for row in outcomes if row["evaluation"].get("status") == "eligible"]
-    simulations = [row["simulation"] for row in eligible if row.get("simulation") is not None]
+    monitor = [row for row in outcomes if row["evaluation"].get("status") == "monitor"]
+    executable = eligible + monitor
+    simulations = [row["simulation"] for row in executable if row.get("simulation") is not None]
     metrics = summarize_results(simulations) if simulations else summarize_results([])
     return {
         "visual_candidates_agreed": len(outcomes),
         "complete_scores": sum(e.get("score") is not None for e in evaluations),
         "score_9_or_10": len(eligible),
+        "score_7_or_8": len(monitor),
+        "executable_score_7_to_10": len(executable),
         "blocker_counts": {
             blocker: sum(1 for row in evaluations if blocker in row.get("blockers", []))
             for blocker in sorted({b for row in evaluations for b in row.get("blockers", [])})

@@ -61,11 +61,14 @@ def simulate_pending_order(*, setup: Mapping[str, Any],
         raise ValueError("unsupported order_type")
     entry, stop, target = (_price(setup[k], k) for k in ("entry", "stop", "target"))
     cost, score = _price(cost_per_side, "cost_per_side"), setup["score"]
-    if isinstance(score, bool) or not isinstance(score, int) or not 9 <= score <= 10:
-        raise ValueError("only fully qualified PDF scores of 9 or 10 may be simulated")
+    if isinstance(score, bool) or not isinstance(score, int) or not 7 <= score <= 10:
+        raise ValueError("only PDF scores of 7 through 10 may be simulated")
+    if score >= 9 and order_type not in ("BUY_LIMIT", "SELL_LIMIT"):
+        raise ValueError("scores 9-10 require proximal-edge limit orders")
+    if 7 <= score <= 8 and order_type not in ("MARKET_BUY", "MARKET_SELL"):
+        raise ValueError("scores 7-8 require confirmation-close market entry")
     if cost < 0:
         raise ValueError("cost_per_side cannot be negative")
-    is_market = order_type in ("MARKET_BUY", "MARKET_SELL")
     is_buy = order_type in ("BUY_LIMIT", "MARKET_BUY")
     if (is_buy and not stop < entry < target) or (not is_buy and not target < entry < stop):
         raise ValueError("entry, stop and target are not ordered for this direction")
@@ -82,7 +85,17 @@ def simulate_pending_order(*, setup: Mapping[str, Any],
         if not is_buy and (levels != sorted(set(levels), reverse=True) or levels[-1] != target or any(x >= entry for x in levels)):
             raise ValueError("SELL target_levels must be unique descending prices ending at target")
     staged = len(levels) > 1
-    candles = [b for b in _validate_bars(bars) if b["time"] > str(setup["checkpoint_time"])]
+    is_market = order_type in ("MARKET_BUY", "MARKET_SELL")
+    # Market entry is at the M15 close boundary, which is also the next
+    # candle's open timestamp. Include that candle; pending orders begin
+    # strictly after their evaluation checkpoint.
+    boundary = str(setup["checkpoint_time"])
+    forward_raw = [
+        dict(bar) for bar in bars
+        if bar.get("time") is not None
+        and (str(bar["time"]) >= boundary if is_market else str(bar["time"]) > boundary)
+    ]
+    candles = _validate_bars(forward_raw)
     if not candles:
         return {"status": "NO_FORWARD_DATA", "score": score}
 

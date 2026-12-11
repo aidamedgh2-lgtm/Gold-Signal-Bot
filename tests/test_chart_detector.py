@@ -68,6 +68,50 @@ class ChartDetectorTests(unittest.TestCase):
         self.assertEqual(generate.call_args.args[1], b"combined-reference")
 
 
+    @patch("services.chart_detector.compose_pdf_reference", return_value=b"combined-reference")
+    @patch("services.chart_detector._load_reference", return_value="PDF strategy reference")
+    @patch("services.chart_detector.generate_json_with_fallback")
+    @patch("services.chart_detector.render_market_chart")
+    def test_single_model_mode_requests_existing_approach_criterion_in_primary_call(
+            self, render, generate, load_reference, compose):
+        render.return_value = (b"image", CAL)
+        generate.return_value = {"zones": [], "_vision_provider": "gemini"}
+        detect_visual_zones(BARS, "H1", api_key="gemini-key", include_approach=True)
+        prompt = generate.call_args.args[0]
+        schema = generate.call_args.args[2]
+        props = schema["properties"]["zones"]["items"]["properties"]
+        self.assertIn("SINGLE-MODE HISTORICAL APPROACH CLASSIFICATION", prompt)
+        self.assertEqual(
+            props["approach"]["enum"],
+            ["fast", "diagonal", "sideways", "uncertain"],
+        )
+        self.assertIn("approach_evidence", props)
+        self.assertIn("approach", schema["properties"]["zones"]["items"]["required"])
+
+    def test_primary_approach_without_evidence_remains_unknown(self):
+        result = validate_zone_result({"zones": [{
+            "direction": "DEMAND", "bbox": [0.2, 0.3, 0.4, 0.4],
+            "departure": "sharp", "approach": "fast",
+            "approach_evidence": "", "confidence": 0.88,
+            "evidence": "Visible multi-candle demand base before sharp upward departure"
+        }]}, BARS, CAL)
+        self.assertEqual(result[0]["approach"], "uncertain")
+        self.assertEqual(result[0]["approach_evidence"], "")
+
+    def test_primary_approach_with_evidence_is_retained(self):
+        result = validate_zone_result({"zones": [{
+            "direction": "DEMAND", "bbox": [0.2, 0.3, 0.4, 0.4],
+            "departure": "sharp", "approach": "fast",
+            "approach_evidence": "Completed steep return into the source zone",
+            "confidence": 0.88,
+            "evidence": "Visible multi-candle demand base before sharp upward departure"
+        }]}, BARS, CAL)
+        self.assertEqual(result[0]["approach"], "fast")
+        self.assertEqual(
+            result[0]["approach_evidence"],
+            "Completed steep return into the source zone",
+        )
+
     def test_rendered_image_is_cropped_to_plot_and_calibration_matches(self):
         image_bytes, calibration = render_market_chart(BARS, "H1")
         with Image.open(io.BytesIO(image_bytes)) as image:
@@ -163,6 +207,32 @@ class ChartDetectorTests(unittest.TestCase):
     def test_zero_area_bbox_is_rejected(self):
         with self.assertRaises(ValueError):
             map_normalized_bbox_to_market([0.2, 0.3, 0.2, 0.4], CAL, BARS)
+
+    def test_direction_and_departure_normalize_case_only(self):
+        result = validate_zone_result({"_vision_provider": "gemini", "zones": [{
+            "direction": "demand", "bbox": [0.2, 0.3, 0.4, 0.4],
+            "departure": "SHARP", "confidence": 0.9, "evidence": "Visible base"
+        }]}, BARS, CAL)
+        self.assertEqual(result[0]["direction"], "DEMAND")
+        self.assertEqual(result[0]["departure"], "sharp")
+        self.assertEqual(result[0]["vision_provider"], "gemini")
+
+    def test_invalid_labels_report_field_raw_value_type_and_provider(self):
+        cases = [
+            ({"direction": "demand-zone", "departure": "sharp"}, "direction='demand-zone' (type=str)"),
+            ({"direction": "DEMAND", "departure": "fast"}, "departure='fast' (type=str)"),
+            ({"direction": ["DEMAND"], "departure": "sharp"}, "direction=['DEMAND'] (type=list)"),
+        ]
+        for labels, expected in cases:
+            with self.subTest(labels=labels):
+                item = {**labels, "bbox": [0.2, 0.3, 0.4, 0.4],
+                        "confidence": 0.9, "evidence": "Visible base"}
+                with self.assertRaises(ValueError) as caught:
+                    validate_zone_result(
+                        {"_vision_provider": "openrouter", "zones": [item]}, BARS, CAL
+                    )
+                self.assertIn("provider 'openrouter'", str(caught.exception))
+                self.assertIn(expected, str(caught.exception))
 
     def test_unknown_departure_is_not_scored(self):
         result = validate_zone_result({"zones": [{

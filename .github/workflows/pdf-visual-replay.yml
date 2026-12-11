@@ -2,27 +2,32 @@ name: PDF strategy visual historical replay
 
 on:
   push:
-    branches: [repair/pdf-visual-replay-v2]
+    branches: [repair/pdf-visual-replay-v2, test/m15-vision-replay-validation]
   pull_request:
     branches: [repair/pdf-visual-replay-v2]
   workflow_dispatch:
     inputs:
       run_mode:
-        description: "Run a one-image OpenRouter connection test first, or the historical replay"
+        description: "Run a full one-chart Groq second-pass validation first, or the historical replay"
         required: true
-        default: "smoke"
+        default: "historical"
         type: choice
-        options: ["smoke", "historical"]
+        options: ["tests-only", "smoke", "historical"]
       replay_days:
         description: "Chronological replay window"
         required: true
         default: "60"
         type: choice
         options: ["7", "14", "30", "60", "90"]
-      replay_snapshots:
-        description: "Chronological checkpoints (2 is the controlled default; increase only after quota and cache are verified)"
+      replay_end_date:
+        description: "Required fixed replay end date (YYYY-MM-DD)"
         required: true
-        default: "2"
+        default: "2026-12-07"
+        type: string
+      replay_snapshots:
+        description: "Chronological checkpoints"
+        required: true
+        default: "12"
         type: choice
         options: ["2", "4", "6", "8", "10", "12"]
       target_policy:
@@ -39,6 +44,21 @@ on:
         description: "Verified adverse transaction cost per side in XAU/USD price units; leave blank to block net simulation"
         required: false
         type: string
+      sample_checkpoint_indices:
+        description: "1-based checkpoints to review; default tests checkpoint 7 only"
+        required: true
+        default: "7"
+        type: string
+      vision_cache_bypass:
+        description: "Force fresh visual requests and bypass all cached visual decisions"
+        required: true
+        default: false
+        type: boolean
+      require_independent_review:
+        description: "Require an independent second visual review; false is historical-only and is labelled single_model_historical_backtest"
+        required: true
+        default: true
+        type: boolean
 
 concurrency:
   group: pdf-visual-replay-${{ github.ref }}
@@ -65,49 +85,78 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
       - name: Restore persistent vision cache
-        uses: actions/cache@v4
+        if: ${{ inputs.vision_cache_bypass != true }}
+        uses: actions/cache/restore@v4
         with:
           path: .cache/gemini-vision
-          key: vision-cache-v3-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: vision-cache-v4-${{ github.ref_name }}-${{ inputs.replay_days || '60' }}-${{ inputs.replay_snapshots || '12' }}-${{ inputs.replay_end_date || 'auto' }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            vision-cache-v3-${{ github.ref_name }}-
+            vision-cache-v4-${{ github.ref_name }}-${{ inputs.replay_days || '60' }}-${{ inputs.replay_snapshots || '12' }}-${{ inputs.replay_end_date || 'auto' }}-
+            vision-cache-v4-${{ github.ref_name }}-
       - name: Run unit and regression tests
         run: python -m unittest discover -s tests -v
-      - name: Run one-image OpenRouter smoke test
+      - name: Run full one-chart Groq second-pass smoke test
         if: github.event_name == 'workflow_dispatch' && inputs.run_mode == 'smoke'
         env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          OPENROUTER_VISION_MODEL: openrouter/free
-          OPENROUTER_MAX_REQUESTS: "1"
-          VISION_MAX_TOTAL_REQUESTS: "1"
-          GEMINI_CACHE_DIR: .cache/gemini-vision
-        run: python -m scripts.openrouter_smoke_test
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_VISION_MODEL: qwen/qwen3.8-27b
+        run: python -m scripts.groq_smoke_test
+      - name: Validate fixed replay date
+        if: (github.event_name == 'push' && github.ref_name == 'repair/pdf-visual-replay-v2') || (github.event_name == 'pull_request' && github.base_ref == 'repair/pdf-visual-replay-v2') || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'historical')
+        env:
+          REPLAY_END_DATE: ${{ inputs.replay_end_date || '2026-12-07' }}
+        run: |
+          python - <<'PY'
+          import datetime, os, re, sys
+          value = os.environ.get("REPLAY_END_DATE", "").strip()
+          if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+              sys.exit("REPLAY_END_DATE is required and must be YYYY-MM-DD")
+          try:
+              datetime.date.fromisoformat(value)
+          except ValueError:
+              sys.exit("REPLAY_END_DATE is not a valid calendar date")
+          print(f"Validated fixed replay end date: {value}")
+          PY
       - name: Run chronological visual replay
-        if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.run_mode == 'historical'
+        if: (github.event_name == 'push' && github.ref_name == 'repair/pdf-visual-replay-v2') || (github.event_name == 'pull_request' && github.base_ref == 'repair/pdf-visual-replay-v2') || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'historical')
         env:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
-          OPENROUTER_VISION_MODEL: openrouter/free
+          GEMINI_VISION_LAST_RESORT_MODEL: gemini-3.5-flash
+          OPENROUTER_VISION_MODEL: nvidia/nemotron-3.5-super-vl:free
+          OPENROUTER_VISION_REVIEW_MODEL: google/gemma-3-27b-it:free
+          GEMINI_MIN_REQUEST_INTERVAL_SECONDS: "5.2"
           GEMINI_CACHE_DIR: .cache/gemini-vision
+          VISION_CACHE_BYPASS: ${{ inputs.vision_cache_bypass == true && '1' || '0' }}
+          REPLAY_SAMPLE_CHECKPOINT_INDICES: ${{ inputs.sample_checkpoint_indices }}
+          REPLAY_RUN_MODE: ${{ inputs.run_mode || 'historical' }}
+          REQUIRE_INDEPENDENT_REVIEW: ${{ inputs.require_independent_review != false && '1' || '0' }}
           GEMINI_MAX_REQUESTS: "250"
-          OPENROUTER_MAX_REQUESTS: "30"
-          VISION_MAX_TOTAL_REQUESTS: "280"
+          OPENROUTER_MAX_REQUESTS: "100"
+          OPENROUTER_FALLBACK_MODEL: openrouter/free
+          OPENROUTER_MAX_OUTPUT_TOKENS: "1800"
+          VISION_MAX_TOTAL_REQUESTS: "350"
           MTF_TOLERANCE_ALPHA: "0.0"
           MTF_TOLERANCE_METHOD: "mean"
           REPLAY_DAYS: ${{ inputs.replay_days || '60' }}
-          REPLAY_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.replay_snapshots || '2' }}
+          REPLAY_END_DATE: ${{ inputs.replay_end_date || '2026-12-07' }}
+          REPLAY_END_DATE_REQUIRED: "1"
+          REPLAY_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.replay_snapshots || '12' }}
           PDF_TARGET_POLICY: ${{ inputs.target_policy || 'first_reached_opposing_zone' }}
-          GOLD_TICK_SIZE: ${{ inputs.gold_tick_size || '' }}
-          PDF_COST_PER_SIDE: ${{ inputs.cost_per_side || '' }}
+          GOLD_TICK_SIZE: ${{ inputs.gold_tick_size || '0.01' }}
+          PDF_STOP_BUFFER_MIN: "0.32"
+          PDF_COST_PER_SIDE: ${{ inputs.cost_per_side || '0.16' }}
+          PDF_COST_PER_SIDE_STRESS: "0.32"
         run: python -m backtest.visual_replay
       - name: Save vision cache even after replay failure
         if: always()
         uses: actions/cache/save@v4
         with:
           path: .cache/gemini-vision
-          key: vision-cache-v3-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: vision-cache-v4-${{ github.ref_name }}-${{ inputs.replay_days || '60' }}-${{ inputs.replay_snapshots || '12' }}-${{ inputs.replay_end_date || 'auto' }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload replay evidence
         if: always() && (github.event_name == 'push' || github.event_name == 'pull_request' || inputs.run_mode == 'historical')
         uses: actions/upload-artifact@v4

@@ -2,6 +2,22 @@ name: PDF strategy validation
 
 on:
   workflow_dispatch:
+    inputs:
+      run_historical_replay:
+        description: "Run the historical visual replay job"
+        required: true
+        type: boolean
+        default: false
+      sample_checkpoint_indices:
+        description: "1-based checkpoint indices to review (default sample: 1,6,12)"
+        required: false
+        type: string
+        default: "1,6,12"
+      vision_cache_bypass:
+        description: "Force fresh visual requests; do not read restored vision cache"
+        required: true
+        type: boolean
+        default: true
   pull_request:
     branches: [main, validate/multicandle-zone-target-fix, test/regression-only-base]
     paths:
@@ -40,7 +56,7 @@ jobs:
 
   historical-replay:
     # Historical market-data replay is opt-in; enable repository variable PDF_HISTORICAL_REPLAY_ENABLED=true only after strategy edits are frozen.
-    # Keep API-consuming visual replay manual-only on this regression base.
+    # Historical visual replay is manual-only; opening/updating a PR runs regression tests, not paid/API-consuming vision calls.
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_historical_replay == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -61,6 +77,7 @@ jobs:
           restore-keys: |
             xauusd-historical-v1-
       - name: Restore vision cache
+        if: ${{ inputs.vision_cache_bypass != true }}
         uses: actions/cache@v4
         with:
           path: .cache/gemini-vision
@@ -80,6 +97,8 @@ jobs:
           VISION_MAX_TOTAL_REQUESTS: "280"
           GEMINI_MIN_REQUEST_INTERVAL_SECONDS: "5.2"
           GEMINI_CACHE_DIR: .cache/gemini-vision
+          VISION_CACHE_BYPASS: ${{ inputs.vision_cache_bypass == true && '1' || '0' }}
+          REPLAY_SAMPLE_CHECKPOINT_INDICES: ${{ inputs.sample_checkpoint_indices }}
           REPLAY_DAYS: "60"
           REPLAY_SNAPSHOTS: "12"
           PDF_TARGET_POLICY: first_reached_opposing_zone

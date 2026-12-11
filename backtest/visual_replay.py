@@ -464,11 +464,14 @@ def build_review_policy(records):
     independent = 0
     attempts_by_provider = {}
     attempts_by_model = {}
+    independence_type_counts = {}
     for row in records:
         route = str(row.get("review_route") or "unknown")
         route_counts[route] = route_counts.get(route, 0) + 1
         if row.get("review_independent") is True:
             independent += 1
+        independence_type = str(row.get("review_independence_type") or "unknown")
+        independence_type_counts[independence_type] = independence_type_counts.get(independence_type, 0) + 1
         for attempt in row.get("review_attempts") or []:
             provider = str(attempt.get("provider") or "unknown")
             attempts_by_provider[provider] = attempts_by_provider.get(provider, 0) + 1
@@ -507,6 +510,7 @@ def build_review_policy(records):
         "route_counts": route_counts,
         "attempts_by_provider": attempts_by_provider,
         "attempts_by_model": attempts_by_model,
+        "independence_type_counts": independence_type_counts,
         "fallback_failures": fallback_reasons,
     }
 
@@ -715,6 +719,7 @@ def main():
                         "review_provider": review.get("vision_provider", "unknown"),
                         "review_model": review.get("vision_model", "unknown"),
                         "review_route": review.get("review_route", "unknown"),
+                        "review_independence_type": review.get("review_independence_type", "unknown"),
                         "review_independent": review.get("review_independent") is True,
                         "review_fallback_reason": review.get("review_fallback_reason", ""),
                         "review_attempts": review.get("review_attempts", []),

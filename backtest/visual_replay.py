@@ -39,6 +39,7 @@ REVIEW_MODEL = os.environ.get("GEMINI_VISION_REVIEW_MODEL", MODEL)
 OPENROUTER_MODEL = os.environ.get("OPENROUTER_VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free")
 # Dedicated independent reviewer model, separate from the detector model.
 OPENROUTER_REVIEW_MODEL = os.environ.get("OPENROUTER_VISION_REVIEW_MODEL", "google/gemma-3-27b-it:free")
+GEMINI_LAST_RESORT_MODEL = os.environ.get("GEMINI_VISION_LAST_RESORT_MODEL", "gemini-3.8-flash").strip()
 MTF_TOLERANCE_ALPHA = float(os.environ.get("MTF_TOLERANCE_ALPHA", "0.0"))
 MTF_TOLERANCE_METHOD = os.environ.get("MTF_TOLERANCE_METHOD", "mean").strip().lower()
 SYMBOL = "XAU/USD"
@@ -81,11 +82,19 @@ def classify_visual_review(zone, review):
     """Separate zone geometry acceptance from agreement on departure scoring."""
     detector_provider = str(zone.get("detector_provider") or "").strip().lower()
     reviewer_provider = str(review.get("vision_provider") or "").strip().lower()
+    same_provider_distinct_model = (
+        review.get("review_independence_type") == "different_model_same_provider"
+        and detector_provider == "gemini"
+        and reviewer_provider == "gemini"
+        and bool(zone.get("detector_model"))
+        and bool(review.get("vision_model"))
+        and review.get("vision_model") != zone.get("detector_model")
+    )
     independent = (
         review.get("review_independent") is True
         and reviewer_provider not in ("", "unknown", "unavailable")
         and detector_provider in ("gemini", "openrouter")
-        and reviewer_provider != detector_provider
+        and (reviewer_provider != detector_provider or same_provider_distinct_model)
     )
     if not independent:
         return "REVIEW_UNAVAILABLE"
@@ -122,6 +131,7 @@ def review_candidate_independently(bars, candidate, m15_bars=None):
             openrouter_api_key=OPENROUTER_AI,
             openrouter_model=OPENROUTER_REVIEW_MODEL,
             groq_api_key=GROQ_AI,
+            gemini_review_model=GEMINI_LAST_RESORT_MODEL,
         )
         _replay_step_done("provider_review", started, provider=result.get("vision_provider", "unknown"))
         return result
@@ -453,6 +463,7 @@ def build_review_policy(records):
     fallback_reasons = []
     independent = 0
     attempts_by_provider = {}
+    attempts_by_model = {}
     for row in records:
         route = str(row.get("review_route") or "unknown")
         route_counts[route] = route_counts.get(route, 0) + 1
@@ -461,9 +472,13 @@ def build_review_policy(records):
         for attempt in row.get("review_attempts") or []:
             provider = str(attempt.get("provider") or "unknown")
             attempts_by_provider[provider] = attempts_by_provider.get(provider, 0) + 1
+            model = str(attempt.get("model") or "").strip()
+            if model:
+                attempts_by_model[model] = attempts_by_model.get(model, 0) + 1
             if attempt.get("error"):
                 fallback_reasons.append({
-                    "provider": provider, "reason": str(attempt["error"])[:300]
+                    "provider": provider, "model": model,
+                    "reason": str(attempt["error"])[:300]
                 })
         if row.get("review_fallback_reason") and not row.get("review_attempts"):
             fallback_reasons.append({
@@ -480,7 +495,8 @@ def build_review_policy(records):
         status = "no_candidates_reviewed"
     policy = (
         "Gemini detections: Groq preferred, automatic OpenRouter fallback on any "
-        "Groq failure; OpenRouter detections: Gemini reviewer; "
+        "Groq failure, then a distinct Gemini model as last resort; "
+        "OpenRouter detections: Gemini reviewer; "
         + status
     )
     return {
@@ -490,6 +506,7 @@ def build_review_policy(records):
         "independent_reviews": independent,
         "route_counts": route_counts,
         "attempts_by_provider": attempts_by_provider,
+        "attempts_by_model": attempts_by_model,
         "fallback_failures": fallback_reasons,
     }
 
@@ -977,6 +994,7 @@ def main():
         "selected_checkpoint_indices": [index for index, _point in checkpoint_entries],
         "model": MODEL,
         "review_model": REVIEW_MODEL,
+        "gemini_last_resort_review_model": GEMINI_LAST_RESORT_MODEL,
         "review_policy": build_review_policy(records)["policy"],
         "review_policy_details": build_review_policy(records),
         "mtf_tolerance_alpha": MTF_TOLERANCE_ALPHA,

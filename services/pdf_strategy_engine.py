@@ -23,13 +23,17 @@ def _evaluate_pdf_candidate_core(*,zone:Mapping,visual_review:Mapping,timeframe:
     # Gemini's explicitly accepted same-provider assessment is usable in
     # this replay, while its provenance remains non-independent.
     gemini_single_provider = visual_review.get("review_status") == "GEMINI_SINGLE_PROVIDER_ACCEPTED"
-    if visual_review.get("review_independent") is not True and not gemini_single_provider:
+    single_model_historical = visual_review.get("review_status") == "SINGLE_MODEL_HISTORICAL_ACCEPTED"
+    if visual_review.get("review_independent") is not True and not (gemini_single_provider or single_model_historical):
         return {"status":"incomplete","reason":"independent_visual_review_missing","score":None}
-    if visual_review.get("zone_boundary_agreement") != "agree": return {"status":"incomplete","reason":"zone_boundary_unresolved","score":None}
+    boundary_ok = (
+        visual_review.get("zone_boundary_agreement") == "agree"
+        or (single_model_historical and visual_review.get("zone_boundary_agreement") == "single_model_only")
+    )
+    if not boundary_ok: return {"status":"incomplete","reason":"zone_boundary_unresolved","score":None}
     if visual_review.get("zone_readability")!="clear": return {"status":"incomplete","reason":"zone_not_visually_clear","score":None}
     if visual_review.get("departure")!=zone.get("departure"): return {"status":"incomplete","reason":"visual_departure_disagreement","score":None}
     if visual_review.get("departure") in ("sideways","uncertain"): return {"status":"rejected","reason":"non_directional_departure","score":None}
-    if visual_review.get("approach") not in ("fast","diagonal","sideways"): return {"status":"incomplete","reason":"approach_unresolved","score":None}
     if not opposing_zone: return {"status":"incomplete","reason":"prior_opposing_destination_missing","score":None}
     if stop_buffer is None:
         return {"status":"incomplete","reason":"positive_stop_buffer_missing","score":None}
@@ -70,7 +74,7 @@ def _evaluate_pdf_candidate_core(*,zone:Mapping,visual_review:Mapping,timeframe:
         inputs={"direction":zone["direction"],"low":low,"high":high,
           "departure_points":2 if visual_review["departure"]=="sharp" else 1,
           "mtf_points":mtf["points"],"visit_points":visit_points(visits),
-          "approach_points":approach_points(visual_review["approach"]),"visits":visits,
+          "approach_points":approach_points(visual_review.get("approach")),"visits":visits,
           "duration_d1":duration["d1_count"],"duration_h4":duration["h4_count"],
           "planned_entry":proximal_entry,"planned_stop":stop}
         plan=score_pdf_zone(inputs,opposing_zone)
@@ -134,9 +138,14 @@ def evaluate_pdf_candidate(*, zone: Mapping, visual_review: Mapping, timeframe: 
     )
     blockers = []
     gemini_single_provider = visual_review.get("review_status") == "GEMINI_SINGLE_PROVIDER_ACCEPTED"
-    if visual_review.get("review_independent") is not True and not gemini_single_provider:
+    single_model_historical = visual_review.get("review_status") == "SINGLE_MODEL_HISTORICAL_ACCEPTED"
+    if visual_review.get("review_independent") is not True and not (gemini_single_provider or single_model_historical):
         blockers.append("independent_visual_review_missing")
-    if visual_review.get("zone_boundary_agreement") != "agree": blockers.append("zone_boundary_unresolved")
+    boundary_ok = (
+        visual_review.get("zone_boundary_agreement") == "agree"
+        or (single_model_historical and visual_review.get("zone_boundary_agreement") == "single_model_only")
+    )
+    if not boundary_ok: blockers.append("zone_boundary_unresolved")
     if visual_review.get("zone_readability") != "clear": blockers.append("zone_not_visually_clear")
     if visual_review.get("departure") != zone.get("departure"): blockers.append("visual_departure_disagreement")
     if visual_review.get("departure") in ("sideways", "uncertain"): blockers.append("non_directional_departure")

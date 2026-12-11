@@ -17,11 +17,12 @@ from services.gemini_http import generate_json as generate_gemini_json, request_
 _TOTAL_REQUESTS = 0
 _TOTAL_BUDGET = max(1, int(os.environ.get("VISION_MAX_TOTAL_REQUESTS", "280")))
 _OPENROUTER_REQUESTS = 0
-_OPENROUTER_BUDGET = max(1, int(os.environ.get("OPENROUTER_MAX_REQUESTS", "48")))
+_OPENROUTER_BUDGET = max(1, int(os.environ.get("OPENROUTER_MAX_REQUESTS", "100")))
 _CACHE_HITS = 0
 _CACHE_MISSES = 0
 _DISABLED_PROVIDERS = set()
 _OPENROUTER_MODEL_DEFAULT = "nvidia/nemotron-3.5-super-vl:free"
+_OPENROUTER_STICKY_MODEL = None
 
 
 def provider_usage():
@@ -34,6 +35,7 @@ def provider_usage():
         "cache_hits": _CACHE_HITS,
         "cache_misses": _CACHE_MISSES,
         "disabled_providers": sorted(_DISABLED_PROVIDERS),
+        "openrouter_sticky_model": _OPENROUTER_STICKY_MODEL,
     }
 
 
@@ -104,9 +106,13 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
     if not api_key:
         raise RuntimeError("OPENROUTER_API_KEY is missing")
     fallback_model = os.environ.get("OPENROUTER_FALLBACK_MODEL", "openrouter/free").strip() or "openrouter/free"
-    request_models = [model]
-    if fallback_model != model:
-        request_models.append(fallback_model)
+    global _OPENROUTER_STICKY_MODEL
+    if _OPENROUTER_STICKY_MODEL:
+        request_models = [_OPENROUTER_STICKY_MODEL]
+    else:
+        request_models = [model]
+        if fallback_model != model:
+            request_models.append(fallback_model)
 
     def make_request(request_model):
         body = {
@@ -157,9 +163,10 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
             detail = exc.read().decode("utf-8", errors="replace")
             transient_status = exc.code in (408, 429, 500, 502, 503, 504)
             if transient_status and model_index == 0 and len(request_models) > 1:
-                # Do not spend repeated calls on the same unavailable model.
-                # Route the next single attempt through OpenRouter's official
-                # free-model router; it selects an available compatible model.
+                # The configured model is temporarily unavailable. Pin the
+                # session to the router fallback so later images do not pay
+                # again for the same failing model.
+                _OPENROUTER_STICKY_MODEL = fallback_model
                 continue
             try:
                 error = json.loads(detail).get("error", {})
@@ -168,14 +175,14 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
             except (ValueError, AttributeError):
                 message, code = detail[:400] or str(exc), ""
             raise RuntimeError(
-                f"OpenRouter API request failed (HTTP {exc.code}, {code}): {message}"
+                f"OpenRouter request_model={request_model} failed (HTTP {exc.code}, {code}): {message}"
             ) from exc
         except urllib.error.URLError as exc:
             if model_index == 0 and len(request_models) > 1:
                 # DNS/connectivity/temporary transport failures also get one
                 # router-level fallback attempt, without disabling OpenRouter.
                 continue
-            raise RuntimeError(f"OpenRouter API network error: {exc.reason}") from exc
+            raise RuntimeError(f"OpenRouter request_model={request_model} network error: {exc.reason}") from exc
     if payload is None:
         raise RuntimeError("OpenRouter fallback routing ended without a response")
 

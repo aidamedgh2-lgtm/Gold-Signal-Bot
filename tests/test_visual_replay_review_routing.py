@@ -1,3 +1,4 @@
+import os
 import unittest
 from unittest.mock import patch
 
@@ -31,6 +32,65 @@ class IndependentReplayReviewTests(unittest.TestCase):
         self.assertEqual(kwargs["openrouter_api_key"], "openrouter-key")
         self.assertEqual(kwargs["openrouter_model"], "google/gemma-3-27b-it:free")
         self.assertEqual(kwargs["gemini_review_model"], "gemini-3.5-flash")
+
+    def test_independent_review_defaults_to_true(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertTrue(visual_replay.parse_require_independent_review())
+
+    def test_single_model_mode_is_allowed_only_for_historical_runs(self):
+        with patch.dict(os.environ, {
+            "REQUIRE_INDEPENDENT_REVIEW": "false",
+            "REPLAY_RUN_MODE": "historical",
+        }, clear=True):
+            self.assertFalse(visual_replay.parse_require_independent_review())
+        with patch.dict(os.environ, {
+            "REQUIRE_INDEPENDENT_REVIEW": "false",
+            "REPLAY_RUN_MODE": "smoke",
+        }, clear=True):
+            with self.assertRaises(SystemExit):
+                visual_replay.parse_require_independent_review()
+
+    @patch("backtest.visual_replay.review_candidate_independently")
+    def test_single_model_mode_skips_second_pass_and_uses_detector_only(self, second_pass):
+        candidate = dict(
+            self.zone,
+            boundary_status="clear",
+            confidence=0.91,
+            evidence="Visible sharp departure from the complete demand base",
+            approach="fast",
+            approach_evidence="Completed steep return into the source zone",
+        )
+        result = visual_replay.review_candidate_for_mode(
+            self.bars, candidate, require_independent_review=False
+        )
+        second_pass.assert_not_called()
+        self.assertEqual(result["review_status"], "SINGLE_MODEL_HISTORICAL_ACCEPTED")
+        self.assertFalse(result["review_independent"])
+        self.assertEqual(result["departure"], "sharp")
+        self.assertEqual(result["approach"], "fast")
+        self.assertEqual(result["zone_boundary_agreement"], "single_model_only")
+        self.assertEqual(result["review_route"], "single_model_no_second_pass")
+
+    def test_single_model_mode_does_not_infer_missing_approach(self):
+        candidate = dict(
+            self.zone, boundary_status="clear", confidence=0.9,
+            evidence="Visible sharp departure",
+        )
+        result = visual_replay.build_single_model_review(candidate)
+        self.assertEqual(result["approach"], "uncertain")
+        self.assertIsNone(result["criteria"]["approach"])
+        self.assertIn("remains unknown", result["unknown_reason"])
+
+    def test_single_model_summary_policy_is_explicit_and_not_independent(self):
+        details = visual_replay.review_policy_for_mode([
+            {"status": "SINGLE_MODEL_HISTORICAL_ACCEPTED"},
+            {"status": "SINGLE_MODEL_HISTORICAL_ACCEPTED"},
+        ], require_independent_review=False)
+        self.assertEqual(details["policy"], "single_model_historical_backtest")
+        self.assertEqual(details["second_pass_requests"], 0)
+        self.assertEqual(details["independent_reviews"], 0)
+        self.assertEqual(details["single_model_candidates"], 2)
+        self.assertIn("not independent", details["provenance"])
 
     def test_same_provider_cannot_be_accepted_as_independent(self):
         review = {"vision_provider": "gemini", "vision_model": "gemini-3.5-flash-lite",

@@ -969,6 +969,11 @@ def main():
     if stress_cost is not None and stress_cost != cost_per_side:
         scenarios.append(("stress_cost", stress_cost))
 
+    post_eval_started = time.monotonic()
+    _replay_log(
+        f"START post_checkpoint_evaluation checkpoints={len(checkpoint_entries)} "
+        f"approved_candidates={len(approved_records)} scenarios={len(scenarios)}"
+    )
     scenario_results = {}
     for scenario_name, scenario_cost in scenarios:
         scenario_outcomes = []
@@ -1015,6 +1020,11 @@ def main():
             "setups": scenario_outcomes,
         }
 
+    _replay_step_done(
+        "post_checkpoint_evaluation", post_eval_started,
+        scenarios=len(scenario_results),
+        evaluated_setups=sum(len(item["setups"]) for item in scenario_results.values()),
+    )
     execution_outcomes = scenario_results["baseline_cost"]["setups"]
     attach_execution_evidence(records, execution_outcomes)
     case_diagnostics = build_case_diagnostics(records)

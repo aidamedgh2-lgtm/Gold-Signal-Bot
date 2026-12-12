@@ -138,17 +138,125 @@ def evaluate_m15_confirmation(bars: Sequence[Mapping], zone: Mapping,
     }
 
 
+def _evaluate_current_valid_bar(valid, zone, swing_lookback=5):
+    """Evaluate only the newest prevalidated post-origin candle in O(1)."""
+    current_bar, (o, h, l, c), _ = valid[-1]
+    previous = valid[-2] if len(valid) >= 2 else None
+    body = abs(c-o)
+    rng = max(h-l, 1e-12)
+    bullish, bearish = c > o, c < o
+    buy = zone["direction"] == "DEMAND"
+    aligned = bullish if buy else bearish
+    patterns = []
+    if previous is not None:
+        _bar, (po, ph, pl, pc), _ = previous
+        prev_bull = pc > po
+        if buy and pc < po and bullish and o <= pc and c >= po:
+            patterns.append("BULLISH_ENGULFING")
+        if not buy and prev_bull and bearish and o >= pc and c <= po:
+            patterns.append("BEARISH_ENGULFING")
+        if buy and bullish and h > ph and l < pl:
+            patterns.append("BULLISH_OUTSIDE_BAR")
+        if not buy and bearish and h > ph and l < pl:
+            patterns.append("BEARISH_OUTSIDE_BAR")
+    lower_wick, upper_wick = min(o, c)-l, h-max(o, c)
+    if body > 0 and buy and bullish and lower_wick >= 2*body and max(o,c) >= l + 0.65*rng:
+        patterns.append("BULLISH_REJECTION_WICK")
+    if body > 0 and not buy and bearish and upper_wick >= 2*body and min(o,c) <= l + 0.35*rng:
+        patterns.append("BEARISH_REJECTION_WICK")
+    if previous is not None:
+        _bar, (po, ph, pl, pc), _ = previous
+        prev_range, prev_body = max(ph-pl, 1e-12), abs(pc-po)
+        if prev_body <= 0.2*prev_range:
+            if buy and bullish and c > ph:
+                patterns.append("DOJI_OR_STAR_BULLISH_FOLLOW_THROUGH")
+            if not buy and bearish and c < pl:
+                patterns.append("DOJI_OR_STAR_BEARISH_FOLLOW_THROUGH")
+    if len(valid) >= 3:
+        _bar, (a_o, _a_h, _a_l, a_c), _ = valid[-3]
+        mid_range = max(ph-pl, 1e-12)
+        mid_small = abs(pc-po) <= 0.35*mid_range
+        midpoint = (a_o+a_c)/2
+        if buy and a_c < a_o and mid_small and bullish and c > midpoint:
+            patterns.append("MORNING_STAR")
+        if not buy and a_c > a_o and mid_small and bearish and c < midpoint:
+            patterns.append("EVENING_STAR")
+    prior = valid[-(swing_lookback+1):-1]
+    if len(prior) >= 2:
+        prior_high = max(float(b["high"]) for b, _, _ in prior)
+        prior_low = min(float(b["low"]) for b, _, _ in prior)
+        if buy and aligned and c > prior_high:
+            patterns.append("BULLISH_STRUCTURE_BREAK")
+        if not buy and aligned and c < prior_low:
+            patterns.append("BEARISH_STRUCTURE_BREAK")
+    if not patterns:
+        return {"confirmed": False, "reason": "no_supported_closed_candle_confirmation"}
+    return {
+        "confirmed": True, "reason": "closed_m15_price_action_confirmation",
+        "confirmation_type": patterns[0], "confirmation_types": patterns,
+        "candle_time": str(current_bar["time"]), "confirmation_close": c,
+        "direction": "BUY" if buy else "SELL",
+    }
+
+
 def find_first_m15_confirmation(bars: Sequence[Mapping], zone: Mapping,
                                 after_time: str | None = None) -> dict:
-    """Chronologically return the first valid confirmation after checkpoint."""
-    last_reason = "no_closed_m15_confirmation_after_checkpoint"
-    for index in range(len(bars)):
-        stamp = str(bars[index].get("time", ""))
-        if after_time is not None and _utc(stamp) < _utc(after_time):
+    """Return the first confirmation with one chronological O(N) pass."""
+    default = {"confirmed": False, "reason": "no_closed_m15_confirmation_after_checkpoint"}
+    if not bars:
+        return default
+    not_before_dt = _utc(after_time) if after_time is not None else None
+    first_eligible = 0
+    timestamp_cache = []
+    if not_before_dt is not None:
+        first_eligible = None
+        for index, bar in enumerate(bars):
+            stamp_dt = _utc(str(bar.get("time", "")))
+            timestamp_cache.append(stamp_dt)
+            if stamp_dt >= not_before_dt:
+                first_eligible = index
+                break
+        if first_eligible is None:
+            return default
+    if zone.get("direction") not in ("DEMAND", "SUPPLY"):
+        return {"confirmed": False, "reason": "invalid_zone_direction"}
+    try:
+        low, high = float(zone["low"]), float(zone["high"])
+        origin_end = zone.get("origin_end") or zone["origin_start"]
+        origin = str(zone.get("origin_end_close") or
+                     timeframe_candle_close(origin_end, str(zone.get("tf", "M15"))))
+        origin_dt = _utc(origin)
+        if not low < high:
+            return {"confirmed": False, "reason": "invalid_zone_bounds_or_bar_order"}
+    except (KeyError, TypeError, ValueError):
+        return {"confirmed": False, "reason": "invalid_zone_or_m15_data"}
+    valid, touch_seen = [], False
+    previous_time_text = None
+    last_reason = default["reason"]
+    for index, bar in enumerate(bars):
+        stamp = str(bar.get("time", ""))
+        try:
+            stamp_dt = timestamp_cache[index] if index < len(timestamp_cache) else _utc(stamp)
+            parsed = _valid_bar(bar)
+        except (KeyError, TypeError, ValueError):
+            return {"confirmed": False, "reason": "invalid_zone_or_m15_data"}
+        if previous_time_text is not None and previous_time_text >= stamp:
+            return {"confirmed": False, "reason": "invalid_zone_bounds_or_bar_order"}
+        previous_time_text = stamp
+        if stamp_dt >= origin_dt:
+            valid.append((bar, parsed, stamp_dt))
+            if not_before_dt is None or stamp_dt >= not_before_dt:
+                if float(bar["low"]) <= high and float(bar["high"]) >= low:
+                    touch_seen = True
+        if index < first_eligible:
             continue
-        result = evaluate_m15_confirmation(
-            bars[:index+1], zone, not_before_time=after_time
-        )
+        if not valid:
+            last_reason = "not_enough_post_origin_closed_candles"
+            continue
+        if not touch_seen:
+            last_reason = "price_has_not_returned_to_zone"
+            continue
+        result = _evaluate_current_valid_bar(valid, zone, 5)
         if result.get("confirmed") and result.get("candle_time") == stamp:
             return result
         last_reason = result.get("reason", last_reason)

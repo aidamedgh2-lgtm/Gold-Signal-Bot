@@ -42,12 +42,15 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
     origin_time = str(zone.get("origin_end") or zone["origin_start"])
     origin_close = str(zone.get("origin_end_close") or
                        timeframe_candle_close(origin_time, str(zone.get("tf", "M15"))))
+    origin_dt = _utc(origin_close)
+    checkpoint_dt = _utc(checkpoint_time)
+    # Parse each execution candle timestamp once and reuse it for all tests.
+    execution_entries = [(bar, _utc(bar["time"])) for bar in execution_bars]
     # Use closed M15 candles to resolve the actual first return within a
     # higher-timeframe candle; excluding an entire H4/H1 candle loses valid
     # path order, while using future M15 candles would create look-ahead.
-    path_bars = [bar for bar in execution_bars
-                 if _utc(bar["time"]) >= _utc(origin_close)
-                 and _utc(bar["time"]) <= _utc(checkpoint_time)]
+    path_bars = [bar for bar, stamp_dt in execution_entries
+                 if stamp_dt >= origin_dt and stamp_dt <= checkpoint_dt]
     departure_end_index = next(
         (i for i, bar in enumerate(path_bars) if not _touches(bar, zone)),
         None,
@@ -64,6 +67,7 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
     # target of the original impulse. Exclude the whole return candle because
     # its OHLC does not reveal the intrabar order of touches.
     return_time = str(first_return["time"]) if first_return else str(checkpoint_time)
+    return_dt = _utc(return_time)
     record("source_path_resolved", departure_time=str(path_bars[departure_end_index]["time"]),
            first_return_time=first_return.get("time") if first_return else None,
            effective_return_boundary=return_time)
@@ -92,7 +96,8 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
             continue
         created_close = str(candidate.get("origin_end_close") or
                             timeframe_candle_close(created_open, str(candidate.get("tf", zone.get("tf", "M15")))))
-        if _utc(created_close) > _utc(checkpoint_time):
+        created_close_dt = _utc(created_close)
+        if created_close_dt > checkpoint_dt:
             record("candidate_rejected", reason="created_after_checkpoint",
                    created_close=created_close, **identity)
             continue
@@ -109,10 +114,10 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
         # The opposing zone must have been reached by price before this
         # checkpoint; otherwise it is not a previously reached destination.
         reached_times = [
-            str(bar["time"]) for bar in execution_bars
-            if _utc(bar["time"]) >= _utc(created_close)
-            and _utc(bar["time"]) <= _utc(checkpoint_time)
-            and _utc(bar["time"]) < _utc(return_time)
+            str(bar["time"]) for bar, stamp_dt in execution_entries
+            if stamp_dt >= created_close_dt
+            and stamp_dt <= checkpoint_dt
+            and stamp_dt < return_dt
             and _touches(bar, candidate)
         ]
         if reached_times:

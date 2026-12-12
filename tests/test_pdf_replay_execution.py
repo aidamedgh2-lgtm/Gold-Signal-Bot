@@ -593,5 +593,41 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.assertEqual(diagnostics[0]["reason"], "target_policy_not_enabled")
 
 
+
+
+    def test_target_search_parses_each_execution_timestamp_once(self):
+        from datetime import datetime, timedelta
+        from unittest.mock import patch
+        from backtest import pdf_replay_execution as module
+        start = datetime(2026, 1, 1, 0, 0)
+        execution_bars = []
+        for index in range(6000):
+            stamp = start + timedelta(minutes=15 * index)
+            low, high = (100.2, 100.8) if index == 0 else (103.2, 103.8)
+            execution_bars.append({
+                "time": stamp.strftime("%Y-%m-%d %H:%M:%S"),
+                "low": low, "high": high,
+            })
+        candidates = [{
+            "direction": "SUPPLY", "low": 103.0, "high": 104.0,
+            "origin_start": "2025-12-31 00:00:00",
+            "status": "VISUAL_REVIEW_AGREED",
+        } for _ in range(51)]
+        zone = {
+            "tf": "M15", "direction": "DEMAND", "low": 100.0,
+            "high": 101.0, "origin_start": "2025-12-31 23:45:00",
+        }
+        real_utc = module._utc
+        with patch("backtest.pdf_replay_execution._utc", wraps=real_utc) as utc_spy:
+            selected = module._target_for(
+                zone, candidates, execution_bars, {},
+                execution_bars[-1]["time"], "first_reached_opposing_zone",
+            )
+        self.assertIsNotNone(selected)
+        self.assertLessEqual(
+            utc_spy.call_count, len(execution_bars) + len(candidates) + 4,
+            "each execution timestamp should be parsed once",
+        )
+
 if __name__ == "__main__":
     unittest.main()

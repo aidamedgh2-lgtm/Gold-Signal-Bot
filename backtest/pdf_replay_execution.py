@@ -118,7 +118,7 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
            effective_return_boundary=return_time)
 
     opposite = "SUPPLY" if zone["direction"] == "DEMAND" else "DEMAND"
-    eligible = []
+    possible = []
     for candidate_index, candidate in enumerate(candidates):
         identity = {
             "candidate_index": candidate_index,
@@ -156,32 +156,8 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
                 record("candidate_rejected", reason="not_beyond_source_zone",
                        **identity)
                 continue
-        eligible.append(candidate)
-
-    # Deduplicate only after status, chronology, and source-separation checks.
-    # Otherwise an ineligible visual candidate could widen a valid target.
-    eligible = deduplicate_zone_candidates(eligible)
-    possible = []
-    for candidate in eligible:
-        identity = {
-            "candidate_index": next(
-                (index for index, original in enumerate(candidates)
-                 if original is candidate or (
-                     original.get("origin_start") == candidate.get("origin_start")
-                     and original.get("tf") == candidate.get("tf")
-                     and original.get("direction") == candidate.get("direction")
-                 )),
-                -1,
-            ),
-            "origin_start": candidate.get("origin_start"),
-            "timeframe": candidate.get("tf"),
-            "direction": candidate.get("direction"),
-            "status": candidate.get("status"),
-        }
-        created_open = str(candidate.get("origin_end") or candidate.get("origin_start", ""))
-        created_close = str(candidate.get("origin_end_close") or
-                            timeframe_candle_close(created_open, str(candidate.get("tf", zone.get("tf", "M15")))))
-        created_close_dt = _utc(created_close)
+        # The opposing zone must have been reached by price before this
+        # checkpoint; otherwise it is not a previously reached destination.
         reached_times = [
             str(bar["time"]) for bar, stamp_dt in execution_entries
             if stamp_dt >= created_close_dt
@@ -198,6 +174,44 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
             record("candidate_rejected", reason="not_reached_before_source_return",
                    source_return_time=first_return.get("time") if first_return else None,
                    **identity)
+
+    # Merge only candidates that independently passed every target eligibility
+    # check and were actually reached. An unreached/ineligible observation must
+    # never widen a valid target zone.
+    deduplicated_possible = []
+    for touched_at, candidate in possible:
+        match_index = None
+        for index, (existing_time, existing) in enumerate(deduplicated_possible):
+            same_origin = (
+                candidate.get("origin_start")
+                and candidate.get("origin_start") == existing.get("origin_start")
+                and candidate.get("direction") == existing.get("direction")
+            )
+            same_timeframe_origin = same_origin and candidate.get("tf") == existing.get("tf")
+            overlaps_same_origin = same_origin and (
+                float(candidate["low"]) <= float(existing["high"])
+                and float(candidate["high"]) >= float(existing["low"])
+            )
+            if same_timeframe_origin or overlaps_same_origin:
+                match_index = index
+                break
+        if match_index is None:
+            deduplicated_possible.append((touched_at, candidate))
+            continue
+        existing_time, existing = deduplicated_possible[match_index]
+        merged = dict(existing)
+        merged["low"] = min(float(existing["low"]), float(candidate["low"]))
+        merged["high"] = max(float(existing["high"]), float(candidate["high"]))
+        candidate_close = candidate.get("origin_end_close")
+        existing_close = merged.get("origin_end_close")
+        if candidate_close and (
+            not existing_close or _utc(candidate_close) > _utc(existing_close)
+        ):
+            merged["origin_end_close"] = candidate_close
+            if candidate.get("origin_end"):
+                merged["origin_end"] = candidate["origin_end"]
+        deduplicated_possible[match_index] = (min(existing_time, touched_at), merged)
+    possible = deduplicated_possible
     if not possible:
         record("target_search_empty", reason="no_eligible_reached_candidate")
         return None

@@ -429,15 +429,21 @@ class PdfReplayExecutionTests(unittest.TestCase):
             "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 101.0,
             "origin_start": "2026-01-01 00:00:00",
         }
-        first = {"direction":"SUPPLY","low":102.0,"high":103.0,"origin_start":"2025-12-31 00:00:00","status":"VISUAL_REVIEW_AGREED"}
-        second = {"direction":"SUPPLY","low":104.0,"high":105.0,"origin_start":"2025-12-31 00:00:00","status":"VISUAL_REVIEW_AGREED"}
+        first = {"tf":"H1","direction":"SUPPLY","low":102.0,"high":103.0,"origin_start":"2025-12-30 00:00:00","status":"VISUAL_REVIEW_AGREED"}
+        second = {"tf":"H1","direction":"SUPPLY","low":104.0,"high":105.0,"origin_start":"2025-12-31 00:00:00","status":"VISUAL_REVIEW_AGREED"}
         source_bars = {"H4":[
             {"time":"2026-01-01 00:00:00","low":100,"high":101},
             {"time":"2026-01-01 04:00:00","low":102,"high":103}]}
         execution_bars = [{"time":"2026-01-01 05:00:00","low":102,"high":105}]
+        diagnostics = []
         self.assertIsNone(_target_for(
             demand,[first,second],execution_bars,source_bars,
-            "2026-01-01 10:00:00","first_reached_opposing_zone"))
+            "2026-01-01 10:00:00","first_reached_opposing_zone",
+            diagnostics=diagnostics))
+        self.assertTrue(any(
+            item.get("reason") == "ambiguous_same_candle_touches"
+            for item in diagnostics
+        ))
 
     def test_target_touched_only_after_source_zone_return_is_ignored(self):
         demand = {

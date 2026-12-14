@@ -84,7 +84,6 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
     if policy != "first_reached_opposing_zone":
         record("target_search_skipped", reason="target_policy_not_enabled", policy=policy)
         return None
-    candidates = deduplicate_zone_candidates(candidates)
     origin_time = str(zone.get("origin_end") or zone["origin_start"])
     origin_close = str(zone.get("origin_end_close") or
                        timeframe_candle_close(origin_time, str(zone.get("tf", "M15"))))
@@ -119,7 +118,7 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
            effective_return_boundary=return_time)
 
     opposite = "SUPPLY" if zone["direction"] == "DEMAND" else "DEMAND"
-    possible = []
+    eligible = []
     for candidate_index, candidate in enumerate(candidates):
         identity = {
             "candidate_index": candidate_index,
@@ -157,8 +156,32 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
                 record("candidate_rejected", reason="not_beyond_source_zone",
                        **identity)
                 continue
-        # The opposing zone must have been reached by price before this
-        # checkpoint; otherwise it is not a previously reached destination.
+        eligible.append(candidate)
+
+    # Deduplicate only after status, chronology, and source-separation checks.
+    # Otherwise an ineligible visual candidate could widen a valid target.
+    eligible = deduplicate_zone_candidates(eligible)
+    possible = []
+    for candidate in eligible:
+        identity = {
+            "candidate_index": next(
+                (index for index, original in enumerate(candidates)
+                 if original is candidate or (
+                     original.get("origin_start") == candidate.get("origin_start")
+                     and original.get("tf") == candidate.get("tf")
+                     and original.get("direction") == candidate.get("direction")
+                 )),
+                -1,
+            ),
+            "origin_start": candidate.get("origin_start"),
+            "timeframe": candidate.get("tf"),
+            "direction": candidate.get("direction"),
+            "status": candidate.get("status"),
+        }
+        created_open = str(candidate.get("origin_end") or candidate.get("origin_start", ""))
+        created_close = str(candidate.get("origin_end_close") or
+                            timeframe_candle_close(created_open, str(candidate.get("tf", zone.get("tf", "M15")))))
+        created_close_dt = _utc(created_close)
         reached_times = [
             str(bar["time"]) for bar, stamp_dt in execution_entries
             if stamp_dt >= created_close_dt

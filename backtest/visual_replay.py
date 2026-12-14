@@ -21,6 +21,7 @@ from services.gemini_http import request_usage
 from services.vision_provider import provider_usage
 from backtest.pdf_replay_execution import (
     evaluate_replay_checkpoint, summarize_replay_execution,
+    deduplicate_zone_candidates,
 )
 # MTF/visit diagnostics are emitted in replay artifacts without changing scoring rules.
 from strategy_fidelity import (
@@ -405,22 +406,19 @@ def fetch(interval, delta, days, now, context_days=0, outputsize=PAGE_SIZE):
 
 
 def historical_candidates_for_checkpoint(records, checkpoint_index):
-    """Deduplicate only zones observed at or before this checkpoint.
-
-    A candidate first detected at a later checkpoint is deliberately excluded;
-    target evidence therefore cannot leak from the future.
-    """
-    accepted = {"VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED", "SINGLE_MODEL_HISTORICAL_ACCEPTED"}
-    unique = {}
-    for row in records:
-        if row.get("status") not in accepted or int(row.get("checkpoint", 0)) > int(checkpoint_index):
-            continue
-        key = (
-            row.get("tf"), row.get("direction"), row.get("origin_start"),
-            float(row.get("low")), float(row.get("high")),
-        )
-        unique.setdefault(key, row)
-    return list(unique.values())
+    """Deduplicate accepted zones observed by this checkpoint, never future zones."""
+    accepted = {
+        "VISUAL_REVIEW_AGREED",
+        "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED",
+        "GEMINI_SINGLE_PROVIDER_ACCEPTED",
+        "SINGLE_MODEL_HISTORICAL_ACCEPTED",
+    }
+    eligible = [
+        row for row in records
+        if row.get("status") in accepted
+        and int(row.get("checkpoint", 0)) <= int(checkpoint_index)
+    ]
+    return deduplicate_zone_candidates(eligible)
 
 
 def attach_execution_evidence(records, outcomes):

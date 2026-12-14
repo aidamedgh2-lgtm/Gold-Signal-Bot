@@ -26,6 +26,51 @@ def _touches(bar: Mapping, zone: Mapping) -> bool:
     return float(bar["low"]) <= float(zone["high"]) and float(bar["high"]) >= float(zone["low"])
 
 
+def deduplicate_zone_candidates(candidates: Sequence[Mapping]) -> list[Mapping]:
+    """Collapse repeated observations of one source zone without merging distinct zones.
+
+    Same timeframe/direction/origin is one zone even when visual bounds drift
+    between checkpoints. Across timeframes, overlapping bounds from the same
+    origin and direction are one price zone. The merged envelope preserves the
+    nearest conservative proximal edge.
+    """
+    unique = []
+    for candidate in candidates:
+        origin = candidate.get("origin_start")
+        direction = candidate.get("direction")
+        tf = candidate.get("tf")
+        low, high = float(candidate["low"]), float(candidate["high"])
+        match_index = None
+        if origin and direction:
+            for index, existing in enumerate(unique):
+                if existing.get("origin_start") != origin or existing.get("direction") != direction:
+                    continue
+                same_timeframe_origin = existing.get("tf") == tf
+                overlaps_same_origin = (
+                    low <= float(existing["high"])
+                    and high >= float(existing["low"])
+                )
+                if same_timeframe_origin or overlaps_same_origin:
+                    match_index = index
+                    break
+        if match_index is None:
+            unique.append(candidate)
+            continue
+        merged = dict(unique[match_index])
+        merged["low"] = min(float(merged["low"]), low)
+        merged["high"] = max(float(merged["high"]), high)
+        candidate_close = candidate.get("origin_end_close")
+        existing_close = merged.get("origin_end_close")
+        if candidate_close and (
+            not existing_close or _utc(candidate_close) > _utc(existing_close)
+        ):
+            merged["origin_end_close"] = candidate_close
+            if candidate.get("origin_end"):
+                merged["origin_end"] = candidate["origin_end"]
+        unique[match_index] = merged
+    return unique
+
+
 def _target_for(zone: Mapping, candidates: Sequence[Mapping],
                 execution_bars: Sequence[Mapping],
                 closed_bars_by_tf: Mapping[str, Sequence[Mapping]],
@@ -39,6 +84,7 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
     if policy != "first_reached_opposing_zone":
         record("target_search_skipped", reason="target_policy_not_enabled", policy=policy)
         return None
+    candidates = deduplicate_zone_candidates(candidates)
     origin_time = str(zone.get("origin_end") or zone["origin_start"])
     origin_close = str(zone.get("origin_end_close") or
                        timeframe_candle_close(origin_time, str(zone.get("tf", "M15"))))

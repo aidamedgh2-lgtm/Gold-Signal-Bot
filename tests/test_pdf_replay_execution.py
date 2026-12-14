@@ -391,6 +391,39 @@ class PdfReplayExecutionTests(unittest.TestCase):
         )
         self.assertIs(selected, prior_supply)
 
+    def test_same_origin_target_with_checkpoint_boundary_drift_is_one_target(self):
+        demand = {
+            "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 101.0,
+            "origin_start": "2026-01-01 00:00:00",
+        }
+        first = {
+            "tf": "D1", "direction": "SUPPLY", "low": 103.0, "high": 104.0,
+            "origin_start": "2025-12-31 00:00:00",
+            "origin_end_close": "2025-12-31 00:00:00",
+            "status": "VISUAL_REVIEW_AGREED",
+        }
+        repeated = dict(first, low=102.8, high=104.2)
+        source_bars = {"H4": [
+            {"time": "2026-01-01 00:00:00", "low": 100, "high": 101},
+            {"time": "2026-01-01 04:00:00", "low": 102, "high": 103},
+        ]}
+        execution_bars = [
+            {"time": "2026-01-01 05:00:00", "low": 102.9, "high": 103.5},
+        ]
+        diagnostics = []
+        selected = _target_for(
+            demand, [first, repeated], execution_bars, source_bars,
+            "2026-01-01 10:00:00", "first_reached_opposing_zone",
+            diagnostics=diagnostics,
+        )
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected["low"], 102.8)
+        self.assertEqual(selected["high"], 104.2)
+        self.assertFalse(any(
+            item.get("reason") == "ambiguous_same_candle_touches"
+            for item in diagnostics
+        ))
+
     def test_same_candle_touch_of_distinct_targets_is_ambiguous(self):
         demand = {
             "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 101.0,

@@ -125,14 +125,16 @@ class HistoricalTargetCoverageTests(unittest.TestCase):
             "origin_start": "2026-01-02 00:00:00", "low": 105.0, "high": 106.0,
             "status": "VISUAL_REVIEW_AGREED",
         }
-        duplicate = dict(earlier, checkpoint=3)
+        duplicate = dict(earlier, checkpoint=3, low=104.9, high=106.1)
         future = dict(earlier, checkpoint=5, origin_start="2026-01-04 00:00:00")
         rejected = dict(earlier, checkpoint=1, status="REVIEW_DISAGREES")
         selected = visual_replay.historical_candidates_for_checkpoint(
             [earlier, duplicate, future, rejected], 3
         )
-        self.assertEqual(selected, [earlier])
+        self.assertEqual(len(selected), 1)
         self.assertEqual(selected[0]["checkpoint"], 2)
+        self.assertEqual(selected[0]["low"], 104.9)
+        self.assertEqual(selected[0]["high"], 106.1)
 
 
 class ReplayEvidenceAttachmentTests(unittest.TestCase):

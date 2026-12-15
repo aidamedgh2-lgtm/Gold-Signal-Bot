@@ -132,6 +132,14 @@ def parse_require_independent_review():
     return required
 
 
+def parse_require_m15_for_all_setups():
+    """Parse the opt-in M15 safety gate; disabled by default for PDF fidelity."""
+    raw = os.getenv("REQUIRE_M15_FOR_ALL_SETUPS", "false").strip().lower()
+    if raw not in ("1", "true", "yes", "0", "false", "no"):
+        raise SystemExit("REQUIRE_M15_FOR_ALL_SETUPS must be a boolean")
+    return raw in ("1", "true", "yes")
+
+
 def build_single_model_review(candidate):
     """Use only evidence returned by the primary detector; never fabricate unknowns."""
     approach = candidate.get("approach", "uncertain")
@@ -609,6 +617,7 @@ def main():
     # is always uploadable, even when a provider quota is exhausted.
     OUT.mkdir(parents=True, exist_ok=True)
     require_independent_review = parse_require_independent_review()
+    require_m15_for_all_setups = parse_require_m15_for_all_setups()
     if not require_independent_review and not AI:
         raise SystemExit(
             "Single-model historical mode requires GEMINI_API_KEY for the primary detector"
@@ -993,6 +1002,7 @@ def main():
                 target_policy=target_policy,
                 mtf_tolerance_alpha=MTF_TOLERANCE_ALPHA,
                 mtf_tolerance_method=MTF_TOLERANCE_METHOD,
+                require_m15_for_all_setups=require_m15_for_all_setups,
                 historical_candidate_records=historical_candidates_for_checkpoint(
                     records, checkpoint_index
                 ),
@@ -1049,6 +1059,7 @@ def main():
     execution_summary.update({
         "target_policy": target_policy, "tick_size": tick_size,
         "cost_per_side": cost_per_side, "stop_buffer_min": stop_buffer_min,
+        "require_m15_for_all_setups": require_m15_for_all_setups,
         "execution_timeframe": "M15",
         "price_data": "Twelve Data XAU/USD reference feed, not HFM XAUUSDc quotes",
         "cost_model_note": "Baseline uses half of HFM published minimum Cent XAUUSD spread per side; stress scenario doubles that spread. Variable historical spread and slippage are unavailable, so results are proxy estimates, not broker-exact. Stop-buffer floor is configured separately and remains identical across cost scenarios.",
@@ -1112,6 +1123,7 @@ def main():
             "Gemini primary detector; independent review order: Groq, OpenRouter with openrouter/free fallback, then a distinct Gemini last-resort model"
         ),
         "require_independent_review": require_independent_review,
+        "require_m15_for_all_setups": require_m15_for_all_setups,
         "review_mode": (
             "independent_dual_model_review" if require_independent_review
             else "single_model_historical_backtest"

@@ -60,6 +60,12 @@ on:
         default: true
         type: boolean
 
+      require_m15_for_all_setups:
+        description: "Require a valid closed M15 confirmation for score 9-10 setups too; false preserves the PDF default"
+        required: true
+        default: false
+        type: boolean
+
 concurrency:
   group: pdf-visual-replay-${{ github.ref }}
   cancel-in-progress: true
@@ -134,6 +140,7 @@ jobs:
           REPLAY_SAMPLE_CHECKPOINT_INDICES: ${{ inputs.sample_checkpoint_indices }}
           REPLAY_RUN_MODE: ${{ inputs.run_mode || 'historical' }}
           REQUIRE_INDEPENDENT_REVIEW: ${{ inputs.require_independent_review != false && '1' || '0' }}
+          REQUIRE_M15_FOR_ALL_SETUPS: ${{ inputs.require_m15_for_all_setups == true && '1' || '0' }}
           GEMINI_MAX_REQUESTS: "250"
           OPENROUTER_MAX_REQUESTS: "100"
           OPENROUTER_FALLBACK_MODEL: openrouter/free

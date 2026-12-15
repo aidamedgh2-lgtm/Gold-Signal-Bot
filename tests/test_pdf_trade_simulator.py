@@ -100,3 +100,24 @@ class PdfTradeSimulatorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_score_9_market_entry_requires_opt_in_and_matching_closed_m15_confirmation(self):
+        setup = {
+            "order_type": "MARKET_BUY", "entry": 101.2, "stop": 99.5,
+            "target": 109.0, "score": 9, "checkpoint_time": "2026-01-03 12:30:00",
+            "entry_rule": "first_valid_closed_m15_confirmation_close_next_candle",
+            "require_m15_for_all_setups": True,
+            "m15_confirmation": {
+                "confirmed": True, "direction": "BUY", "confirmation_close": 101.2,
+            },
+        }
+        bars = [
+            {"time":"2026-01-03 12:30:00","open":101.2,"high":103.0,"low":100.4,"close":101.5},
+            {"time":"2026-01-03 12:45:00","open":101.5,"high":109.5,"low":101.0,"close":109.0},
+        ]
+        result = simulate_pending_order(setup=setup, bars=bars, cost_per_side=0)
+        self.assertEqual(result["status"], "WIN")
+        invalid = dict(setup, require_m15_for_all_setups=False)
+        with self.assertRaises(ValueError):
+            simulate_pending_order(setup=invalid, bars=bars, cost_per_side=0)

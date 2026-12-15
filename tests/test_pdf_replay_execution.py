@@ -670,3 +670,55 @@ class PdfReplayExecutionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_score_9_default_false_preserves_proximal_limit_without_m15_confirmation(self):
+        no_confirmation = dict(self.closed)
+        no_confirmation["M15"] = self.closed["M15"][:-2]
+        outcomes = evaluate_replay_checkpoint(
+            records=self.records, closed_bars_by_tf=no_confirmation,
+            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+            require_m15_for_all_setups=False,
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertEqual(h4["evaluation"]["score"], 9)
+        self.assertEqual(h4["evaluation"]["status"], "eligible")
+        self.assertEqual(h4["evaluation"]["order_type"], "BUY_LIMIT")
+        self.assertFalse(h4["m15_confirmation"]["confirmed"])
+
+    def test_score_9_opt_in_requires_closed_m15_confirmation(self):
+        no_confirmation = dict(self.closed)
+        no_confirmation["M15"] = self.closed["M15"][:-2]
+        outcomes = evaluate_replay_checkpoint(
+            records=self.records, closed_bars_by_tf=no_confirmation,
+            future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+            require_m15_for_all_setups=True,
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertEqual(h4["evaluation"]["score"], 9)
+        self.assertEqual(h4["evaluation"]["status"], "incomplete")
+        self.assertEqual(h4["evaluation"]["reason"], "confirmation_missing")
+        self.assertIsNone(h4["simulation"])
+
+    def test_score_9_opt_in_uses_m15_market_entry_and_rechecks_execution_rr(self):
+        future = self.m15 + [
+            {"time":"2026-01-03 13:15:00","open":102.0,"high":103.0,"low":100.5,"close":101.5},
+            {"time":"2026-01-03 13:30:00","open":101.5,"high":109.5,"low":101.0,"close":109.0},
+        ]
+        outcomes = evaluate_replay_checkpoint(
+            records=self.records, closed_bars_by_tf=self.closed,
+            future_m15_bars=future, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+            require_m15_for_all_setups=True,
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertEqual(h4["evaluation"]["score"], 9)
+        self.assertEqual(h4["evaluation"]["order_type"], "MARKET_BUY")
+        self.assertEqual(h4["evaluation"]["entry"], h4["m15_confirmation"]["confirmation_close"])
+        self.assertGreaterEqual(h4["evaluation"]["m15_execution_risk_reward"], 2.0)
+        self.assertEqual(h4["evaluation"]["entry_rule"], "first_valid_closed_m15_confirmation_close_next_candle")
+        self.assertEqual(h4["simulation"]["status"], "WIN")

@@ -284,7 +284,8 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
                                target_policy: str = "unresolved",
                                historical_candidate_records: Sequence[Mapping] | None = None,
                                mtf_tolerance_alpha: float = 0.0,
-                               mtf_tolerance_method: str = "mean") -> list[dict]:
+                               mtf_tolerance_method: str = "mean",
+                               require_m15_for_all_setups: bool = False) -> list[dict]:
     """Score each agreed candidate and simulate PDF-qualified score 7-10 setups.
 
     closed_bars_by_tf must contain only candles closed by checkpoint_time.
@@ -381,11 +382,35 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             mtf_tolerance_method=mtf_tolerance_method,
         )
         simulation = None
+
+        # Optional safety experiment: keep score 9-10 Limit entries unchanged by default.
+        # When enabled, apply the same closed-M15 confirmation and execution-R:R gate as 7-8.
+        if require_m15_for_all_setups and evaluation.get("status") == "eligible" and evaluation.get("score") in (9, 10):
+            expected_direction = "BUY" if row["direction"] == "DEMAND" else "SELL"
+            if not confirmation or not confirmation.get("confirmed"):
+                evaluation.update({"status": "incomplete", "reason": "confirmation_missing", "entry": None, "order_type": None, "entry_rule": "first_valid_closed_m15_confirmation_required"})
+                evaluation["blockers"] = list(dict.fromkeys(list(evaluation.get("blockers", [])) + ["confirmation_missing"]))
+            elif confirmation.get("direction") != expected_direction:
+                evaluation.update({"status": "incomplete", "reason": "confirmation_direction_mismatch", "entry": None, "order_type": None})
+                evaluation["blockers"] = list(dict.fromkeys(list(evaluation.get("blockers", [])) + ["confirmation_direction_mismatch"]))
+            else:
+                m15_entry = float(confirmation["confirmation_close"])
+                stop = float(evaluation["stop"])
+                target_price = float(evaluation["target"])
+                execution_risk = m15_entry - stop if expected_direction == "BUY" else stop - m15_entry
+                execution_reward = target_price - m15_entry if expected_direction == "BUY" else m15_entry - target_price
+                execution_rr = execution_reward / execution_risk if execution_risk > 0 else -1.0
+                evaluation["m15_execution_risk_reward"] = execution_rr
+                evaluation["confirmation_entry"] = m15_entry
+                if execution_risk <= 0 or execution_reward <= 0 or execution_rr < 2.0:
+                    evaluation.update({"status": "reject", "reason": "confirmation_entry_risk_reward_below_minimum_1_2", "entry": None, "order_type": None})
+                else:
+                    evaluation.update({"entry": m15_entry, "order_type": "MARKET_BUY" if expected_direction == "BUY" else "MARKET_SELL", "entry_rule": "first_valid_closed_m15_confirmation_close_next_candle"})
         if evaluation.get("status") in ("eligible", "monitor"):
             if cost_per_side is None:
                 simulation = {"status": "BLOCKED_COST_MODEL_MISSING"}
             else:
-                is_pending = evaluation.get("status") == "eligible"
+                is_pending = evaluation.get("order_type") in ("BUY_LIMIT", "SELL_LIMIT")
                 if is_pending:
                     execution_start = checkpoint_time
                     execution_bars = future_m15_bars
@@ -406,6 +431,9 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
                     "target_levels": evaluation.get("target_levels"),
                     "score": evaluation["score"],
                     "checkpoint_time": execution_start,
+                    "entry_rule": evaluation.get("entry_rule"),
+                    "require_m15_for_all_setups": require_m15_for_all_setups,
+                    "m15_confirmation": confirmation,
                 }
                 simulation = simulate_pending_order(
                     setup=setup, bars=execution_bars, cost_per_side=cost_per_side
@@ -417,6 +445,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "zone_low": row["low"],
             "zone_high": row["high"],
             "target_policy": target_policy,
+            "require_m15_for_all_setups": require_m15_for_all_setups,
             "target_origin": target.get("origin_start") if target else None,
             "target_diagnostics": target_diagnostics,
             "evaluation": evaluation,
@@ -452,6 +481,7 @@ def summarize_replay_execution(outcomes: Sequence[Mapping]) -> dict:
         },
         "m15_confirmed_setups": sum(1 for row in outcomes if row.get("m15_confirmation", {}).get("confirmed")),
         "m15_confirmation_missing": sum(1 for row in outcomes if not row.get("m15_confirmation", {}).get("confirmed")),
+        "require_m15_for_all_setups": bool(outcomes and any(row.get("require_m15_for_all_setups") for row in outcomes)),
         "simulated_setups": len(simulations),
         "simulation_status_counts": {
             status: sum(1 for item in simulations if item.get("status") == status)

@@ -64,7 +64,18 @@ def simulate_pending_order(*, setup: Mapping[str, Any],
     if isinstance(score, bool) or not isinstance(score, int) or not 7 <= score <= 10:
         raise ValueError("only PDF scores of 7 through 10 may be simulated")
     if score >= 9 and order_type not in ("BUY_LIMIT", "SELL_LIMIT"):
-        raise ValueError("scores 9-10 require proximal-edge limit orders")
+        confirmation = setup.get("m15_confirmation") or {}
+        m15_market_entry_allowed = (
+            setup.get("require_m15_for_all_setups") is True
+            and order_type in ("MARKET_BUY", "MARKET_SELL")
+            and confirmation.get("confirmed") is True
+            and confirmation.get("direction") == ("BUY" if order_type == "MARKET_BUY" else "SELL")
+            and setup.get("entry_rule") == "first_valid_closed_m15_confirmation_close_next_candle"
+            and confirmation.get("confirmation_close") is not None
+            and abs(float(confirmation["confirmation_close"]) - entry) < 1e-9
+        )
+        if not m15_market_entry_allowed:
+            raise ValueError("scores 9-10 require proximal-edge Limit orders unless the explicit M15 safety gate and a matching closed confirmation are present")
     if 7 <= score <= 8 and order_type not in ("MARKET_BUY", "MARKET_SELL"):
         raise ValueError("scores 7-8 require confirmation-close market entry")
     if cost < 0:

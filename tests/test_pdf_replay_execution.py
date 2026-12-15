@@ -155,7 +155,8 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.assertEqual(h4["evaluation"]["status"], "eligible")
         self.assertEqual(h4["evaluation"]["score"], 9)
         self.assertGreaterEqual(h4["evaluation"]["risk_reward"], 2.0)
-        self.assertFalse(h4["m15_confirmation"]["confirmed"])
+        self.assertTrue(h4["m15_confirmation"]["confirmed"])
+        self.assertEqual(h4["m15_confirmation"]["candle_time"], "2026-01-03 13:30:00")
         self.assertTrue(h4["m15_confirmation_before_checkpoint_research_only"]["confirmed"])
         self.assertEqual(h4["simulation"]["status"], "WIN")
         self.assertFalse(h4["evaluation"]["visual_review"]["review_independent"])
@@ -779,8 +780,9 @@ class PdfReplayExecutionTests(unittest.TestCase):
 
     def test_score_9_opt_in_uses_m15_market_entry_and_rechecks_execution_rr(self):
         future = self.m15 + [
-            {"time":"2026-01-03 13:15:00","open":102.0,"high":103.0,"low":100.5,"close":101.5},
-            {"time":"2026-01-03 13:30:00","open":101.5,"high":109.5,"low":101.0,"close":109.0},
+            {"time":"2026-01-03 13:00:00","open":102.0,"high":103.0,"low":100.5,"close":100.7},
+            {"time":"2026-01-03 13:15:00","open":100.5,"high":102.5,"low":100.0,"close":102.2},
+            {"time":"2026-01-03 13:30:00","open":102.2,"high":109.5,"low":102.0,"close":109.0},
         ]
         outcomes = evaluate_replay_checkpoint(
             records=self.records, closed_bars_by_tf=self.closed,

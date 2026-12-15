@@ -20,7 +20,7 @@ on:
         type: choice
         options: ["7", "14", "30", "60", "90"]
       replay_end_date:
-        description: "Required fixed replay end date (YYYY-MM-DD)"
+        description: "Last signal-discovery checkpoint date (YYYY-MM-DD); open trades may resolve on later candles."
         required: true
         default: "2026-12-07"
         type: string
@@ -37,11 +37,11 @@ on:
         type: choice
         options: ["unresolved", "first_reached_opposing_zone"]
       gold_tick_size:
-        description: "Verified XAU/USD quote tick size; leave blank to block trade planning"
+        description: "XAU/USD tick-size input; blank uses the workflow default proxy of 0.01."
         required: false
         type: string
       cost_per_side:
-        description: "Verified adverse transaction cost per side in XAU/USD price units; leave blank to block net simulation"
+        description: "Adverse transaction-cost input per side in XAU/USD price units; blank uses the workflow default proxy of 0.16."
         required: false
         type: string
       sample_checkpoint_indices:

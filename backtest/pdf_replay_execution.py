@@ -104,15 +104,22 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
         record("target_search_blocked", reason="source_zone_not_departed",
                source_direction=zone.get("direction"), checkpoint_time=checkpoint_time)
         return None
-    first_return = next(
-        (bar for bar in path_bars[departure_end_index + 1:] if _touches(bar, zone)),
-        None,
+    return_index = next(
+        (i for i in range(departure_end_index + 1, len(path_bars))
+         if _touches(path_bars[i], zone)),
+        len(path_bars),
     )
-    # A destination reached on/after the first source-zone return is not the
-    # target of the original impulse. Exclude the whole return candle because
-    # its OHLC does not reveal the intrabar order of touches.
+    first_return = path_bars[return_index] if return_index < len(path_bars) else None
+    # Only candles in the original impulse are eligible: begin with the first
+    # fully departed candle and stop before the first source-zone return.
+    # Excluding the whole return candle avoids inventing intrabar OHLC order.
+    departure_dt = _utc(str(path_bars[departure_end_index]["time"]))
+    return_dt = _utc(str(first_return["time"])) if first_return else checkpoint_dt
+    impulse_entries = [
+        (bar, stamp_dt) for bar, stamp_dt in execution_entries
+        if stamp_dt >= departure_dt and stamp_dt < return_dt
+    ]
     return_time = str(first_return["time"]) if first_return else str(checkpoint_time)
-    return_dt = _utc(return_time)
     record("source_path_resolved", departure_time=str(path_bars[departure_end_index]["time"]),
            first_return_time=first_return.get("time") if first_return else None,
            effective_return_boundary=return_time)
@@ -159,10 +166,8 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
         # The opposing zone must have been reached by price before this
         # checkpoint; otherwise it is not a previously reached destination.
         reached_times = [
-            str(bar["time"]) for bar, stamp_dt in execution_entries
+            str(bar["time"]) for bar, stamp_dt in impulse_entries
             if stamp_dt >= created_close_dt
-            and stamp_dt <= checkpoint_dt
-            and stamp_dt < return_dt
             and _touches(bar, candidate)
         ]
         if reached_times:
@@ -339,33 +344,30 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             zone, target_candidates, historical_m15_bars, closed_bars_by_tf,
             checkpoint_time, target_policy, diagnostics=target_diagnostics
         )
-        # Search the full, chronologically closed M15 history from the source
-        # base close. This recovers retests/confirmations that occurred before
-        # the current replay checkpoint instead of incorrectly treating them
-        # as a new post-checkpoint entry. future_m15_bars contains only closed
-        # candles (the data fetcher enforces this); the first valid confirmation
-        # therefore has a historically observable candle close.
+        # Preserve any already-closed confirmation as research evidence only.
+        # Entries must be causal to this discovery checkpoint: find the first
+        # retest/confirmation in the forward M15 window, never backdate it.
         origin_close = str(zone.get("origin_end_close") or
                            timeframe_candle_close(zone["origin_end"], str(zone["tf"])))
-        # A checkpoint evaluation may inspect only candles closed by that
-        # checkpoint. Later confirmations are retained separately as research
-        # evidence and must never be attributed to this checkpoint.
         checkpoint_m15_bars = tuple(closed_bars_by_tf.get("M15", ()))
-        confirmation = find_first_m15_confirmation(
+        historical_confirmation = find_first_m15_confirmation(
             checkpoint_m15_bars, zone, after_time=origin_close
+        )
+        if historical_confirmation.get("confirmed"):
+            historical_confirmation["candle_close_time"] = timeframe_candle_close(
+                historical_confirmation["candle_time"], "M15"
+            )
+        confirmation = find_first_m15_confirmation(
+            future_m15_bars, zone, after_time=checkpoint_time
         )
         if confirmation.get("confirmed"):
             confirmation["candle_close_time"] = timeframe_candle_close(
                 confirmation["candle_time"], "M15"
             )
-        later_confirmation = find_first_m15_confirmation(
-            future_m15_bars, zone, after_time=checkpoint_time
-        )
-        if later_confirmation.get("confirmed"):
-            later_confirmation["candle_close_time"] = timeframe_candle_close(
-                later_confirmation["candle_time"], "M15"
-            )
-        atr = _atr14(checkpoint_m15_bars, confirmation.get("candle_time", "")) if confirmation.get("confirmed") else None
+        # Backward-compatible diagnostic field: this is now the actual
+        # post-checkpoint confirmation, not a research-only signal.
+        later_confirmation = dict(confirmation)
+        atr = _atr14(checkpoint_m15_bars, checkpoint_time)
         # Stop placement is a strategy parameter, not a transaction-cost scenario.
         # Keep it identical in baseline/stress P&L runs; cost_per_side is charged
         # only by the execution simulator. The floor is the verified full-spread
@@ -450,6 +452,7 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
             "target_diagnostics": target_diagnostics,
             "evaluation": evaluation,
             "m15_confirmation": confirmation,
+            "m15_confirmation_before_checkpoint_research_only": historical_confirmation,
             "m15_confirmation_after_checkpoint_research_only": later_confirmation,
             "ai_assessment": ai_assessment,
             "stop_buffer": stop_buffer,
@@ -464,6 +467,12 @@ def summarize_replay_execution(outcomes: Sequence[Mapping]) -> dict:
     monitor = [row for row in outcomes if row["evaluation"].get("status") == "monitor"]
     executable = eligible + monitor
     simulations = [row["simulation"] for row in executable if row.get("simulation") is not None]
+    # Equity and drawdown are path-dependent: summarize closed trades in
+    # actual entry chronology, with exit time as a deterministic tie-breaker.
+    simulations.sort(key=lambda item: (
+        str(item.get("entry_time") or "9999-12-31 23:59:59"),
+        str(item.get("exit_time") or "9999-12-31 23:59:59"),
+    ))
     metrics = summarize_results(simulations) if simulations else summarize_results([])
     return {
         "visual_candidates_agreed": len(outcomes),

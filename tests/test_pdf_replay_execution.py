@@ -470,6 +470,82 @@ class PdfReplayExecutionTests(unittest.TestCase):
         )
         self.assertIsNone(selected)
 
+
+    def test_target_touched_before_source_zone_origin_is_never_eligible(self):
+        demand = {
+            "tf": "H4", "direction": "DEMAND", "low": 100.0, "high": 101.0,
+            "origin_start": "2026-01-01 00:00:00",
+        }
+        preexisting_supply = {
+            "direction": "SUPPLY", "low": 103.0, "high": 104.0,
+            "origin_start": "2025-12-30 00:00:00",
+            "status": "VISUAL_REVIEW_AGREED",
+        }
+        bars = [
+            {"time": "2025-12-31 23:00:00", "low": 103.2, "high": 103.8},
+            {"time": "2026-01-01 04:00:00", "low": 102.0, "high": 103.0},
+            {"time": "2026-01-01 05:00:00", "low": 102.0, "high": 102.8},
+        ]
+        selected = _target_for(
+            demand, [preexisting_supply], bars,
+            {"H4": [{"time": "2026-01-01 00:00:00", "low": 100, "high": 101}]},
+            "2026-01-01 10:00:00", "first_reached_opposing_zone",
+        )
+        self.assertIsNone(selected)
+
+    def test_m15_safety_entry_cannot_use_confirmation_before_discovery(self):
+        outcomes = evaluate_replay_checkpoint(
+            records=self.records, closed_bars_by_tf=self.closed,
+            future_m15_bars=[], checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+            require_m15_for_all_setups=True,
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertTrue(h4["m15_confirmation_before_checkpoint_research_only"]["confirmed"])
+        self.assertFalse(h4["m15_confirmation"]["confirmed"])
+        self.assertEqual(h4["evaluation"]["status"], "incomplete")
+        self.assertEqual(h4["evaluation"]["reason"], "confirmation_missing")
+        self.assertIsNone(h4["simulation"])
+
+    def test_m15_safety_entry_and_fill_are_after_checkpoint_and_confirmation(self):
+        future = [
+            {"time": "2026-01-03 13:00:00", "open": 102.0, "high": 103.0, "low": 100.5, "close": 100.7},
+            {"time": "2026-01-03 13:15:00", "open": 100.5, "high": 102.5, "low": 100.0, "close": 102.2},
+            {"time": "2026-01-03 13:30:00", "open": 102.2, "high": 109.5, "low": 102.0, "close": 108.5},
+        ]
+        outcomes = evaluate_replay_checkpoint(
+            records=self.records, closed_bars_by_tf=self.closed,
+            future_m15_bars=future, checkpoint_time=self.checkpoint,
+            tick_size=0.01, cost_per_side=0,
+            target_policy="first_reached_opposing_zone",
+            require_m15_for_all_setups=True,
+        )
+        h4 = next(row for row in outcomes if row["timeframe"] == "H4")
+        self.assertTrue(h4["m15_confirmation"]["confirmed"])
+        self.assertGreaterEqual(h4["m15_confirmation"]["candle_time"], self.checkpoint)
+        self.assertEqual(h4["m15_confirmation"]["candle_time"], "2026-01-03 13:15:00")
+        self.assertEqual(h4["m15_confirmation"]["candle_close_time"], "2026-01-03 13:30:00")
+        self.assertEqual(h4["evaluation"]["order_type"], "MARKET_BUY")
+        self.assertEqual(h4["simulation"]["entry_time"], "2026-01-03 13:30:00")
+        self.assertGreaterEqual(h4["simulation"]["entry_time"], self.checkpoint)
+
+    def test_summary_calculates_max_drawdown_in_entry_chronology(self):
+        outcomes = [
+            {"evaluation": {"status": "eligible"}, "simulation": {
+                "status": "LOSS", "entry_time": "2026-01-03 10:00:00",
+                "exit_time": "2026-01-03 11:00:00", "net_r": -1.0}},
+            {"evaluation": {"status": "eligible"}, "simulation": {
+                "status": "WIN", "entry_time": "2026-01-01 10:00:00",
+                "exit_time": "2026-01-01 11:00:00", "net_r": 2.0}},
+            {"evaluation": {"status": "eligible"}, "simulation": {
+                "status": "LOSS", "entry_time": "2026-01-02 10:00:00",
+                "exit_time": "2026-01-02 11:00:00", "net_r": -1.0}},
+        ]
+        summary = summarize_replay_execution(outcomes)
+        self.assertEqual(summary["performance"]["net_r"], 0.0)
+        self.assertEqual(summary["performance"]["max_drawdown_r"], 2.0)
+
     def test_summary_keeps_empty_performance_metrics_undefined(self):
         summary = summarize_replay_execution([])
         self.assertEqual(summary["score_9_or_10"], 0)
@@ -503,7 +579,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
         )
 
 
-    def test_future_m15_confirmation_is_research_only_not_checkpoint_confirmation(self):
+    def test_future_m15_confirmation_is_used_only_after_discovery_checkpoint(self):
         closed_without_touch = dict(self.closed)
         closed_without_touch["M15"] = self.closed["M15"][:-2]
         outcomes = evaluate_replay_checkpoint(
@@ -513,10 +589,10 @@ class PdfReplayExecutionTests(unittest.TestCase):
             target_policy="first_reached_opposing_zone",
         )
         h4 = next(row for row in outcomes if row["timeframe"] == "H4")
-        self.assertFalse(h4["m15_confirmation"]["confirmed"])
+        self.assertTrue(h4["m15_confirmation"]["confirmed"])
         self.assertTrue(h4["m15_confirmation_after_checkpoint_research_only"]["confirmed"])
-        self.assertEqual(h4["m15_confirmation_after_checkpoint_research_only"]["candle_time"],
-                         "2026-01-03 12:15:00")
+        self.assertEqual(h4["m15_confirmation"]["candle_time"], "2026-01-03 12:15:00")
+        self.assertFalse(h4["m15_confirmation_before_checkpoint_research_only"]["confirmed"])
 
     def test_score_9_uses_proximal_limit_not_historical_confirmation_close(self):
         checkpoint = "2026-01-03 13:00:00"
@@ -538,10 +614,9 @@ class PdfReplayExecutionTests(unittest.TestCase):
             target_policy="first_reached_opposing_zone",
         )
         h4 = next(row for row in outcomes if row["timeframe"] == "H4")
-        self.assertTrue(h4["m15_confirmation"]["confirmed"])
+        self.assertFalse(h4["m15_confirmation"]["confirmed"])
+        self.assertTrue(h4["m15_confirmation_before_checkpoint_research_only"]["confirmed"])
         self.assertEqual(h4["evaluation"]["status"], "eligible")
-        self.assertEqual(h4["m15_confirmation"]["candle_time"], "2026-01-03 12:15:00")
-        self.assertEqual(h4["m15_confirmation"]["candle_close_time"], "2026-01-03 12:30:00")
         self.assertEqual(h4["evaluation"]["entry"], 101.0)
         self.assertEqual(h4["evaluation"]["order_type"], "BUY_LIMIT")
         self.assertEqual(h4["simulation"]["status"], "NO_FORWARD_DATA")

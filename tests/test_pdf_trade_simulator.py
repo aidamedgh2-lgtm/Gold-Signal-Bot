@@ -98,10 +98,6 @@ class PdfTradeSimulatorTests(unittest.TestCase):
         self.assertEqual(result["closed_trades"], 0)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_score_9_market_entry_requires_opt_in_and_matching_closed_m15_confirmation(self):
         setup = {
             "order_type": "MARKET_BUY", "entry": 101.2, "stop": 99.5,
@@ -121,3 +117,6 @@ if __name__ == "__main__":
         invalid = dict(setup, require_m15_for_all_setups=False)
         with self.assertRaises(ValueError):
             simulate_pending_order(setup=invalid, bars=bars, cost_per_side=0)
+
+if __name__ == "__main__":
+    unittest.main()

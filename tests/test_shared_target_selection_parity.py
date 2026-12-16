@@ -27,7 +27,7 @@ class SharedTargetSelectionParityTests(unittest.TestCase):
         }
         self.later = {
             "status": "VISUAL_REVIEW_AGREED", "tf": "M15",
-            "direction": "SUPPLY", "low": 103.0, "high": 104.0,
+            "direction": "SUPPLY", "low": 103.1, "high": 104.0,
             "origin_start": "2026-01-01 01:00:00",
         }
 

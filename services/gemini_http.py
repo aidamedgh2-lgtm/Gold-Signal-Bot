@@ -8,6 +8,7 @@ import hashlib
 from collections import OrderedDict
 import urllib.error
 import urllib.request
+import socket
 import time
 import os
 from pathlib import Path
@@ -19,7 +20,7 @@ _RESPONSE_CACHE = OrderedDict()
 _RESPONSE_CACHE_MAX = 128
 _DISK_CACHE_MAX = 1000
 _REQUEST_COUNT = 0
-_REQUEST_BUDGET = max(1, int(os.environ.get("GEMINI_MAX_REQUESTS", "350")))
+_REQUEST_BUDGET = max(1, int(os.environ.get("GEMINI_MAX_REQUESTS", "250")))
 _MIN_REQUEST_INTERVAL_SECONDS = max(0.0, float(os.environ.get("GEMINI_MIN_REQUEST_INTERVAL_SECONDS", "5.2")))
 _LAST_REQUEST_AT = 0.0
 
@@ -78,6 +79,33 @@ def _cache_key(prompt, image_bytes, schema, api_key, model, max_output_tokens):
         digest.update(len(part).to_bytes(8, "big"))
         digest.update(part)
     return digest.hexdigest()
+
+
+def _quota_kind(error, message):
+    """Classify Gemini 429s from structured quota IDs and explicit message text."""
+    details = error.get("details", []) if isinstance(error, dict) else []
+    quota_ids = []
+    for item in details if isinstance(details, list) else []:
+        if isinstance(item, dict):
+            for violation in item.get("violations", []) or []:
+                if isinstance(violation, dict) and violation.get("quotaId"):
+                    quota_ids.append(str(violation["quotaId"]))
+    text = " ".join([message or "", *quota_ids]).lower().replace("-", "_").replace(" ", "_")
+    if any(token in text for token in ("per_day", "perday", "daily", "requestsperday", "quota_exceeded_for_day")):
+        return "daily"
+    if any(token in text for token in ("per_minute", "perminute", "rpm", "tokensperminute", "requestsperminute", "per_1m")):
+        return "transient"
+    return "unknown"
+
+
+def _retry_delay(headers, attempt, quota_kind):
+    retry_after = headers.get("Retry-After") if headers else None
+    try:
+        return min(max(float(retry_after), 1.0), 90.0) if retry_after else (
+            60.0 if quota_kind == "transient" else min(15.0 * (2 ** attempt), 60.0)
+        )
+    except (TypeError, ValueError):
+        return min(15.0 * (2 ** attempt), 60.0)
 
 
 def generate_json(prompt, image_bytes, schema, api_key, model, timeout=60, max_output_tokens=1800):
@@ -153,30 +181,41 @@ def generate_json(prompt, image_bytes, schema, api_key, model, timeout=60, max_o
                 message = error.get("message") or detail[:400]
                 status = error.get("status") or ""
             except (ValueError, AttributeError):
+                error = {}
                 message, status = detail[:400] or str(exc), ""
-            # A per-minute 429 is transient: wait for the provider window and
-            # retry once. Daily/project quota exhaustion remains fail-closed.
-            minute_limited = "per minute" in message.lower() or "per-minute" in message.lower()
-            if exc.code == 429 and minute_limited and attempt < 2:
-                retry_after = exc.headers.get("Retry-After")
-                try:
-                    delay = float(retry_after) if retry_after else 60.0
-                except (TypeError, ValueError):
-                    delay = 60.0
-                time.sleep(min(max(delay, 30.0), 90.0))
-                continue
+            if exc.code == 429:
+                quota_kind = _quota_kind(error, message)
+                if quota_kind != "daily" and attempt < 2:
+                    time.sleep(_retry_delay(exc.headers, attempt, quota_kind))
+                    continue
+                marker = "GEMINI_QUOTA_EXHAUSTED" if quota_kind == "daily" else "GEMINI_429_RETRY_EXHAUSTED"
+                raise RuntimeError(
+                    f"{marker}: Gemini API request failed (HTTP 429, {status}): {message}"
+                ) from exc
             if exc.code in {500, 502, 503, 504} and attempt < 2:
                 retry_after = exc.headers.get("Retry-After")
                 try:
-                    delay = float(retry_after) if retry_after else 2 ** (attempt + 1)
+                    delay = float(retry_after) if retry_after else 2 ** attempt
                 except (TypeError, ValueError):
-                    delay = 2 ** (attempt + 1)
-                time.sleep(min(max(delay, 1.0), 8.0))
+                    delay = 2 ** attempt
+                # Short bounded retry: transient reviewer failures never poison
+                # the primary detector or stall the replay for long periods.
+                time.sleep(min(max(delay, 1.0), 3.0))
                 continue
             raise RuntimeError(
                 f"Gemini API request failed (HTTP {exc.code}, {status}): {message}"
             ) from exc
+        except (TimeoutError, socket.timeout) as exc:
+            if attempt < 2:
+                time.sleep(min(2 ** attempt, 3))
+                continue
+            raise RuntimeError(f"Gemini API read timeout after retries: {exc}") from exc
         except urllib.error.URLError as exc:
+            if isinstance(exc.reason, (TimeoutError, socket.timeout)) and attempt < 2:
+                time.sleep(min(2 ** attempt, 3))
+                continue
+            if isinstance(exc.reason, (TimeoutError, socket.timeout)):
+                raise RuntimeError(f"Gemini API read timeout after retries: {exc.reason}") from exc
             raise RuntimeError(f"Gemini API network error: {exc.reason}") from exc
 
     candidates = payload.get("candidates") or []

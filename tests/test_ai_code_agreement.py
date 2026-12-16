@@ -10,8 +10,11 @@ class AgreementTests(unittest.TestCase):
             "departure": 2, "risk_reward": 2, "multi_timeframe": 2,
             "visits": 1, "duration": 1, "approach": 1,
         }
-        self.code = {"status": "eligible", "score": 10, "criteria": dict(self.criteria)}
-        self.ai = {"status": "complete", "score": 8, "criteria": dict(self.criteria)}
+        self.code = {"status": "eligible", "score": 10, "criteria": {
+            "departure": 2, "rr": 2, "mtf": 2, "visits": 1, "duration": 1, "approach": 1,
+        }}
+        self.ai = {"status": "complete", "independent": True, "score": 8,
+                   "criteria": dict(self.criteria)}
 
     def test_all_six_matching_awards_one_point_out_of_eleven(self):
         result = compare_ai_code_assessments(self.ai, self.code)
@@ -39,6 +42,51 @@ class AgreementTests(unittest.TestCase):
         ai = dict(self.ai, criteria=dict(self.criteria, duration=None))
         result = compare_ai_code_assessments(ai, self.code)
         self.assertEqual(result["consensus_bonus"], 0)
+
+    def test_partial_criteria_are_compared_without_guessing_unknown_values(self):
+        ai = dict(self.ai, status="partial", criteria=dict(
+            self.criteria, risk_reward=None, multi_timeframe=None, duration=None,
+        ))
+        code = {"status": "partial", "partial_criteria": {
+            "departure": 2, "rr": None, "mtf": None,
+            "visits": 1, "duration": None, "approach": 1,
+        }}
+        result = compare_ai_code_assessments(ai, code)
+        self.assertEqual(result["status"], "PARTIAL_COMPARISON")
+        self.assertEqual(result["criteria_compared"], ["departure", "visits", "approach"])
+        self.assertEqual(
+            [item["criterion"] for item in result["unknown_criteria"]],
+            ["risk_reward", "multi_timeframe", "duration"],
+        )
+        self.assertEqual(result["differences"], [])
+        self.assertEqual(result["consensus_bonus"], 0)
+
+    def test_resolved_partial_mismatch_is_reported_without_scoring_unknowns(self):
+        ai = dict(self.ai, status="partial", criteria=dict(self.criteria, duration=None))
+        code = {"partial_criteria": {
+            "departure": 1, "rr": None, "mtf": None,
+            "visits": 1, "duration": None, "approach": 1,
+        }}
+        result = compare_ai_code_assessments(ai, code)
+        self.assertEqual(result["status"], "DISAGREEMENT")
+        self.assertEqual(result["differences"][0]["criterion"], "departure")
+        self.assertEqual(result["consensus_bonus"], 0)
+        self.assertEqual(len(result["unknown_criteria"]), 3)
+
+    def test_final_canonical_code_criteria_are_supported(self):
+        result = compare_ai_code_assessments(self.ai, {
+            "status": "monitor", "score": 8,
+            "criteria": dict(self.criteria),
+        })
+        self.assertEqual(result["status"], "AGREED")
+        self.assertEqual(len(result["criteria_compared"]), 6)
+
+    def test_non_independent_six_criterion_match_does_not_award_consensus_bonus(self):
+        ai = dict(self.ai, independent=False)
+        result = compare_ai_code_assessments(ai, self.code)
+        self.assertEqual(result["status"], "MATCH_NON_INDEPENDENT")
+        self.assertEqual(result["consensus_bonus"], 0)
+        self.assertFalse(result["independent_comparison"])
 
     def test_non_complete_ai_status_never_awards_bonus(self):
         ai = dict(self.ai, status="unknown")

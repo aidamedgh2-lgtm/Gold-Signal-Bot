@@ -15,11 +15,17 @@ from pathlib import Path
 from services.gemini_http import generate_json as generate_gemini_json, request_usage
 
 _TOTAL_REQUESTS = 0
-_TOTAL_BUDGET = max(1, int(os.environ.get("VISION_MAX_TOTAL_REQUESTS", "280")))
+_TOTAL_BUDGET = max(1, int(os.environ.get("VISION_MAX_TOTAL_REQUESTS", "350")))
 _OPENROUTER_REQUESTS = 0
-_OPENROUTER_BUDGET = max(1, int(os.environ.get("OPENROUTER_MAX_REQUESTS", "48")))
+_OPENROUTER_BUDGET = max(1, int(os.environ.get("OPENROUTER_MAX_REQUESTS", "100")))
+_CACHE_HITS = 0
+_CACHE_MISSES = 0
+_GEMINI_MODEL_REQUESTS = {}
+# Isolate Gemini health state by model so a reviewer cannot disable the detector.
+_DISABLED_MODELS = set()
 _DISABLED_PROVIDERS = set()
 _OPENROUTER_MODEL_DEFAULT = "nvidia/nemotron-3.5-super-vl:free"
+_OPENROUTER_STICKY_MODEL = None
 
 
 def provider_usage():
@@ -27,9 +33,19 @@ def provider_usage():
         "total_uncached_requests": _TOTAL_REQUESTS,
         "total_request_budget": _TOTAL_BUDGET,
         "gemini_attempts": request_usage()["requests"],
+        "gemini_request_budget": request_usage()["budget"],
+        "gemini_remaining_requests": request_usage()["remaining"],
+        "gemini_model_requests": dict(sorted(_GEMINI_MODEL_REQUESTS.items())),
         "openrouter_attempts": _OPENROUTER_REQUESTS,
         "openrouter_request_budget": _OPENROUTER_BUDGET,
+        "cache_hits": _CACHE_HITS,
+        "cache_misses": _CACHE_MISSES,
         "disabled_providers": sorted(_DISABLED_PROVIDERS),
+        "disabled_models": [
+            {"provider": provider, "model": model}
+            for provider, model in sorted(_DISABLED_MODELS)
+        ],
+        "openrouter_sticky_model": _OPENROUTER_STICKY_MODEL,
     }
 
 
@@ -77,57 +93,124 @@ def _cache_put(key, value):
     temporary.replace(path)
 
 
+def _validate_required_schema_fields(value, schema, path="$"):
+    """Fail closed when valid JSON omits schema-required fields."""
+    if not isinstance(schema, dict) or schema.get("type") != "object":
+        return
+    if not isinstance(value, dict):
+        raise RuntimeError(f"OpenRouter JSON schema mismatch at {path}: expected object")
+    # Criterion evidence is sparse by design: missing criterion-specific
+    # evidence is normalized to empty text by the visual-result validator.
+    required_keys = [] if path.endswith(".criterion_evidence") else schema.get("required", [])
+    missing = [key for key in required_keys if key not in value]
+    if missing:
+        raise RuntimeError(
+            f"OpenRouter JSON missing required fields at {path}: {', '.join(missing)}"
+        )
+    for key, child_schema in schema.get("properties", {}).items():
+        if key in value:
+            _validate_required_schema_fields(value[key], child_schema, path + "." + key)
+
+
 def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeout=60):
     if not api_key:
         raise RuntimeError("OPENROUTER_API_KEY is missing")
-    body = {
-        "model": model,
-        "provider": {"options": {"chat_template_kwargs": {"enable_thinking": False}}},
-        "messages": [{
-            "role": "user",
-            "content": [
-                {"type": "text", "text": prompt},
-                {"type": "image_url", "image_url": {
-                    "url": "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii")
-                }},
-            ],
-        }],
-        "response_format": {"type": "json_object"},
-        "temperature": 0.2,
-        "max_tokens": 1600,
-    }
-    request = urllib.request.Request(
-        "https://openrouter.ai/api/v1/chat/completions",
-        data=json.dumps(body).encode("utf-8"),
-        headers={
-            "Authorization": "Bearer " + api_key,
-            "Content-Type": "application/json",
-            "HTTP-Referer": "https://github.com/aidamedgh2-lgtm/Gold-Signal-Bot",
-            "X-Title": "Gold Signal Bot vision review",
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
+    fallback_model = os.environ.get("OPENROUTER_FALLBACK_MODEL", "openrouter/free").strip() or "openrouter/free"
+    global _OPENROUTER_STICKY_MODEL
+    if _OPENROUTER_STICKY_MODEL:
+        request_models = [_OPENROUTER_STICKY_MODEL]
+    else:
+        request_models = [model]
+        if fallback_model != model:
+            request_models.append(fallback_model)
+
+    def make_request(request_model):
+        body = {
+            "model": request_model,
+            "provider": {"options": {"chat_template_kwargs": {"enable_thinking": False}}},
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {"type": "image_url", "image_url": {
+                        "url": "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii")
+                    }},
+                ],
+            }],
+            "reasoning": {"effort": "none"},
+            "response_format": {"type": "json_object"},
+            "temperature": 0.2,
+            "max_tokens": min(1800, max(256, int(os.environ.get("OPENROUTER_MAX_OUTPUT_TOKENS", "1800")))),
+        }
+        return urllib.request.Request(
+            "https://openrouter.ai/api/v1/chat/completions",
+            data=json.dumps(body).encode("utf-8"),
+            headers={
+                "Authorization": "Bearer " + api_key,
+                "Content-Type": "application/json",
+                "HTTP-Referer": "https://github.com/aidamedgh2-lgtm/Gold-Signal-Bot",
+                "X-Title": "Gold Signal Bot vision review",
+            },
+            method="POST",
+        )
+
+    global _TOTAL_REQUESTS, _OPENROUTER_REQUESTS
+    payload = None
+    routed_model = model
+    for model_index, request_model in enumerate(request_models):
+        if model_index > 0:
+            if (_OPENROUTER_REQUESTS >= _OPENROUTER_BUDGET
+                    or _TOTAL_REQUESTS >= _TOTAL_BUDGET):
+                raise RuntimeError("OpenRouter fallback skipped: request budget exhausted")
+            _OPENROUTER_REQUESTS += 1
+            _TOTAL_REQUESTS += 1
         try:
-            error = json.loads(detail).get("error", {})
-            message = error.get("message") or detail[:400]
-            code = error.get("code") or error.get("type") or ""
-        except (ValueError, AttributeError):
-            message, code = detail[:400] or str(exc), ""
-        raise RuntimeError(
-            f"OpenRouter API request failed (HTTP {exc.code}, {code}): {message}"
-        ) from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"OpenRouter API network error: {exc.reason}") from exc
+            with urllib.request.urlopen(make_request(request_model), timeout=timeout) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+            routed_model = request_model
+            break
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            transient_status = exc.code in (408, 429, 500, 502, 503, 504)
+            if transient_status and model_index == 0 and len(request_models) > 1:
+                # The configured model is temporarily unavailable. Pin the
+                # session to the router fallback so later images do not pay
+                # again for the same failing model.
+                _OPENROUTER_STICKY_MODEL = fallback_model
+                continue
+            try:
+                error = json.loads(detail).get("error", {})
+                message = error.get("message") or detail[:400]
+                code = error.get("code") or error.get("type") or ""
+            except (ValueError, AttributeError):
+                message, code = detail[:400] or str(exc), ""
+            raise RuntimeError(
+                f"OpenRouter request_model={request_model} failed (HTTP {exc.code}, {code}): {message}"
+            ) from exc
+        except urllib.error.URLError as exc:
+            if model_index == 0 and len(request_models) > 1:
+                # DNS/connectivity/temporary transport failures also get one
+                # router-level fallback attempt, without disabling OpenRouter.
+                continue
+            raise RuntimeError(f"OpenRouter request_model={request_model} network error: {exc.reason}") from exc
+    if payload is None:
+        raise RuntimeError("OpenRouter fallback routing ended without a response")
 
     choices = payload.get("choices") or []
     if not choices:
         raise RuntimeError("OpenRouter returned no response choices: " + str(payload.get("error") or payload)[:500])
-    raw = (choices[0].get("message") or {}).get("content")
+    choice = choices[0]
+    message = choice.get("message") or {}
+    finish_reason = choice.get("finish_reason") or choice.get("stop_reason") or "unknown"
+    usage = payload.get("usage") or {}
+    if finish_reason == "length":
+        raise RuntimeError(
+            "OpenRouter output truncated (finish_reason=length; usage="
+            + json.dumps(usage, sort_keys=True)[:400]
+            + "; reasoning_present="
+            + str(bool(message.get("reasoning") or message.get("reasoning_content"))) + ")"
+        )
+    raw = message.get("content")
     if isinstance(raw, list):
         raw = "".join(part.get("text", "") for part in raw if isinstance(part, dict))
     if not isinstance(raw, str) or not raw.strip():
@@ -161,6 +244,7 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
             raise RuntimeError("OpenRouter returned invalid JSON") from exc
     if not isinstance(result, dict):
         raise RuntimeError("OpenRouter JSON response must be an object")
+    _validate_required_schema_fields(result, schema)
     # JSON-schema-compatible models occasionally serialize numeric confidence
     # as a numeric string. Normalize only lossless numeric strings; validation
     # still rejects non-numeric values and values outside [0, 1].
@@ -174,7 +258,7 @@ def _generate_openrouter_json(prompt, image_bytes, schema, api_key, model, timeo
                 item["confidence"] = float(value.strip())
             except ValueError:
                 pass
-    result["_routed_model"] = payload.get("model", model)
+    result["_routed_model"] = payload.get("model", routed_model)
     return result
 
 
@@ -184,7 +268,7 @@ def generate_json_with_fallback(
     openrouter_model=None, timeout=60,
 ):
     """Use configured providers in Gemini-first order; callers can select OpenRouter-only by omitting Gemini credentials."""
-    global _TOTAL_REQUESTS, _OPENROUTER_REQUESTS
+    global _TOTAL_REQUESTS, _OPENROUTER_REQUESTS, _CACHE_HITS, _CACHE_MISSES
     openrouter_model = (
         openrouter_model
         or os.environ.get("OPENROUTER_VISION_MODEL", _OPENROUTER_MODEL_DEFAULT)
@@ -201,6 +285,9 @@ def generate_json_with_fallback(
 
     errors = []
     for provider, model in providers:
+        if provider == "gemini" and (provider, model) in _DISABLED_MODELS:
+            errors.append(f"Gemini model {model}: disabled after daily quota exhaustion")
+            continue
         if provider in _DISABLED_PROVIDERS:
             errors.append(f"{provider}: disabled after quota/rate-limit response")
             continue
@@ -210,9 +297,11 @@ def generate_json_with_fallback(
         bypass_cache = os.environ.get("VISION_CACHE_BYPASS", "").strip().lower() in ("1", "true", "yes")
         cached = None if bypass_cache else _cache_get(key)
         if cached is not None:
+            _CACHE_HITS += 1
             cached.setdefault("_vision_provider", provider)
             cached.setdefault("_vision_model", model)
             return cached
+        _CACHE_MISSES += 1
 
         if _TOTAL_REQUESTS >= _TOTAL_BUDGET:
             errors.append(
@@ -235,6 +324,8 @@ def generate_json_with_fallback(
                 )
                 used = request_usage()["requests"] - before
                 _TOTAL_REQUESTS += max(0, used)
+                if used:
+                    _GEMINI_MODEL_REQUESTS[model] = _GEMINI_MODEL_REQUESTS.get(model, 0) + used
                 result["_vision_provider"] = "gemini"
                 result["_vision_model"] = gemini_model
                 _cache_put(key, result)
@@ -242,13 +333,14 @@ def generate_json_with_fallback(
             except Exception as exc:
                 used = request_usage()["requests"] - before
                 _TOTAL_REQUESTS += max(0, used)
+                if used:
+                    _GEMINI_MODEL_REQUESTS[model] = _GEMINI_MODEL_REQUESTS.get(model, 0) + used
                 errors.append("Gemini: " + str(exc)[:500])
                 message = str(exc).upper()
-                if any(token in message for token in (
-                    "429", "RESOURCE_EXHAUSTED", "QUOTA", "RATE LIMIT",
-                    "GEMINI_BUDGET_EXHAUSTED",
-                )):
-                    _DISABLED_PROVIDERS.add("gemini")
+                # Temporary or ambiguous 429s must not permanently disable Gemini.
+                if "GEMINI_QUOTA_EXHAUSTED" in message or "GEMINI_BUDGET_EXHAUSTED" in message:
+                    # Disable only the exact model that exhausted its quota.
+                    _DISABLED_MODELS.add(("gemini", model))
         else:
             _TOTAL_REQUESTS += 1
             _OPENROUTER_REQUESTS += 1

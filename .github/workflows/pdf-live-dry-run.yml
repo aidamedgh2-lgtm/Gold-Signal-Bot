@@ -1,25 +1,28 @@
 name: PDF strategy current-market dry run
 
 on:
-  # Manual only: automatic runs consumed Gemini/Twelve Data quota on every
-  # code push and competed with the historical replay.
+  # Manual only: avoid consuming provider quota on every code push.
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
+# Serialize live runs so they cannot overwrite each other's state file.
 concurrency:
-  group: pdf-live-dry-run
-  cancel-in-progress: true
+  group: pdf-live-dry-run-test-branch
+  cancel-in-progress: false
 
 jobs:
   dry-run:
+    if: github.ref == 'refs/heads/test/m15-vision-replay-validation'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: test/m15-vision-replay-validation
+          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: true
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -42,12 +45,35 @@ jobs:
           VISION_MAX_TOTAL_REQUESTS: "280"
           GOLD_TICK_SIZE: ${{ vars.GOLD_TICK_SIZE }}
           GOLD_SYMBOL: XAU/USD
+          ENABLE_TELEGRAM_ALERTS: ${{ vars.ENABLE_TELEGRAM_ALERTS || 'false' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python pdf_live_dry_run.py
+      - name: Commit and push updated live zone state
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -f pdf_live_state.json ]; then
+            git add pdf_live_state.json
+            if ! git diff --cached --quiet; then
+              git commit -m "Persist PDF live signal state [skip ci]"
+              git push origin HEAD:test/m15-vision-replay-validation
+            else
+              echo "pdf_live_state.json is unchanged; nothing to commit."
+            fi
+          else
+            echo "pdf_live_state.json was not created; nothing to persist."
+          fi
       - name: Upload dry-run evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: pdf-live-dry-run
-          path: pdf_live_dry_run/
+          path: |
+            pdf_live_dry_run/
+            pdf_live_state.json
           if-no-files-found: warn
           retention-days: 30

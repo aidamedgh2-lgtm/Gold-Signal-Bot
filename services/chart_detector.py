@@ -142,9 +142,35 @@ def validate_zone_result(payload, bars, calibration=None):
     for item in payload["zones"]:
         if not isinstance(item, dict):
             raise ValueError("Each zone must be an object")
-        direction, departure = item.get("direction"), item.get("departure")
-        if direction not in DIRECTIONS or departure not in DEPARTURES:
-            raise ValueError("Invalid direction or departure label")
+        raw_direction = item.get("direction")
+        raw_departure = item.get("departure")
+        raw_approach = item.get("approach", "uncertain")
+        approach_evidence = item.get("approach_evidence", "")
+        provider = payload.get("_vision_provider", "unknown")
+        # Normalize case only. Do not trim, alias, translate, or infer labels.
+        direction = raw_direction.upper() if isinstance(raw_direction, str) else raw_direction
+        departure = raw_departure.lower() if isinstance(raw_departure, str) else raw_departure
+        invalid = []
+        if not isinstance(direction, str) or direction not in DIRECTIONS:
+            invalid.append(("direction", raw_direction))
+        if not isinstance(departure, str) or departure not in DEPARTURES:
+            invalid.append(("departure", raw_departure))
+        if not isinstance(raw_approach, str) or raw_approach not in ("fast", "diagonal", "sideways", "uncertain"):
+            invalid.append(("approach", raw_approach))
+        if not isinstance(approach_evidence, str):
+            invalid.append(("approach_evidence", approach_evidence))
+        # A classification without criterion-specific evidence is unknown.
+        if raw_approach != "uncertain" and not approach_evidence.strip():
+            raw_approach = "uncertain"
+        if invalid:
+            details = "; ".join(
+                f"{name}={value!r} (type={type(value).__name__})"
+                for name, value in invalid
+            )
+            raise ValueError(
+                f"Invalid visual label(s) from provider {provider!r}: {details}; "
+                f"allowed direction={sorted(DIRECTIONS)}, departure={sorted(DEPARTURES)}"
+            )
         if departure in ("sideways", "uncertain"):
             continue
         if calibration is None:
@@ -167,16 +193,19 @@ def validate_zone_result(payload, bars, calibration=None):
             "origin_end_index": mapped["origin_end_index"],
             "reference_candle_time": reference_candle["time"],
             "reference_candle_range": reference_range,
-            "departure": departure, "confidence": float(confidence),
+            "departure": departure, "approach": raw_approach,
+            "approach_evidence": approach_evidence[:300],
+            "confidence": float(confidence),
             "evidence": evidence[:500], "boundary_status": "clear",
             "boundary_method": "calibrated_visual_base_rectangle",
-            "vision_provider": payload.get("_vision_provider", "unknown"),
+            "vision_provider": provider,
             "fallback_reason": payload.get("_fallback_reason", ""),
         })
     return accepted
 
 def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-lite",
-                        openrouter_api_key=None, openrouter_model=None):
+                        openrouter_api_key=None, openrouter_model=None,
+                        include_approach=False):
     png, calibration = render_market_chart(bars, timeframe)
     vision_image = compose_pdf_reference(png)
     prompt = (
@@ -230,6 +259,19 @@ def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-l
         + _load_visual_examples() + "\\n\\n"
         "GOVERNING PDF STRATEGY REFERENCE:\\n" + _load_reference()
     )
+    if include_approach:
+        prompt += (
+            "\\n\\nSINGLE-MODE HISTORICAL APPROACH CLASSIFICATION: inspect only the "
+            "visible completed return path from the post-departure extreme toward the "
+            "first source-zone touch on this chart. Classify approach as fast, diagonal, "
+            "sideways, or uncertain. Fast means visibly steep and impulsive; diagonal "
+            "means sustained but gradual; sideways means choppy or non-directional. "
+            "If the first return is not complete, the path is not visible, or evidence "
+            "is ambiguous, return uncertain. Do not infer from ATR, candle size, or "
+            "unseen price action. This is the existing sixth PDF criterion, not a new "
+            "criterion or a numeric score. Include concise approach_evidence only when "
+            "the classification is supported; otherwise leave it empty."
+        )
     schema = {
         "type": "object", "properties": {"zones": {"type": "array", "items": {
             "type": "object", "properties": {
@@ -244,6 +286,16 @@ def detect_visual_zones(bars, timeframe, api_key=None, model="gemini-3.5-flash-l
             "additionalProperties": False
         }}}, "required": ["zones"], "additionalProperties": False
     }
+    if include_approach:
+        zone_properties = schema["properties"]["zones"]["items"]["properties"]
+        zone_properties["approach"] = {
+            "type": "string",
+            "enum": ["fast", "diagonal", "sideways", "uncertain"],
+        }
+        zone_properties["approach_evidence"] = {"type": "string"}
+        schema["properties"]["zones"]["items"]["required"].extend(
+            ["approach", "approach_evidence"]
+        )
     payload = generate_json_with_fallback(
         prompt, vision_image, schema,
         gemini_api_key=api_key, gemini_model=model,

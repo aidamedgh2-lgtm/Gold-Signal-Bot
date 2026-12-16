@@ -120,6 +120,21 @@ class GeminiClientTests(unittest.TestCase):
         self.assertEqual(mocked.call_count, 2)
         sleeper.assert_called_once_with(60.0)
 
+    def test_retries_ambiguous_429_with_bounded_backoff(self):
+        limited = urllib.error.HTTPError(
+            "https://generativelanguage.googleapis.com", 429, "Too Many Requests",
+            {}, io.BytesIO(b'{"error":{"status":"RESOURCE_EXHAUSTED","message":"Temporary quota limit"}}'),
+        )
+        success = {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]}
+        with patch("services.gemini_http.urllib.request.urlopen",
+                   side_effect=[limited, FakeResponse(success)]) as mocked, patch(
+                       "services.gemini_http.time.sleep"
+                   ) as sleeper:
+            result = generate_json("ambiguous 429", b"png", {"type":"object"}, "key", "model")
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(mocked.call_count, 2)
+        sleeper.assert_called_once_with(15.0)
+
     def test_daily_quota_429_is_not_retried(self):
         exhausted = urllib.error.HTTPError(
             "https://generativelanguage.googleapis.com", 429, "Too Many Requests",
@@ -130,6 +145,17 @@ class GeminiClientTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "HTTP 429"):
                 generate_json("daily quota", b"png", {"type":"object"}, "key", "model")
         self.assertEqual(mocked.call_count, 1)
+
+    def test_shared_gemini_budget_of_250_blocks_last_resort_model_before_request(self):
+        with patch("services.gemini_http._REQUEST_COUNT", 250), \
+             patch("services.gemini_http._REQUEST_BUDGET", 250), \
+             patch("services.gemini_http.urllib.request.urlopen") as mocked:
+            with self.assertRaisesRegex(RuntimeError, "GEMINI_BUDGET_EXHAUSTED.*250 of 250"):
+                generate_json(
+                    "last resort review", b"chart", {"type": "object"},
+                    "same-gemini-key", "gemini-3.8-flash",
+                )
+        mocked.assert_not_called()
 
     def test_missing_key_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "GEMINI_API_KEY"):
@@ -147,6 +173,17 @@ class GeminiClientTests(unittest.TestCase):
                    return_value=FakeResponse(response)):
             with self.assertRaisesRegex(RuntimeError, "invalid JSON"):
                 generate_json("prompt", b"image", {"type": "object"}, "key", "model")
+
+    def test_retries_read_timeout_then_succeeds(self):
+        success = {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]}
+        with patch(
+            "services.gemini_http.urllib.request.urlopen",
+            side_effect=[TimeoutError("read timed out"), FakeResponse(success)],
+        ) as mocked, patch("services.gemini_http.time.sleep") as sleeper:
+            result = generate_json("timeout retry", b"png", {"type": "object"}, "key", "model")
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(mocked.call_count, 2)
+        sleeper.assert_called_once_with(1)
 
     def test_retries_transient_503_but_does_not_retry_quota_errors(self):
         unavailable = urllib.error.HTTPError(

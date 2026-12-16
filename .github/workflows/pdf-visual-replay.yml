@@ -2,23 +2,43 @@ name: PDF strategy visual historical replay
 
 on:
   push:
-    branches:
-      - validation/golden-case-baseline
-      - ai-comprehension-check
+    branches: [repair/pdf-visual-replay-v2]
+  pull_request:
+    branches: [repair/pdf-visual-replay-v2]
   workflow_dispatch:
     inputs:
-      replay_days:
-        description: "Twelve Data lookback window"
+      run_mode:
+        description: "Run a one-image OpenRouter connection test first, or the historical replay"
         required: true
-        default: "30"
+        default: "smoke"
+        type: choice
+        options: ["smoke", "historical"]
+      replay_days:
+        description: "Chronological replay window"
+        required: true
+        default: "60"
         type: choice
         options: ["7", "14", "30", "60", "90"]
       replay_snapshots:
-        description: "Chronological checkpoints"
+        description: "Chronological checkpoints (2 is the controlled default; increase only after quota and cache are verified)"
         required: true
-        default: "6"
+        default: "2"
         type: choice
         options: ["2", "4", "6", "8", "10", "12"]
+      target_policy:
+        description: "Target rule matching the PDF's opposing-zone destination"
+        required: true
+        default: "first_reached_opposing_zone"
+        type: choice
+        options: ["unresolved", "first_reached_opposing_zone"]
+      gold_tick_size:
+        description: "Verified XAU/USD quote tick size; leave blank to block trade planning"
+        required: false
+        type: string
+      cost_per_side:
+        description: "Verified adverse transaction cost per side in XAU/USD price units; leave blank to block net simulation"
+        required: false
+        type: string
 
 concurrency:
   group: pdf-visual-replay-${{ github.ref }}
@@ -30,33 +50,69 @@ permissions:
 jobs:
   visual-replay:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out exact workflow commit
+        uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
-      - uses: actions/setup-python@v5
+          ref: ${{ github.sha }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Restore persistent vision cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/gemini-vision
+          key: vision-cache-v3-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            vision-cache-v3-${{ github.ref_name }}-
       - name: Run unit and regression tests
         run: python -m unittest discover -s tests -v
+      - name: Run one-image OpenRouter smoke test
+        if: github.event_name == 'workflow_dispatch' && inputs.run_mode == 'smoke'
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OPENROUTER_VISION_MODEL: openrouter/free
+          OPENROUTER_MAX_REQUESTS: "1"
+          VISION_MAX_TOTAL_REQUESTS: "1"
+          GEMINI_CACHE_DIR: .cache/gemini-vision
+        run: python -m scripts.openrouter_smoke_test
       - name: Run chronological visual replay
+        if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.run_mode == 'historical'
         env:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GEMINI_VISION_MODEL: gemini-3.5-flash-lite
-          GEMINI_VISION_REVIEW_MODEL: ${{ vars.GEMINI_VISION_REVIEW_MODEL || 'gemini-3.5-flash-lite' }}
           OPENROUTER_VISION_MODEL: openrouter/free
-          REPLAY_DAYS: ${{ inputs.replay_days || '30' }}
-          REPLAY_SNAPSHOTS: ${{ inputs.replay_snapshots || '6' }}
+          GEMINI_CACHE_DIR: .cache/gemini-vision
+          GEMINI_MAX_REQUESTS: "250"
+          OPENROUTER_MAX_REQUESTS: "30"
+          VISION_MAX_TOTAL_REQUESTS: "280"
+          MTF_TOLERANCE_ALPHA: "0.0"
+          MTF_TOLERANCE_METHOD: "mean"
+          REPLAY_DAYS: ${{ inputs.replay_days || '60' }}
+          REPLAY_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.replay_snapshots || '2' }}
+          PDF_TARGET_POLICY: ${{ inputs.target_policy || 'first_reached_opposing_zone' }}
+          GOLD_TICK_SIZE: ${{ inputs.gold_tick_size || '' }}
+          PDF_COST_PER_SIDE: ${{ inputs.cost_per_side || '' }}
         run: python -m backtest.visual_replay
+      - name: Save vision cache even after replay failure
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/gemini-vision
+          key: vision-cache-v3-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload replay evidence
+        if: always() && (github.event_name == 'push' || github.event_name == 'pull_request' || inputs.run_mode == 'historical')
         uses: actions/upload-artifact@v4
         with:
           name: pdf-strategy-visual-replay
           path: visual_replay_results/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30

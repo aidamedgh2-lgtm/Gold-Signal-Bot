@@ -624,7 +624,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
         self.assertEqual(h4["evaluation"]["order_type"], "BUY_LIMIT")
         self.assertEqual(h4["simulation"]["status"], "NO_FORWARD_DATA")
 
-    def test_agreed_unresolved_departure_zone_is_valid_opposing_target(self):
+    def test_unresolved_departure_candidate_is_not_a_standard_mode_target(self):
         source = [dict(self.records[0]), dict(self.records[1])]
         prior_target = dict(self.records[2])
         prior_target["checkpoint"] = 1
@@ -642,7 +642,8 @@ class PdfReplayExecutionTests(unittest.TestCase):
             historical_candidate_records=[prior_target],
         )
         h4 = next(row for row in outcomes if row["timeframe"] == "H4")
-        self.assertEqual(h4["target_origin"], prior_target["origin_start"])
+        self.assertIsNone(h4["target_origin"])
+        self.assertEqual(h4["evaluation"]["reason"], "prior_opposing_destination_missing")
 
 
     def test_target_diagnostics_explain_candidate_acceptance_and_rejections(self):
@@ -664,7 +665,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
             {"tf": "H1", "direction": "SUPPLY", "low": 120, "high": 121,
              "origin_start": "2025-12-31 00:00:00", "status": "VISUAL_REVIEW_AGREED"},
             {"tf": "H1", "direction": "SUPPLY", "low": 103, "high": 104,
-             "origin_start": "2025-12-31 00:00:00", "status": "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED"},
+             "origin_start": "2025-12-31 00:00:00", "status": "VISUAL_REVIEW_AGREED"},
         ]
         execution_bars = [
             {"time": "2026-01-01 04:00:00", "low": 102, "high": 103},
@@ -698,7 +699,9 @@ class PdfReplayExecutionTests(unittest.TestCase):
         no_departure = [{"time": "2026-01-01 04:00:00", "low": 100.2, "high": 100.8}]
         diagnostics = []
         self.assertIsNone(_target_for(
-            demand, [], no_departure, {}, "2026-01-01 10:00:00",
+            demand, [], no_departure,
+            {"H4": [{"time": "2026-01-01 00:00:00", "low": 100, "high": 101}]},
+            "2026-01-01 10:00:00",
             "first_reached_opposing_zone", diagnostics=diagnostics,
         ))
         self.assertEqual(diagnostics[-1]["reason"], "source_zone_not_departed")
@@ -715,7 +718,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
     def test_target_search_parses_each_execution_timestamp_once(self):
         from datetime import datetime, timedelta
         from unittest.mock import patch
-        from backtest import pdf_replay_execution as module
+        from services import pdf_target_selection as module
         start = datetime(2026, 1, 1, 0, 0)
         execution_bars = []
         for index in range(6000):
@@ -732,11 +735,11 @@ class PdfReplayExecutionTests(unittest.TestCase):
         } for _ in range(51)]
         zone = {
             "tf": "M15", "direction": "DEMAND", "low": 100.0,
-            "high": 101.0, "origin_start": "2025-12-31 23:45:00",
+            "high": 101.0, "origin_start": "2026-01-01 00:00:00",
         }
         real_utc = module._utc
-        with patch("backtest.pdf_replay_execution._utc", wraps=real_utc) as utc_spy:
-            selected = module._target_for(
+        with patch("services.pdf_target_selection._utc", wraps=real_utc) as utc_spy:
+            selected = _target_for(
                 zone, candidates, execution_bars, {},
                 execution_bars[-1]["time"], "first_reached_opposing_zone",
             )

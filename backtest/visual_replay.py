@@ -1003,6 +1003,7 @@ def main():
                 mtf_tolerance_alpha=MTF_TOLERANCE_ALPHA,
                 mtf_tolerance_method=MTF_TOLERANCE_METHOD,
                 require_m15_for_all_setups=require_m15_for_all_setups,
+                allow_single_model_targets=not require_independent_review,
                 historical_candidate_records=historical_candidates_for_checkpoint(
                     records, checkpoint_index
                 ),

@@ -15,59 +15,24 @@ from strategy_fidelity import timeframe_candle_close
 from datetime import datetime, timezone
 
 
-def _utc(value: str) -> datetime:
-    stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    if stamp.tzinfo is None:
-        stamp = stamp.replace(tzinfo=timezone.utc)
-    return stamp.astimezone(timezone.utc)
-
-
-def _touches(bar: Mapping, zone: Mapping) -> bool:
-    return float(bar["low"]) <= float(zone["high"]) and float(bar["high"]) >= float(zone["low"])
-
-
 def deduplicate_zone_candidates(candidates: Sequence[Mapping]) -> list[Mapping]:
-    """Collapse repeated observations of one source zone without merging distinct zones.
+    """Remove exact repeated observations across checkpoints; never merge zone bounds.
 
-    Same timeframe/direction/origin is one zone even when visual bounds drift
-    between checkpoints. Across timeframes, overlapping bounds from the same
-    origin and direction are one price zone. The merged envelope preserves the
-    nearest conservative proximal edge.
+    Different timeframes, origins, or price bounds remain separate candidates.
+    This prevents checkpoint de-duplication from manufacturing a wider target.
     """
     unique = []
+    seen = set()
     for candidate in candidates:
-        origin = candidate.get("origin_start")
-        direction = candidate.get("direction")
-        tf = candidate.get("tf")
-        low, high = float(candidate["low"]), float(candidate["high"])
-        match_index = None
-        if origin and direction:
-            for index, existing in enumerate(unique):
-                if existing.get("origin_start") != origin or existing.get("direction") != direction:
-                    continue
-                same_timeframe_origin = existing.get("tf") == tf
-                overlaps_same_origin = (
-                    low <= float(existing["high"])
-                    and high >= float(existing["low"])
-                )
-                if same_timeframe_origin or overlaps_same_origin:
-                    match_index = index
-                    break
-        if match_index is None:
-            unique.append(candidate)
+        key = (
+            candidate.get("tf"), candidate.get("direction"),
+            candidate.get("origin_start"), candidate.get("origin_end"),
+            float(candidate["low"]), float(candidate["high"]),
+        )
+        if key in seen:
             continue
-        merged = dict(unique[match_index])
-        merged["low"] = min(float(merged["low"]), low)
-        merged["high"] = max(float(merged["high"]), high)
-        candidate_close = candidate.get("origin_end_close")
-        existing_close = merged.get("origin_end_close")
-        if candidate_close and (
-            not existing_close or _utc(candidate_close) > _utc(existing_close)
-        ):
-            merged["origin_end_close"] = candidate_close
-            if candidate.get("origin_end"):
-                merged["origin_end"] = candidate["origin_end"]
-        unique[match_index] = merged
+        seen.add(key)
+        unique.append(candidate)
     return unique
 
 
@@ -75,194 +40,29 @@ def _target_for(zone: Mapping, candidates: Sequence[Mapping],
                 execution_bars: Sequence[Mapping],
                 closed_bars_by_tf: Mapping[str, Sequence[Mapping]],
                 checkpoint_time: str, policy: str,
-                diagnostics: list[dict] | None = None) -> Mapping | None:
-    """Select the first evidenced opposing target; optionally explain every decision."""
-    def record(event: str, **details) -> None:
-        if diagnostics is not None:
-            diagnostics.append({"event": event, **details})
-
+                diagnostics: list[dict] | None = None,
+                allow_single_model: bool = False) -> Mapping | None:
+    """Compatibility wrapper around the one shared live/replay target selector."""
     if policy != "first_reached_opposing_zone":
-        record("target_search_skipped", reason="target_policy_not_enabled", policy=policy)
+        if diagnostics is not None:
+            diagnostics.append({
+                "event": "target_search_skipped",
+                "reason": "target_policy_not_enabled",
+                "policy": policy,
+            })
         return None
-    origin_time = str(zone.get("origin_end") or zone["origin_start"])
-    origin_close = str(zone.get("origin_end_close") or
-                       timeframe_candle_close(origin_time, str(zone.get("tf", "M15"))))
-    origin_dt = _utc(origin_close)
-    checkpoint_dt = _utc(checkpoint_time)
-    # Parse each execution candle timestamp once and reuse it for all tests.
-    execution_entries = [(bar, _utc(bar["time"])) for bar in execution_bars]
-    # Use closed M15 candles to resolve the actual first return within a
-    # higher-timeframe candle; excluding an entire H4/H1 candle loses valid
-    # path order, while using future M15 candles would create look-ahead.
-    path_bars = [bar for bar, stamp_dt in execution_entries
-                 if stamp_dt >= origin_dt and stamp_dt <= checkpoint_dt]
-    departure_end_index = next(
-        (i for i, bar in enumerate(path_bars) if not _touches(bar, zone)),
-        None,
+    from services.pdf_target_selection import choose_prior_opposing_destination
+
+    path_by_tf = dict(closed_bars_by_tf)
+    path_by_tf["M15"] = execution_bars
+    return choose_prior_opposing_destination(
+        zone,
+        candidates,
+        path_by_tf,
+        checkpoint_time=checkpoint_time,
+        allow_single_model=allow_single_model,
+        diagnostics=diagnostics,
     )
-    if departure_end_index is None:
-        record("target_search_blocked", reason="source_zone_not_departed",
-               source_direction=zone.get("direction"), checkpoint_time=checkpoint_time)
-        return None
-    return_index = next(
-        (i for i in range(departure_end_index + 1, len(path_bars))
-         if _touches(path_bars[i], zone)),
-        len(path_bars),
-    )
-    first_return = path_bars[return_index] if return_index < len(path_bars) else None
-    # Only candles in the original impulse are eligible: begin with the first
-    # fully departed candle and stop before the first source-zone return.
-    # Excluding the whole return candle avoids inventing intrabar OHLC order.
-    departure_dt = _utc(str(path_bars[departure_end_index]["time"]))
-    return_dt = _utc(str(first_return["time"])) if first_return else checkpoint_dt
-    impulse_entries = [
-        (bar, stamp_dt) for bar, stamp_dt in execution_entries
-        if stamp_dt >= departure_dt and stamp_dt < return_dt
-    ]
-    return_time = str(first_return["time"]) if first_return else str(checkpoint_time)
-    record("source_path_resolved", departure_time=str(path_bars[departure_end_index]["time"]),
-           first_return_time=first_return.get("time") if first_return else None,
-           effective_return_boundary=return_time)
-
-    opposite = "SUPPLY" if zone["direction"] == "DEMAND" else "DEMAND"
-    possible = []
-    for candidate_index, candidate in enumerate(candidates):
-        identity = {
-            "candidate_index": candidate_index,
-            "origin_start": candidate.get("origin_start"),
-            "timeframe": candidate.get("tf"),
-            "direction": candidate.get("direction"),
-            "status": candidate.get("status"),
-        }
-        accepted_statuses = ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED", "SINGLE_MODEL_HISTORICAL_ACCEPTED")
-        if candidate.get("status") not in accepted_statuses:
-            record("candidate_rejected", reason="status_not_accepted", **identity)
-            continue
-        if candidate.get("direction") != opposite:
-            record("candidate_rejected", reason="not_opposing_direction",
-                   expected_direction=opposite, **identity)
-            continue
-        created_open = str(candidate.get("origin_end") or candidate.get("origin_start", ""))
-        if not created_open:
-            record("candidate_rejected", reason="missing_origin_time", **identity)
-            continue
-        created_close = str(candidate.get("origin_end_close") or
-                            timeframe_candle_close(created_open, str(candidate.get("tf", zone.get("tf", "M15")))))
-        created_close_dt = _utc(created_close)
-        if created_close_dt > checkpoint_dt:
-            record("candidate_rejected", reason="created_after_checkpoint",
-                   created_close=created_close, **identity)
-            continue
-        if zone["direction"] == "DEMAND":
-            if float(candidate["low"]) <= float(zone["high"]):
-                record("candidate_rejected", reason="not_beyond_source_zone",
-                       **identity)
-                continue
-        else:
-            if float(candidate["high"]) >= float(zone["low"]):
-                record("candidate_rejected", reason="not_beyond_source_zone",
-                       **identity)
-                continue
-        # The opposing zone must have been reached by price before this
-        # checkpoint; otherwise it is not a previously reached destination.
-        reached_times = [
-            str(bar["time"]) for bar, stamp_dt in impulse_entries
-            if stamp_dt >= created_close_dt
-            and _touches(bar, candidate)
-        ]
-        if reached_times:
-            first_reached_time = min(reached_times)
-            possible.append((first_reached_time, candidate))
-            record("candidate_accepted", reason="reached_before_source_return",
-                   first_reached_time=first_reached_time, **identity)
-        else:
-            record("candidate_rejected", reason="not_reached_before_source_return",
-                   source_return_time=first_return.get("time") if first_return else None,
-                   **identity)
-
-    # Merge only candidates that independently passed every target eligibility
-    # check and were actually reached. An unreached/ineligible observation must
-    # never widen a valid target zone.
-    deduplicated_possible = []
-    for touched_at, candidate in possible:
-        match_index = None
-        for index, (existing_time, existing) in enumerate(deduplicated_possible):
-            same_origin = (
-                candidate.get("origin_start")
-                and candidate.get("origin_start") == existing.get("origin_start")
-                and candidate.get("direction") == existing.get("direction")
-            )
-            same_timeframe_origin = same_origin and candidate.get("tf") == existing.get("tf")
-            overlaps_same_origin = same_origin and (
-                float(candidate["low"]) <= float(existing["high"])
-                and float(candidate["high"]) >= float(existing["low"])
-            )
-            if same_timeframe_origin or overlaps_same_origin:
-                match_index = index
-                break
-        if match_index is None:
-            deduplicated_possible.append((touched_at, candidate))
-            continue
-        existing_time, existing = deduplicated_possible[match_index]
-        merged = dict(existing)
-        merged["low"] = min(float(existing["low"]), float(candidate["low"]))
-        merged["high"] = max(float(existing["high"]), float(candidate["high"]))
-        candidate_close = candidate.get("origin_end_close")
-        existing_close = merged.get("origin_end_close")
-        if candidate_close and (
-            not existing_close or _utc(candidate_close) > _utc(existing_close)
-        ):
-            merged["origin_end_close"] = candidate_close
-            if candidate.get("origin_end"):
-                merged["origin_end"] = candidate["origin_end"]
-        deduplicated_possible[match_index] = (min(existing_time, touched_at), merged)
-    possible = deduplicated_possible
-    if not possible:
-        record("target_search_empty", reason="no_eligible_reached_candidate")
-        return None
-    # Reject ambiguous same-candle touches: OHLC cannot establish their order.
-    by_touch = {}
-    for touched_at, candidate in possible:
-        by_touch.setdefault(touched_at, []).append(candidate)
-    for same_bar in by_touch.values():
-        bounds = {(float(item["low"]), float(item["high"])) for item in same_bar}
-        if len(bounds) > 1:
-            record("target_search_blocked", reason="ambiguous_same_candle_touches",
-                   candidate_count=len(same_bar), touch_time=next(
-                       (time for time, items in by_touch.items() if items is same_bar), None))
-            return None
-
-    # Target 1 is the first opposing zone actually reached by price. Preserve
-    # that zone as the primary object for reporting/backward compatibility.
-    # The complete evidenced ladder is separately price-ordered; the planner
-    # uses its farthest level as the final destination and intermediate levels
-    # as milestones for the agreed stop-to-entry management.
-    first_touched_time = min(touched_at for touched_at, _ in possible)
-    first_touched = next(item for touched_at, item in possible if touched_at == first_touched_time)
-    unique_by_bounds = {
-        (float(item["low"]), float(item["high"])): item for _, item in possible
-    }
-    if zone["direction"] == "DEMAND":
-        ordered = sorted(unique_by_bounds.values(), key=lambda item: float(item["low"]))
-    else:
-        ordered = sorted(unique_by_bounds.values(), key=lambda item: float(item["high"]), reverse=True)
-    record("target_selected", reason="first_reached_opposing_zone",
-           first_reached_time=first_touched_time,
-           selected_origin_start=first_touched.get("origin_start"),
-           target_count=len(ordered))
-    if len(ordered) == 1:
-        # Keep object identity and the original candidate shape when no ladder
-        # exists; one evidenced destination is not a staged trade.
-        return first_touched
-    destination = dict(first_touched)
-    destination["target_levels"] = ordered
-    destination["target_evidence"] = {
-        "policy": "first_reached_opposing_zone_then_farthest_evidenced_destination",
-        "first_target_origin": first_touched.get("origin_start"),
-        "count": len(ordered),
-        "all_reached_before_checkpoint": True,
-    }
-    return destination
 
 
 def _atr14(bars: Sequence[Mapping], end_time: str) -> float | None:
@@ -290,7 +90,8 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
                                historical_candidate_records: Sequence[Mapping] | None = None,
                                mtf_tolerance_alpha: float = 0.0,
                                mtf_tolerance_method: str = "mean",
-                               require_m15_for_all_setups: bool = False) -> list[dict]:
+                               require_m15_for_all_setups: bool = False,
+                               allow_single_model_targets: bool = False) -> list[dict]:
     """Score each agreed candidate and simulate PDF-qualified score 7-10 setups.
 
     closed_bars_by_tf must contain only candles closed by checkpoint_time.
@@ -302,9 +103,12 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
         if not (stop_buffer_min > 0 and stop_buffer_min == stop_buffer_min and abs(stop_buffer_min) != float("inf")):
             raise ValueError("stop_buffer_min must be finite and positive")
 
+    accepted_source_statuses = {"VISUAL_REVIEW_AGREED"}
+    if allow_single_model_targets:
+        accepted_source_statuses.update({"GEMINI_SINGLE_PROVIDER_ACCEPTED", "SINGLE_MODEL_HISTORICAL_ACCEPTED"})
     candidates_by_tf: dict[str, list[Mapping]] = {}
     for row in records:
-        if row.get("status") in ("VISUAL_REVIEW_AGREED", "VISUAL_REVIEW_AGREED_DEPARTURE_UNRESOLVED", "GEMINI_SINGLE_PROVIDER_ACCEPTED", "SINGLE_MODEL_HISTORICAL_ACCEPTED") and row.get("direction") in ("DEMAND", "SUPPLY"):
+        if row.get("status") in accepted_source_statuses and row.get("direction") in ("DEMAND", "SUPPLY"):
             candidates_by_tf.setdefault(str(row["tf"]), []).append(row)
 
     current_candidates = [row for rows in candidates_by_tf.values() for row in rows]
@@ -342,7 +146,8 @@ def evaluate_replay_checkpoint(*, records: Sequence[Mapping],
         target_diagnostics: list[dict] = []
         target = _target_for(
             zone, target_candidates, historical_m15_bars, closed_bars_by_tf,
-            checkpoint_time, target_policy, diagnostics=target_diagnostics
+            checkpoint_time, target_policy, diagnostics=target_diagnostics,
+            allow_single_model=allow_single_model_targets,
         )
         # Preserve any already-closed confirmation as research evidence only.
         # Entries must be causal to this discovery checkpoint: find the first

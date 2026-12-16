@@ -16,22 +16,22 @@ from datetime import datetime, timezone
 
 
 def deduplicate_zone_candidates(candidates: Sequence[Mapping]) -> list[Mapping]:
-    """Remove exact repeated observations across checkpoints; never merge zone bounds.
+    """Keep the first observation of a zone across checkpoints without merging bounds.
 
-    Different timeframes, origins, or price bounds remain separate candidates.
-    This prevents checkpoint de-duplication from manufacturing a wider target.
+    Only an explicit checkpoint change for the same timeframe/direction/origin
+    is treated as a repeated observation. Distinct zones and same-checkpoint
+    candidates remain separate.
     """
     unique = []
-    seen = set()
+    first_checkpoint_by_zone = {}
     for candidate in candidates:
-        key = (
-            candidate.get("tf"), candidate.get("direction"),
-            candidate.get("origin_start"), candidate.get("origin_end"),
-            float(candidate["low"]), float(candidate["high"]),
-        )
-        if key in seen:
-            continue
-        seen.add(key)
+        checkpoint = candidate.get("checkpoint")
+        identity = (candidate.get("tf"), candidate.get("direction"), candidate.get("origin_start"))
+        if checkpoint is not None and identity in first_checkpoint_by_zone:
+            if first_checkpoint_by_zone[identity] != checkpoint:
+                continue
+        elif checkpoint is not None:
+            first_checkpoint_by_zone[identity] = checkpoint
         unique.append(candidate)
     return unique
 

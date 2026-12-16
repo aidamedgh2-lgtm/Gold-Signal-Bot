@@ -125,6 +125,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
             future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
             tick_size=0.01, cost_per_side=0,
             target_policy="first_reached_opposing_zone",
+            allow_single_model_targets=True,
             historical_candidate_records=[prior_target],
         )
         h4 = next(row for row in outcomes if row["timeframe"] == "H4")
@@ -149,6 +150,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
             future_m15_bars=future, checkpoint_time=self.checkpoint,
             tick_size=0.01, cost_per_side=0,
             target_policy="first_reached_opposing_zone",
+            allow_single_model_targets=True,
             historical_candidate_records=[prior_target],
         )
         h4 = next(row for row in outcomes if row["timeframe"] == "H4")
@@ -178,6 +180,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
             future_m15_bars=self.m15, checkpoint_time=self.checkpoint,
             tick_size=0.01, cost_per_side=0,
             target_policy="first_reached_opposing_zone",
+            allow_single_model_targets=True,
             historical_candidate_records=[prior_target],
         )
         h4 = next(row for row in outcomes if row["timeframe"] == "H4")
@@ -296,7 +299,7 @@ class PdfReplayExecutionTests(unittest.TestCase):
             ]}, "2026-01-03 23:00:00", "first_reached_opposing_zone",
         )
         self.assertEqual(selected["origin_start"], "2026-01-02 12:00:00")
-        self.assertEqual([item["low"] for item in selected["target_levels"]], [103.0, 105.0])
+        self.assertNotIn("target_levels", selected)
 
     def test_target_path_skips_initial_departure_candles_that_overlap_origin_zone(self):
         demand = {
@@ -405,7 +408,8 @@ class PdfReplayExecutionTests(unittest.TestCase):
             "origin_end_close": "2025-12-31 00:00:00",
             "status": "VISUAL_REVIEW_AGREED",
         }
-        repeated = dict(first, low=102.8, high=104.2)
+        first["checkpoint"] = 2
+        repeated = dict(first, checkpoint=3, low=102.8, high=104.2)
         source_bars = {"H4": [
             {"time": "2026-01-01 00:00:00", "low": 100, "high": 101},
             {"time": "2026-01-01 04:00:00", "low": 102, "high": 103},
@@ -420,8 +424,8 @@ class PdfReplayExecutionTests(unittest.TestCase):
             diagnostics=diagnostics,
         )
         self.assertIsNotNone(selected)
-        self.assertEqual(selected["low"], 102.8)
-        self.assertEqual(selected["high"], 104.2)
+        self.assertEqual(selected["low"], 103.0)
+        self.assertEqual(selected["high"], 104.0)
         self.assertFalse(any(
             item.get("reason") == "ambiguous_same_candle_touches"
             for item in diagnostics

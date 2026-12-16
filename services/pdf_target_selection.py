@@ -82,8 +82,23 @@ def choose_prior_opposing_destination(
     accepted_statuses = {"VISUAL_REVIEW_AGREED"}
     if allow_single_model:
         accepted_statuses.update({"GEMINI_SINGLE_PROVIDER_ACCEPTED", "SINGLE_MODEL_HISTORICAL_ACCEPTED"})
+    # Repeated observations of the same timeframe/origin across distinct
+    # checkpoints are one zone. Preserve the first observation verbatim;
+    # never merge its bounds with later observations.
+    filtered_candidates = []
+    first_checkpoint_by_zone = {}
+    for candidate in candidates:
+        checkpoint = candidate.get("checkpoint")
+        identity = (candidate.get("tf"), candidate.get("direction"), candidate.get("origin_start"))
+        if checkpoint is not None and identity in first_checkpoint_by_zone:
+            if first_checkpoint_by_zone[identity] != checkpoint:
+                continue
+        elif checkpoint is not None:
+            first_checkpoint_by_zone[identity] = checkpoint
+        filtered_candidates.append(candidate)
+
     reached: list[tuple[int, Mapping]] = []
-    for candidate_index, candidate in enumerate(candidates):
+    for candidate_index, candidate in enumerate(filtered_candidates):
         identity = {
             "candidate_index": candidate_index,
             "origin_start": candidate.get("origin_start"),

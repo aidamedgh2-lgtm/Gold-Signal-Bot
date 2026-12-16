@@ -133,8 +133,8 @@ class HistoricalTargetCoverageTests(unittest.TestCase):
         )
         self.assertEqual(len(selected), 1)
         self.assertEqual(selected[0]["checkpoint"], 2)
-        self.assertEqual(selected[0]["low"], 104.9)
-        self.assertEqual(selected[0]["high"], 106.1)
+        self.assertEqual(selected[0]["low"], 105.0)
+        self.assertEqual(selected[0]["high"], 106.0)
 
 
 class ReplayEvidenceAttachmentTests(unittest.TestCase):

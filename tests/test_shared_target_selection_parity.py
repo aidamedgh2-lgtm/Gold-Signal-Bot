@@ -39,12 +39,13 @@ class SharedTargetSelectionParityTests(unittest.TestCase):
         )
 
     def test_live_and_replay_choose_identical_first_reached_zone_not_farthest(self):
+        live_diagnostics = []
         live = choose_prior_opposing_destination(
             self.source, [self.first, self.later], self.history,
-            checkpoint_time="2026-01-01 02:00:00",
+            checkpoint_time="2026-01-01 02:00:00", diagnostics=live_diagnostics,
         )
         replay = self._replay([self.first, self.later])
-        self.assertIs(live, self.first)
+        self.assertIs(live, self.first, live_diagnostics)
         self.assertIs(replay, self.first)
         self.assertEqual(live, replay)
         self.assertNotIn("target_levels", replay)

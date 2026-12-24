@@ -1,0 +1,35 @@
+name: AI agreement feedback tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "services/ai_code_agreement.py"
+      - "services/ai_feedback_ledger.py"
+      - "backtest/visual_replay.py"
+      - "tests/test_ai_code_agreement.py"
+      - ".github/workflows/ai-agreement-feedback-tests.yml"
+  push:
+    branches: [validate/multicandle-zone-target-fix]
+    paths:
+      - "services/ai_code_agreement.py"
+      - "services/ai_feedback_ledger.py"
+      - "backtest/visual_replay.py"
+      - "tests/test_ai_code_agreement.py"
+      - ".github/workflows/ai-agreement-feedback-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile changed modules
+        run: python -m py_compile services/ai_code_agreement.py services/ai_feedback_ledger.py backtest/visual_replay.py
+      - name: Test agreement and feedback ledger
+        run: python -m unittest discover -s tests -p "test_ai_code_agreement.py" -v

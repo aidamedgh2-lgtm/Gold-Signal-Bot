@@ -1,0 +1,213 @@
+import unittest
+from unittest.mock import patch
+
+from services.pdf_visual_reference import REFERENCE_IMAGE, compose_pdf_reference
+from services.vision_review import (
+    validate_visual_result, load_strategy_reference, review_chart_with_vision,
+    render_candidate_chart, approach_window_start, approach_path_window,
+    assess_candidate,
+)
+
+
+class VisionReviewTests(unittest.TestCase):
+    def test_valid_result(self):
+        result = validate_visual_result({
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree", "confidence": 0.91,
+            "evidence": "Steep departure and impulsive return.",
+            "unknown_reason": "",
+        })
+        self.assertEqual(result["departure"], "sharp")
+        self.assertEqual(result["zone_readability"], "clear")
+        self.assertEqual(result["zone_boundary_agreement"], "agree")
+
+    def test_uncertain_visuals_are_preserved(self):
+        result = validate_visual_result({
+            "departure": "uncertain", "approach": "uncertain",
+            "zone_readability": "unclear", "zone_boundary_agreement": "uncertain", "confidence": 0.2,
+            "evidence": "Not enough context.",
+            "unknown_reason": "The chart crop omits the full return.",
+        })
+        self.assertEqual(result["departure"], "uncertain")
+        self.assertEqual(result["zone_readability"], "unclear")
+        self.assertEqual(result["zone_boundary_agreement"], "uncertain")
+
+    def test_invalid_labels_are_rejected(self):
+        with self.assertRaises(ValueError):
+            validate_visual_result({
+                "departure": "buy", "approach": "fast",
+                "zone_readability": "clear", "zone_boundary_agreement": "agree", "confidence": 0.9,
+                "evidence": "x", "unknown_reason": "",
+            })
+
+    def test_missing_zone_boundary_agreement_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "zone boundary agreement"):
+            validate_visual_result({
+                "departure": "sharp", "approach": "fast",
+                "zone_readability": "clear", "confidence": 0.9,
+                "evidence": "x", "unknown_reason": "",
+            })
+
+    def test_numeric_string_confidence_is_normalized(self):
+        result = validate_visual_result({
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree",
+            "confidence": "0.91", "evidence": "x", "unknown_reason": "",
+        })
+        self.assertEqual(result["confidence"], 0.91)
+
+    def test_invalid_confidence_is_rejected(self):
+        with self.assertRaises(ValueError):
+            validate_visual_result({
+                "departure": "sharp", "approach": "fast",
+                "zone_readability": "clear", "zone_boundary_agreement": "agree", "confidence": 1.5,
+                "evidence": "x", "unknown_reason": "",
+            })
+
+    def test_review_requires_an_explicit_candidate_zone(self):
+        with self.assertRaisesRegex(ValueError, "candidate zone"):
+            review_chart_with_vision(b"image", "test-key")
+
+    def test_candidate_chart_renders_the_complete_multi_candle_origin(self):
+        bars = [
+            {"time": f"2026-01-{i:02d} 00:00:00", "open": 100+i,
+             "high": 104+i, "low": 98+i, "close": 102+i}
+            for i in range(1, 25)
+        ]
+        zone = {
+            "created": bars[8]["time"],
+            "origin_start": bars[6]["time"],
+            "origin_end": bars[8]["time"],
+            "low": 104.0, "high": 111.0,
+            "tf": "H1", "direction": "DEMAND",
+        }
+        image = render_candidate_chart(bars, zone)
+        self.assertTrue(image.startswith(b"\x89PNG\r\n\x1a\n"))
+
+
+    def test_approach_window_isolates_last_pre_touch_extreme_to_first_return(self):
+        bars = [
+            {"time": f"2026-01-01 0{i}:00:00", "open": o, "high": h, "low": l, "close": c}
+            for i, (o, h, l, c) in enumerate([
+                (100, 101, 99, 100), (100, 103, 101.2, 102),
+                (102, 106, 104, 105), (105, 105.5, 103, 104),
+                (104, 104.5, 100.2, 100.8), (101, 102, 100, 101),
+            ])
+        ]
+        zone = {"low": 100.0, "high": 101.0, "direction": "DEMAND"}
+        self.assertEqual(approach_path_window(bars, zone, 0), (2, 4, "first_return"))
+
+    def test_approach_window_uses_low_extreme_for_supply(self):
+        bars = [
+            {"time": f"2026-01-01 0{i}:00:00", "open": o, "high": h, "low": l, "close": c}
+            for i, (o, h, l, c) in enumerate([
+                (110, 111, 109, 110), (110, 109, 107, 108),
+                (108, 108.5, 104, 105), (105, 107, 104.5, 106),
+                (106, 110.5, 109.5, 110),
+            ])
+        ]
+        zone = {"low": 110.0, "high": 111.0, "direction": "SUPPLY"}
+        self.assertEqual(approach_path_window(bars, zone, 0), (2, 4, "first_return"))
+
+    def test_approach_panel_starts_at_base_completion_not_fixed_tail(self):
+        self.assertEqual(approach_window_start(8, 180), 8)
+        self.assertEqual(approach_window_start(0, 180), 0)
+        self.assertEqual(approach_window_start(200, 180), 179)
+
+    @patch("services.vision_review.compose_pdf_reference", return_value=b"combined-reference")
+    @patch("services.vision_review.generate_json_with_fallback")
+    def test_review_prompt_does_not_collapse_zone_to_one_candle(self, generate, compose):
+        generate.return_value = {
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree", "confidence": 0.9,
+            "evidence": "Complete base is visible.",
+            "unknown_reason": "",
+        }
+        zone = {
+            "created": "2026-01-09 00:00:00",
+            "origin_start": "2026-01-07 00:00:00",
+            "origin_end": "2026-01-09 00:00:00",
+            "low": 104.0, "high": 111.0,
+            "tf": "H1", "direction": "DEMAND", "departure": "sharp",
+        }
+        review_chart_with_vision(b"chart", "test-key", zone=zone)
+        prompt = generate.call_args.args[0]
+        self.assertEqual(generate.call_args.args[1], b"combined-reference")
+        self.assertIn("PDF SOURCE EXAMPLES", prompt)
+        self.assertIn("CURRENT CANDIDATE CHART", prompt)
+        self.assertIn("multiple adjacent base candles", prompt)
+        self.assertIn("COMPLETE origin/base zone", prompt)
+        self.assertIn("independently inspect the visible base", prompt)
+        self.assertNotIn("single final candle immediately before", prompt)
+
+    @patch("services.vision_review.review_chart_with_vision")
+    def test_approach_cannot_be_scored_before_price_returns_to_zone(self, review):
+        review.return_value = {
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree", "confidence": 0.9,
+            "evidence": "The move toward the zone looks impulsive.",
+            "unknown_reason": "",
+        }
+        bars = [
+            {"time": f"2026-01-01 0{i}:00:00", "open": o,
+             "high": h, "low": l, "close": c}
+            for i, (o, h, l, c) in enumerate([
+                (100, 101, 99, 100), (101, 104, 101, 103),
+                (103, 108, 102, 107), (107, 107.5, 104, 105),
+                (105, 106, 103, 104),
+            ])
+        ]
+        zone = {
+            "created": bars[0]["time"], "origin_start": bars[0]["time"],
+            "origin_end": bars[0]["time"], "low": 99.0, "high": 100.0,
+            "tf": "H1", "direction": "DEMAND", "departure": "sharp",
+        }
+        result = assess_candidate(bars, zone)
+        self.assertEqual(result["approach"], "uncertain")
+        self.assertIn("not yet completed a return", result["unknown_reason"])
+
+    @patch("services.vision_review.compose_pdf_reference", return_value=b"combined-reference")
+    @patch("services.vision_review.generate_json_with_fallback")
+    def test_approach_prompt_uses_7_or_8_as_visual_reference_not_exact_gate(self, generate, compose):
+        generate.return_value = {
+            "departure": "sharp", "approach": "fast",
+            "zone_readability": "clear", "zone_boundary_agreement": "agree", "confidence": 0.9,
+            "evidence": "Steep impulsive return.",
+            "unknown_reason": "",
+        }
+        zone = {
+            "created": "2026-01-09 00:00:00",
+            "origin_start": "2026-01-07 00:00:00",
+            "origin_end": "2026-01-09 00:00:00",
+            "low": 104.0, "high": 111.0,
+            "tf": "H1", "direction": "DEMAND", "departure": "sharp",
+        }
+        review_chart_with_vision(b"chart", "test-key", zone=zone)
+        prompt = generate.call_args.args[0]
+        self.assertIn("not a strict geometric template", prompt)
+        self.assertIn("approach MUST be uncertain", prompt)
+
+    def test_original_pdf_visual_examples_are_composed_with_candidate(self):
+        self.assertTrue(REFERENCE_IMAGE.is_file())
+        chart = render_candidate_chart(
+            [{"time": f"2026-01-{i:02d} 00:00:00", "open": 100+i,
+              "high": 104+i, "low": 98+i, "close": 102+i}
+             for i in range(1, 25)],
+            {"created": "2026-01-09 00:00:00", "origin_start": "2026-01-07 00:00:00",
+             "origin_end": "2026-01-09 00:00:00", "low": 104, "high": 111,
+             "tf": "H1", "direction": "DEMAND"},
+        )
+        combined = compose_pdf_reference(chart)
+        self.assertEqual(combined[:8], bytes((137, 80, 78, 71, 13, 10, 26, 10)))
+        with __import__("PIL.Image", fromlist=["Image"]).open(__import__("io").BytesIO(combined)) as image:
+            self.assertGreater(image.height, 700)
+            self.assertGreaterEqual(image.width, 800)
+
+    def test_reference_is_loaded_from_repository(self):
+        reference = load_strategy_reference()
+        self.assertIn("9–10", reference)
+        self.assertIn("زيارة", reference)
+
+
+if __name__ == "__main__":
+    unittest.main()
